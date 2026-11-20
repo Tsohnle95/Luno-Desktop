@@ -48,10 +48,15 @@ pub struct QueueState {
     physical: Vec<TrackId>, original: Vec<TrackId>, current_index: Option<usize>,
     user_queue_count: usize, shuffle: bool, repeat: RepeatMode, source_playlist_id: Option<PlaylistId>,
     history: Vec<TrackId>, previews: Vec<TrackId>,
+    /// Bumped whenever the physical order changes. Playback snapshots carry
+    /// the queue only when this differs from the last published revision, so
+    /// heartbeats and transport acknowledgements stay O(1). Index-only moves
+    /// (next/previous) do not change the queue and do not bump it.
+    revision: u64,
 }
 
 impl Default for QueueState {
-    fn default() -> Self { Self { physical: vec![], original: vec![], current_index: None, user_queue_count: 0, shuffle: false, repeat: RepeatMode::Off, source_playlist_id: None, history: vec![], previews: vec![] } }
+    fn default() -> Self { Self { physical: vec![], original: vec![], current_index: None, user_queue_count: 0, shuffle: false, repeat: RepeatMode::Off, source_playlist_id: None, history: vec![], previews: vec![], revision: 0 } }
 }
 
 impl QueueState {
@@ -65,11 +70,13 @@ impl QueueState {
     pub fn shuffle(&self) -> bool { self.shuffle }
     pub fn repeat(&self) -> RepeatMode { self.repeat }
     pub fn source_playlist_id(&self) -> Option<&PlaylistId> { self.source_playlist_id.as_ref() }
+    pub fn revision(&self) -> u64 { self.revision }
+    fn touch(&mut self) { self.revision = self.revision.wrapping_add(1); }
     pub fn set_source_playlist_id(&mut self, playlist_id: Option<PlaylistId>) { self.source_playlist_id = playlist_id; }
 
     pub fn play_with_context(&mut self, track: TrackId, context: Vec<TrackId>) {
         self.source_playlist_id = None;
-        self.physical = context; self.original = self.physical.clone(); self.user_queue_count = 0;
+        self.physical = context; self.original = self.physical.clone(); self.user_queue_count = 0; self.touch();
         self.current_index = self.physical.iter().position(|id| id == &track).or_else(|| (!self.physical.is_empty()).then_some(0));
         if self.shuffle { self.shuffle_current_first(); }
     }
@@ -79,7 +86,7 @@ impl QueueState {
         if self.physical.is_empty() { self.play_with_context(items[0].clone(), items); self.user_queue_count = self.physical.len().saturating_sub(1); return; }
         let at = self.current_index.map_or(0, |i| i + 1).min(self.physical.len());
         for item in items.iter().rev() { self.physical.insert(at, item.clone()); }
-        self.user_queue_count += items.len(); self.sync_original(&items, true);
+        self.user_queue_count += items.len(); self.sync_original(&items, true); self.touch();
     }
 
     pub fn add_to_queue<I: IntoIterator<Item = TrackId>>(&mut self, tracks: I) {
@@ -87,7 +94,7 @@ impl QueueState {
         if self.physical.is_empty() { return self.play_next(items); }
         let at = self.current_index.map_or(0, |i| i + 1 + self.user_queue_count).min(self.physical.len());
         for (offset, item) in items.iter().enumerate() { self.physical.insert(at + offset, item.clone()); }
-        self.user_queue_count += items.len(); self.sync_original(&items, false);
+        self.user_queue_count += items.len(); self.sync_original(&items, false); self.touch();
     }
 
     fn sync_original(&mut self, items: &[TrackId], next: bool) {
@@ -99,6 +106,7 @@ impl QueueState {
 
     pub fn toggle_shuffle(&mut self) {
         self.shuffle = !self.shuffle;
+        self.touch();
         if self.shuffle { self.original = self.physical.clone(); self.shuffle_current_first(); }
         else if let Some(current) = self.current().cloned() { self.physical = self.original.clone(); self.current_index = self.physical.iter().position(|x| x == &current); }
     }
@@ -113,6 +121,7 @@ impl QueueState {
         let shuffled: Vec<TrackId> = order.into_iter().map(|i| rest[i].clone()).collect();
         self.physical = std::iter::once(current).chain(shuffled).collect();
         self.current_index = Some(0);
+        self.touch();
     }
 
     pub fn set_repeat(&mut self, mode: RepeatMode) { self.repeat = mode; }
@@ -126,6 +135,7 @@ impl QueueState {
     pub fn remove(&mut self, index: usize) -> bool {
         if index >= self.physical.len() { return false; }
         self.physical.remove(index);
+        self.touch();
         if let Some(current) = self.current_index {
             self.current_index = if self.physical.is_empty() { None } else if index < current { Some(current - 1) } else if index == current { Some(current.min(self.physical.len() - 1)) } else { Some(current) };
         }
@@ -136,6 +146,7 @@ impl QueueState {
         if from >= self.physical.len() || to >= self.physical.len() { return false; }
         let item = self.physical.remove(from);
         self.physical.insert(to, item);
+        self.touch();
         if let Some(current) = self.current_index {
             self.current_index = if current == from { Some(to) } else if from < current && current <= to { Some(current - 1) } else if to <= current && current < from { Some(current + 1) } else { Some(current) };
         }
@@ -145,6 +156,7 @@ impl QueueState {
     pub fn replace(&mut self, queue: Vec<TrackId>, index: usize) {
         self.original = queue.clone();
         self.project(queue, index);
+        self.touch();
     }
 
     /// Applies a temporary traversal or restores it after a recommendation.
@@ -157,11 +169,12 @@ impl QueueState {
         self.physical = queue;
         self.current_index = Some(index);
         self.user_queue_count = 0;
+        self.touch();
     }
 
     pub fn record_started(&mut self, track: TrackId, transient: bool) { if transient { return; } self.history.retain(|id| id != &track); self.history.insert(0, track); self.history.truncate(HISTORY_LIMIT); }
     pub fn clear_history(&mut self) { self.history.clear(); }
-    pub fn clear(&mut self) { self.physical.clear(); self.original.clear(); self.current_index = None; self.user_queue_count = 0; self.source_playlist_id = None; self.previews.clear(); }
+    pub fn clear(&mut self) { self.physical.clear(); self.original.clear(); self.current_index = None; self.user_queue_count = 0; self.source_playlist_id = None; self.previews.clear(); self.touch(); }
     pub fn start_preview<I: IntoIterator<Item = TrackId>>(&mut self, tracks: I) { self.previews = tracks.into_iter().collect(); }
     pub fn end_preview(&mut self) { self.previews.clear(); }
 }

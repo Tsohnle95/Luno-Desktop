@@ -242,7 +242,7 @@ export function LibraryView({ snapshot, playback, loading = false, error = null,
   // looked exactly like the library had been wiped.
   const scopeSize = useMemo(() => (collection?.tracks ?? scopeTracks(snapshot, selectedScope, recentlyDownloadedTracks)).length, [snapshot, selectedScope, recentlyDownloadedTracks, collection]);
   const playlists = libraryPlaylists(snapshot);
-  const playing = playback?.current_index == null ? null : playback.queue[playback.current_index];
+  const playing = playback?.current_index == null ? null : playback.queue?.[playback.current_index] ?? null;
   const isAlbumScope = selectedScope.startsWith(ALBUM_SCOPE_PREFIX);
   const scopeName = collection?.title ?? (selectedScope === RECENT_DOWNLOADS_SCOPE
     ? "Recently downloaded"

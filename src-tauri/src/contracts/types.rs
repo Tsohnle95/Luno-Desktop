@@ -304,7 +304,12 @@ pub struct LibrarySnapshot {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlaybackSnapshot {
-    pub queue: Vec<TrackId>,
+    /// Authoritative queue order. Omitted while it is unchanged since the
+    /// last snapshot the client received: the 400 ms heartbeat and transport
+    /// acknowledgements must not re-send thousands of IDs. Clients keep the
+    /// last queue they saw; `current_index` is always present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue: Option<Vec<TrackId>>,
     pub current_index: Option<u32>,
     #[serde(default)]
     pub audible_track_id: Option<TrackId>,

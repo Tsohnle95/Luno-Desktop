@@ -998,6 +998,16 @@ fn playback_snapshots(state: &AppState) -> Vec<PlaybackSnapshot> {
     }).collect()
 }
 
+/// The queue the client holds: snapshots omit it while unchanged, so walk the
+/// publications backwards to the last one that carried it.
+fn latest_queue(state: &AppState) -> Vec<TrackId> {
+    playback_snapshots(state)
+        .iter()
+        .rev()
+        .find_map(|snapshot| snapshot.queue.clone())
+        .unwrap_or_default()
+}
+
 fn save_states(state: &AppState) -> Vec<SaveState> {
     state.events().iter().filter_map(|envelope| match &envelope.event {
         Event::SaveState { state } => Some(state.clone()),
@@ -1057,7 +1067,7 @@ fn discover_mode_enables_adopts_advances_and_restores() {
     let latest_discover = discover_snapshots(&state).into_iter().last().expect("discover snapshot");
     assert_eq!(latest_discover.prepared.len(), 5, "every ready recommendation must remain playable after handoff");
 
-    let queue = playback_snapshots(&state).into_iter().last().expect("queue snapshot").queue;
+    let queue = latest_queue(&state);
     assert_eq!(queue.first(), Some(&seed), "the seed leads the projection");
     assert_eq!(queue.last(), Some(&next), "the seed successor trails the block");
     assert!(
@@ -1083,7 +1093,7 @@ fn discover_mode_enables_adopts_advances_and_restores() {
         .expect("disable must end the session");
     let snapshot: DiscoverSnapshot = serde_json::from_value(value).unwrap();
     assert!(!snapshot.enabled, "disable must turn the session off");
-    let queue = playback_snapshots(&state).into_iter().last().expect("queue snapshot").queue;
+    let queue = latest_queue(&state);
     assert_eq!(queue, vec![seed, next], "the captured queue must be restored");
 
     wait_until(5, "disable", || {
@@ -1184,15 +1194,15 @@ fn discover_mode_next_walks_recommendations_not_the_physical_library() {
 
     // The projection exposes the recommendation block immediately, before any
     // asset is staged, so the very next skip targets a recommendation.
-    let playback = playback_snapshots(&state).into_iter().last().expect("queue snapshot");
-    assert_eq!(playback.queue.first(), Some(&seed));
-    assert_eq!(playback.queue.get(1), Some(&TrackId("Artist0-Track0".into())));
+    let projected = latest_queue(&state);
+    assert_eq!(projected.first(), Some(&seed));
+    assert_eq!(projected.get(1), Some(&TrackId("Artist0-Track0".into())));
 
     let value = state.dispatch(command("next", Command::Next)).expect("next must dispatch");
     let playback: PlaybackSnapshot = serde_json::from_value(value).expect("next returns a snapshot");
     let index = playback.current_index.expect("current index") as usize;
     assert_eq!(
-        playback.queue[index],
+        latest_queue(&state)[index],
         TrackId("Artist0-Track0".into()),
         "Next must select the recommendation, not the library successor: {playback:?}"
     );
@@ -1214,18 +1224,23 @@ fn discover_window_growth_preserves_current_and_supports_both_directions() {
     state.dispatch(command("select-index", Command::DiscoverSelect { key: rec0.clone() })).expect("discover selection");
     wait_until(5, "selected recommendation start and window growth", || {
         playback_snapshots(&state).last().is_some_and(|snapshot| {
-            snapshot.current_index.is_some_and(|index| snapshot.queue.get(index as usize) == Some(&rec0))
-                && snapshot.queue.iter().any(|id| id.0 == "Artist5-Track5")
-        })
+            snapshot.queue.as_ref().is_some_and(|queue| {
+                snapshot.current_index.is_some_and(|index| queue.get(index as usize) == Some(&rec0))
+                    && queue.iter().any(|id| id.0 == "Artist5-Track5")
+            })
+        }) || latest_queue(&state).iter().any(|id| id.0 == "Artist5-Track5")
     }, || format!("{:#?}", playback_snapshots(&state)));
-    let expanded = playback_snapshots(&state).into_iter().last().unwrap();
-    assert_eq!(expanded.queue[expanded.current_index.unwrap() as usize], rec0, "rolling-window growth must retain the current recommendation");
-    assert!(expanded.queue.iter().any(|id| id.0 == "Artist5-Track5"), "advance should append the next rolling item");
+    let expanded = latest_queue(&state);
+    let expanded_index = playback_snapshots(&state).last().unwrap().current_index.unwrap() as usize;
+    assert_eq!(expanded[expanded_index], rec0, "rolling-window growth must retain the current recommendation");
+    assert!(expanded.iter().any(|id| id.0 == "Artist5-Track5"), "advance should append the next rolling item");
 
     let next_snapshot: PlaybackSnapshot = serde_json::from_value(state.dispatch(command("discover-next-live", Command::Next)).expect("next works")).unwrap();
-    assert_eq!(next_snapshot.queue[next_snapshot.current_index.unwrap() as usize].0, "Artist1-Track1");
+    let next_queue = latest_queue(&state);
+    assert_eq!(next_queue[next_snapshot.current_index.unwrap() as usize].0, "Artist1-Track1");
     let previous_snapshot: PlaybackSnapshot = serde_json::from_value(state.dispatch(command("discover-previous-live", Command::Previous)).expect("previous works")).unwrap();
-    assert_eq!(previous_snapshot.queue[previous_snapshot.current_index.unwrap() as usize].0, "Artist0-Track0");
+    let previous_queue = latest_queue(&state);
+    assert_eq!(previous_queue[previous_snapshot.current_index.unwrap() as usize].0, "Artist0-Track0");
     let _ = state.dispatch(command("disable-index", Command::DiscoverDisable));
     state.cleanup_previews();
 }
@@ -1284,7 +1299,7 @@ fn discover_mode_handoff_ends_without_restoring_when_the_queue_is_replaced() {
         discover_snapshots(&state).iter().any(|snapshot| !snapshot.enabled)
     }, || format!("{:#?}", discover_snapshots(&state)));
 
-    let queue = playback_snapshots(&state).into_iter().last().expect("queue snapshot").queue;
+    let queue = latest_queue(&state);
     assert_eq!(queue, vec![user_track], "a user-replaced queue must be left alone");
 
     // Ending queue ownership keeps the active seed's prepared asset available

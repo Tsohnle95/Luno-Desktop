@@ -64,6 +64,33 @@ describe("typed IPC bridge and projection", () => {
     expect(isEventEnvelope(event({ type: "playback_snapshot", payload: { snapshot: { ...snapshot, unexpected: true } } } as unknown as Event))).toBe(false);
   });
 
+  it("keeps the last queue when a playback snapshot omits it", () => {
+    const snapshot: PlaybackSnapshot = { queue: ["a", "b", "c"], current_index: 1, shuffle: true, repeat: "off", position_ms: 10, duration_ms: 90_000, status: "playing", generation: 4 };
+    let projection = reduceBackendProjection(initialBackendProjection(), { ...event({ type: "playback_snapshot", payload: { snapshot } }, 4), event_id: "event-4" });
+    expect(projection.playback?.queue).toEqual(["a", "b", "c"]);
+
+    // Position-only update: no queue, same index. The panel must not clear.
+    const heartbeat: PlaybackSnapshot = { current_index: 1, shuffle: true, repeat: "off", position_ms: 8_000, duration_ms: 90_000, status: "playing", generation: 5 };
+    projection = reduceBackendProjection(projection, { ...event({ type: "playback_snapshot", payload: { snapshot: heartbeat } }, 5), event_id: "event-5" });
+    expect(projection.playback?.queue).toEqual(["a", "b", "c"]);
+    expect(projection.playback?.position_ms).toBe(8_000);
+
+    // A real queue change still replaces it, including an empty queue.
+    const changed: PlaybackSnapshot = { queue: ["x", "y"], current_index: 0, shuffle: false, repeat: "off", position_ms: 12, duration_ms: null, status: "playing", generation: 6 };
+    projection = reduceBackendProjection(projection, { ...event({ type: "playback_snapshot", payload: { snapshot: changed } }, 6), event_id: "event-6" });
+    expect(projection.playback?.queue).toEqual(["x", "y"]);
+    const cleared: PlaybackSnapshot = { queue: [], current_index: null, shuffle: false, repeat: "off", position_ms: 0, duration_ms: null, status: "stopped", generation: 7 };
+    projection = reduceBackendProjection(projection, { ...event({ type: "playback_snapshot", payload: { snapshot: cleared } }, 7), event_id: "event-7" });
+    expect(projection.playback?.queue).toEqual([]);
+    expect(projection.playback?.current_index).toBeNull();
+  });
+
+  it("accepts a playback snapshot that omits the unchanged queue", () => {
+    const snapshot = { current_index: 0, shuffle: false, repeat: "off" as const, position_ms: 10, duration_ms: null, status: "paused" as const, generation: 2 };
+    expect(isEventEnvelope(event({ type: "playback_snapshot", payload: { snapshot } } as Event, 2))).toBe(true);
+    expect(isEventEnvelope(event({ type: "playback_snapshot", payload: { snapshot: { ...snapshot, queue: "nope" } } } as unknown as Event, 2))).toBe(false);
+  });
+
   it("retries a stopped recommendation through its active mode", async () => {
     const discoverSelect = vi.fn(async () => ({}));
     const previewTap = vi.fn(async () => ({}));

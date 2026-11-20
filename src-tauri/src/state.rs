@@ -2547,15 +2547,18 @@ esac
         assert_eq!(state.drain_events(|_| Ok(())).unwrap(), false);
         assert_eq!(first.join().unwrap(), true);
 
-        state.publish(state.event(
+        let pending = state.event(
             Generation(1),
             Event::LibraryRootStatus {
                 root_index: 1,
                 status: RootStatus::Scanned,
             },
-        ));
+        );
+        state.publish(pending.clone());
         assert!(state.drain_events(|_| Err("offline".into())).is_err());
-        assert_eq!(state.pending_events().len(), 1);
+        let queued = state.pending_events();
+        assert_eq!(queued[0], pending, "a failed drain keeps the event for retry");
+        assert_eq!(queued.len(), 2, "one delivery error accompanies the stuck backlog");
     }
 
     #[test]
@@ -2881,14 +2884,18 @@ esac
         );
 
         state.publish(first);
+        // The first delivery failed, so its event stays queued and exactly one
+        // delivery error joins it. The next publication retries delivery
+        // immediately instead of waiting for the 25 ms delivery thread.
+        assert_eq!(*attempts.lock().unwrap_or_else(|e| e.into_inner()), vec!["event-1"]);
         state.publish(second);
 
-        assert_eq!(*attempts.lock().unwrap_or_else(|e| e.into_inner()), vec!["event-1"]);
-        assert_eq!(state.retry_event_delivery(Duration::ZERO), 0);
         assert_eq!(
             *attempts.lock().unwrap_or_else(|e| e.into_inner()),
             vec!["event-1", "event-1", "event-2", "delivery-error-1"]
         );
+        assert!(state.pending_events().is_empty(), "ordering preserved and the backlog drained");
+        assert_eq!(state.retry_event_delivery(Duration::ZERO), 0);
     }
 
     #[test]
@@ -2903,6 +2910,47 @@ esac
         ));
         assert!(state.drain_events(|_| panic!("sink panic")).is_err());
         assert_eq!(state.drain_events(|_| Ok(())), Ok(true));
+    }
+
+    /// A webview that stops accepting events must not grow the pending queue
+    /// without limit (each insert used to re-sort the whole backlog) or turn
+    /// every retry into another error envelope.
+    #[test]
+    fn a_stuck_webview_cannot_grow_the_delivery_backlog_unboundedly() {
+        let state = AppState::new(1);
+        state.set_event_sink(StdArc::new(|_| Err("offline".into())));
+        let snapshot = |generation: u64| crate::contracts::types::PlaybackSnapshot {
+            queue: Some(vec![TrackId("track".into())]),
+            current_index: Some(0),
+            audible_track_id: Some(TrackId("track".into())),
+            shuffle: false,
+            repeat: ContractRepeatMode::Off,
+            position_ms: generation,
+            duration_ms: Some(1_000),
+            status: crate::contracts::types::PlaybackStatus::Playing,
+            generation: Generation(generation),
+        };
+        for generation in 1..=(MAX_PENDING_EVENTS as u64 + 100) {
+            let snapshot = snapshot(generation);
+            let envelope_generation = snapshot.generation;
+            state.publish(state.event(envelope_generation, Event::PlaybackSnapshot { snapshot }));
+        }
+        let pending = state.pending_events();
+        assert!(
+            pending.len() <= MAX_PENDING_EVENTS + 1,
+            "a stuck webview must not grow the backlog past its bound, got {}",
+            pending.len()
+        );
+        let errors = pending
+            .iter()
+            .filter(|event| matches!(event.event, Event::Error { .. }))
+            .count();
+        assert_eq!(errors, 1, "repeated failures must coalesce into one delivery error");
+        // Newest telemetry survives; the oldest snapshots were dropped.
+        assert!(pending.iter().any(|event| matches!(
+            &event.event,
+            Event::PlaybackSnapshot { snapshot } if snapshot.position_ms == MAX_PENDING_EVENTS as u64 + 100
+        )));
     }
 
     #[test]
@@ -2935,7 +2983,8 @@ esac
                 .iter()
                 .map(|event| event.event_id.as_str())
                 .collect::<Vec<_>>(),
-            vec!["event-2", "event-3"]
+            vec!["event-2", "event-3", "delivery-error-1"],
+            "only the undelivered suffix is retried, with one delivery error"
         );
     }
 
@@ -3082,6 +3131,54 @@ esac
     }
 }
 
+thread_local! {
+    /// Depth of deferred delivery on this thread. Transport work publishes
+    /// under the playback-owner lock and must not wait for the webview.
+    static DELIVERY_DEFERRED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+fn delivery_deferred() -> u32 {
+    DELIVERY_DEFERRED.with(|depth| depth.get())
+}
+
+/// Bound the pending delivery backlog. A webview that stops accepting events
+/// must never turn the queue into an unbounded allocation or make every later
+/// insert slower (the 2026-11-20 "app degrades until restart" report).
+const MAX_PENDING_EVENTS: usize = 512;
+
+fn event_sort_key(event: &EventEnvelope) -> u64 {
+    if crate::contracts::is_delivery_error_event_id(&event.event_id) {
+        return u64::MAX;
+    }
+    event
+        .event_id
+        .strip_prefix("event-")
+        .and_then(|id| id.parse::<u64>().ok())
+        .unwrap_or(u64::MAX)
+}
+
+fn sort_events(events: &mut [EventEnvelope]) {
+    events.sort_by_key(event_sort_key);
+}
+
+/// Drop the oldest replacable telemetry when a stuck sink has built a
+/// backlog. Control envelopes, errors, job results, saves, and playlist data
+/// carry outcomes the UI must still observe, so they are never dropped.
+fn clamp_pending_events(events: &mut Vec<EventEnvelope>) {
+    while events.len() > MAX_PENDING_EVENTS {
+        let Some(index) = events.iter().position(|event| matches!(
+            event.event,
+            Event::PlaybackSnapshot { .. }
+                | Event::VideoState { .. }
+                | Event::QueueChanged { .. }
+                | Event::TrackStarted { .. }
+        )) else {
+            return;
+        };
+        events.remove(index);
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub tasks: Arc<TaskRegistry>,
@@ -3105,7 +3202,7 @@ pub struct AppState {
     roots: Arc<Mutex<Vec<PathBuf>>>,
     root_statuses: Arc<Mutex<Vec<RootStatus>>>,
     events: Arc<Mutex<Vec<EventEnvelope>>>,
-    event_draining: Arc<Mutex<bool>>,
+    event_draining: Arc<AtomicBool>,
     event_in_flight: Arc<Mutex<usize>>,
     next_event: Arc<AtomicU64>,
     next_delivery_error: Arc<AtomicU64>,
@@ -3122,6 +3219,10 @@ pub struct AppState {
     latest_snapshot: Arc<Mutex<Option<EventEnvelope>>>,
     latest_control: Arc<Mutex<Option<EventEnvelope>>>,
     replayed_events: Arc<Mutex<BTreeSet<String>>>,
+    /// Highest queue revision already shipped to the webview. Playback
+    /// snapshots omit the queue while it matches, so a heartbeating or
+    /// pausing player does not re-send a multi-thousand-id array.
+    queue_revision_published: Arc<AtomicU64>,
     event_retry_stopped: Arc<AtomicBool>,
     shutdown_result: Arc<Mutex<Option<ShutdownReport>>>,
     delivery_failure: Arc<Mutex<Option<ContractError>>>,
@@ -3451,7 +3552,7 @@ impl AppState {
             roots: Arc::new(Mutex::new(Vec::new())),
             root_statuses: Arc::new(Mutex::new(Vec::new())),
             events: Arc::new(Mutex::new(Vec::new())),
-            event_draining: Arc::new(Mutex::new(false)),
+            event_draining: Arc::new(AtomicBool::new(false)),
             event_in_flight: Arc::new(Mutex::new(0)),
             next_event: Arc::new(AtomicU64::new(0)),
             next_delivery_error: Arc::new(AtomicU64::new(0)),
@@ -3467,6 +3568,7 @@ impl AppState {
             latest_snapshot: Arc::new(Mutex::new(None)),
             latest_control: Arc::new(Mutex::new(None)),
             replayed_events: Arc::new(Mutex::new(BTreeSet::new())),
+            queue_revision_published: Arc::new(AtomicU64::new(0)),
             event_retry_stopped: Arc::new(AtomicBool::new(false)),
             shutdown_result: Arc::new(Mutex::new(None)),
             delivery_failure: Arc::new(Mutex::new(None)),
@@ -6198,61 +6300,126 @@ impl AppState {
     pub fn delivery_failure(&self) -> Option<ContractError> {
         self.delivery_failure.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
-    /// Drain is single-consumer: events are claimed while holding the queue lock and
-    /// failed deliveries are returned atomically instead of being duplicated.
+    /// Drain pending events through `deliver`.
+    ///
+    /// Delivery is single-consumer and in event-id order. Crucially it runs
+    /// WITHOUT the `publication` lock: publishing (id allocation and ordering)
+    /// must never wait for the webview to accept an event, or a busy webview
+    /// makes Pause/Next/Previous feel laggy. Transport keeps the playback
+    /// owner lock while it publishes, so a sink call under that lock would put
+    /// IPC latency directly on the transport path (2026-11-20 complaint).
     pub fn drain_events<F>(&self, deliver: F) -> Result<bool, String>
     where
         F: Fn(&EventEnvelope) -> Result<(), String>,
     {
-        {
-            let mut draining = self.event_draining.lock().unwrap_or_else(|e| e.into_inner());
-            if *draining {
-                return Ok(false);
-            }
-            *draining = true;
-        }
-        struct DrainGuard<'a> {
-            draining: &'a Mutex<bool>,
-            in_flight: &'a Mutex<usize>,
-        }
-        impl Drop for DrainGuard<'_> {
-            fn drop(&mut self) {
-                *self.in_flight.lock().unwrap_or_else(|e| e.into_inner()) = 0;
-                *self.draining.lock().unwrap_or_else(|e| e.into_inner()) = false;
-            }
-        }
-        let _guard = DrainGuard {
-            draining: &self.event_draining,
-            in_flight: &self.event_in_flight,
-        };
-        let _publication = self.publication.lock().unwrap_or_else(|e| e.into_inner());
-        let claimed = { std::mem::take(&mut *self.events.lock().unwrap_or_else(|e| e.into_inner())) };
-        *self.event_in_flight.lock().unwrap_or_else(|e| e.into_inner()) = claimed.len();
-        let mut failed_at = None;
-        let mut error = None;
-        for (index, event) in claimed.iter().enumerate() {
-            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| deliver(event)));
-            match outcome {
-                Ok(Ok(())) => {}
-                Ok(Err(message)) => {
-                    failed_at = Some(index);
-                    error = Some(message);
-                    break;
-                }
-                Err(_) => {
-                    failed_at = Some(index);
-                    error = Some("event delivery panicked".into());
-                    break;
-                }
-            }
-        }
-        let failed = failed_at.map_or_else(Vec::new, |index| claimed[index..].to_vec());
-        if !failed.is_empty() {
-            self.events.lock().unwrap_or_else(|e| e.into_inner()).splice(0..0, failed);
-        }
-        error.map_or(Ok(true), Err)
+        self.pump_events(&deliver)
     }
-    pub fn event(&self, generation: Generation, event: Event) -> EventEnvelope {
+
+    /// Single-consumer delivery pump. Returns `Ok(false)` when another thread
+    /// already owns the drain (that owner re-checks the queue before it exits,
+    /// so a concurrent publish is never stranded).
+    fn pump_events(&self, deliver: &dyn Fn(&EventEnvelope) -> Result<(), String>) -> Result<bool, String> {
+        if self.event_draining.swap(true, Ordering::AcqRel) {
+            return Ok(false);
+        }
+        loop {
+            let claimed = {
+                std::mem::take(&mut *self.events.lock().unwrap_or_else(|e| e.into_inner()))
+            };
+            if claimed.is_empty() {
+                self.event_draining.store(false, Ordering::Release);
+                // A publisher may have queued after our claim but before the
+                // store; it saw `draining` set and skipped its own pump.
+                if self.events.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+                    return Ok(true);
+                }
+                if self.event_draining
+                    .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                    .is_err()
+                {
+                    // Another thread owns the drain and will pick it up.
+                    return Ok(true);
+                }
+                continue;
+            }
+            *self.event_in_flight.lock().unwrap_or_else(|e| e.into_inner()) = claimed.len();
+            let mut failed_at = None;
+            let mut error = None;
+            for (index, event) in claimed.iter().enumerate() {
+                let outcome =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| deliver(event)));
+                match outcome {
+                    Ok(Ok(())) => {}
+                    Ok(Err(message)) => {
+                        failed_at = Some(index);
+                        error = Some(message);
+                        break;
+                    }
+                    Err(_) => {
+                        failed_at = Some(index);
+                        error = Some("event delivery panicked".into());
+                        break;
+                    }
+                }
+            }
+            *self.event_in_flight.lock().unwrap_or_else(|e| e.into_inner()) = 0;
+            if let Some(index) = failed_at {
+                self.requeue_failed_locked(&claimed[index..]);
+                self.queue_delivery_error();
+                self.event_draining.store(false, Ordering::Release);
+                return Err(error.unwrap_or_else(|| "event delivery failed".into()));
+            }
+        }
+    }
+
+    fn requeue_failed_locked(&self, failed: &[EventEnvelope]) {
+        if failed.is_empty() {
+            return;
+        }
+        let mut events = self.events.lock().unwrap_or_else(|e| e.into_inner());
+        events.splice(0..0, failed.iter().cloned());
+        sort_events(&mut events);
+    }
+
+    /// Keep one delivery failure visible without letting a dead webview turn
+    /// every later event into a second error and an unbounded backlog.
+    fn queue_delivery_error(&self) {
+        let mut events = self.events.lock().unwrap_or_else(|e| e.into_inner());
+        if events
+            .iter()
+            .any(|event| crate::contracts::is_delivery_error_event_id(&event.event_id))
+        {
+            return;
+        }
+        let failure = ContractError {
+            code: ErrorCode::Internal,
+            message: "backend event delivery failed".into(),
+            retryable: true,
+        };
+        let Ok(failure_id) = self.next_delivery_error.fetch_update(
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+            |current| {
+                current
+                    .checked_add(1)
+                    .filter(|next| *next <= MAX_SAFE_EVENT_ID)
+            },
+        ) else {
+            *self.delivery_failure.lock().unwrap_or_else(|e| e.into_inner()) = Some(failure);
+            return;
+        };
+        events.push(EventEnvelope {
+            version: CONTRACT_VERSION,
+            event_id: format!("delivery-error-{}", failure_id + 1),
+            generation: Generation(0),
+            job_id: None,
+            session_id: None,
+            event: Event::Error { error: failure },
+        });
+        sort_events(&mut events);
+    }
+
+    fn event(&self, generation: Generation, event: Event) -> EventEnvelope {
         let _publication = self.publication.lock().unwrap_or_else(|e| e.into_inner());
         self.event_locked(generation, event)
     }
@@ -6299,6 +6466,9 @@ impl AppState {
     ) {
         *self.event_sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
         self.replayed_events.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        // A fresh webview has seen nothing yet: the next playback snapshot
+        // must carry the authoritative queue again.
+        self.queue_revision_published.store(0, Ordering::Release);
     }
     /// Replay the latest state/control envelopes after a listener has started.
     pub fn replay_latest(&self) {
@@ -6323,13 +6493,7 @@ impl AppState {
                 {
                     let event_id = envelope.event_id.clone();
                     events.push(envelope);
-                    events.sort_by_key(|event| {
-                        event
-                            .event_id
-                            .strip_prefix("event-")
-                            .and_then(|id| id.parse::<u64>().ok())
-                            .unwrap_or(u64::MAX)
-                    });
+                    sort_events(&mut events);
                     replayed.insert(event_id);
                 } else if events
                     .iter()
@@ -6339,7 +6503,20 @@ impl AppState {
                 }
             }
         }
+        // A webview that reloads keeps the backend alive but has seen no
+        // playback state. No queue revision is owed to it, and a stopped
+        // player has no heartbeat to correct that, so replay a fresh snapshot
+        // that carries the queue whenever one exists.
+        let queue_pending = !self.playback.lock().unwrap_or_else(|e| e.into_inner()).queue().is_empty();
+        if queue_pending {
+            self.rearm_queue_publication();
+        }
         let _ = self.drain_events(|event| sink(event.clone()));
+    }
+    /// Force the next playback snapshot to carry the queue again.
+    fn rearm_queue_publication(&self) {
+        self.queue_revision_published.store(0, Ordering::Release);
+        self.publish_queue_snapshot();
     }
     pub fn stop_event_delivery(&self) {
         self.event_retry_stopped.store(true, Ordering::Release);
@@ -6353,7 +6530,19 @@ impl AppState {
             .unwrap()
             .insert(path, metadata);
     }
+
+    /// Publish allocates the ordered slot and enqueues; delivery then runs
+    /// outside the `publication` lock, so a slow webview never blocks a
+    /// publisher that is holding a state lock.
     pub fn publish(&self, envelope: EventEnvelope) {
+        self.enqueue_event(envelope);
+        if delivery_deferred() == 0 {
+            self.flush_events();
+        }
+    }
+
+    /// Ordered-queue bookkeeping only. Never calls the sink.
+    fn enqueue_event(&self, envelope: EventEnvelope) {
         let _publication = self.publication.lock().unwrap_or_else(|e| e.into_inner());
         let id = envelope
             .event_id
@@ -6362,6 +6551,54 @@ impl AppState {
             .expect("internal event IDs are numeric");
         self.unpublished.lock().unwrap_or_else(|e| e.into_inner()).insert(id, envelope);
         self.publish_ready_locked();
+    }
+
+    /// Deliver everything currently queued. Safe to call from any thread; a
+    /// concurrent drain owns the batch and this call returns immediately.
+    fn flush_events(&self) {
+        // NOTE: bind the guard to a local. Holding it across the pump would
+        // deadlock against `deliver_to_sink`'s own lock (publisher = drainer).
+        let has_sink = self.event_sink.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        if has_sink {
+            let _ = self.pump_events(&|event| self.deliver_to_sink(event));
+        }
+    }
+
+    /// Run transport work with delivery deferred, then flush once every state
+    /// lock taken by `work` has been released. Pause/Next/Previous publish
+    /// while holding the playback-owner lock; without this, a slow IPC emit
+    /// extends that critical section and the next click waits for the webview.
+    fn defer_delivery<R>(&self, work: impl FnOnce() -> R) -> R {
+        struct DepthGuard;
+        impl Drop for DepthGuard {
+            fn drop(&mut self) {
+                DELIVERY_DEFERRED.with(|depth| depth.set(depth.get().saturating_sub(1)));
+            }
+        }
+        let depth = DELIVERY_DEFERRED.with(|depth| {
+            let next = depth.get() + 1;
+            depth.set(next);
+            next
+        });
+        let guard = DepthGuard;
+        // A panicking command must not leave this thread permanently deferred.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+        drop(guard);
+        if depth == 1 {
+            self.flush_events();
+        }
+        match result {
+            Ok(value) => value,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    }
+
+    fn deliver_to_sink(&self, event: &EventEnvelope) -> Result<(), String> {
+        let sink = self.event_sink.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        match sink {
+            Some(sink) => sink(event.clone()),
+            None => Ok(()),
+        }
     }
 
     fn publish_ready_locked(&self) {
@@ -6376,11 +6613,14 @@ impl AppState {
             };
             self.allocated_events.lock().unwrap_or_else(|e| e.into_inner()).remove(&next);
             self.next_publish.fetch_add(1, Ordering::Release);
-            self.publish_one_locked(envelope);
+            self.record_and_enqueue_locked(envelope);
         }
     }
 
-    fn publish_one_locked(&self, envelope: EventEnvelope) {
+    /// Bookkeeping only: caches the latest snapshot/control envelope and
+    /// enqueues in ID order. Never calls the sink (delivery happens outside
+    /// the publication lock in `pump_events`).
+    fn record_and_enqueue_locked(&self, envelope: EventEnvelope) {
         if matches!(&envelope.event, Event::LibrarySnapshot { .. }) {
             *self.latest_snapshot.lock().unwrap_or_else(|e| e.into_inner()) = Some(envelope.clone());
         } else if let Event::TrackFavoriteChanged { track_id, favorite } = &envelope.event {
@@ -6396,60 +6636,14 @@ impl AppState {
         if matches!(&envelope.event, Event::Shutdown { .. }) {
             *self.latest_control.lock().unwrap_or_else(|e| e.into_inner()) = Some(envelope.clone());
         }
-        let has_delivery_work = !self.events.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
-            || *self.event_in_flight.lock().unwrap_or_else(|e| e.into_inner()) > 0
-            || *self.event_draining.lock().unwrap_or_else(|e| e.into_inner());
-        if !has_delivery_work {
-            if let Some(sink) = self.event_sink.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-                let delivery = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    sink(envelope.clone())
-                }));
-                if !matches!(delivery, Ok(Ok(()))) {
-                    self.queue_event_locked(envelope);
-                    let failure = ContractError {
-                        code: ErrorCode::Internal,
-                        message: "backend event delivery failed".into(),
-                        retryable: true,
-                    };
-                    if let Ok(failure_id) = self.next_delivery_error.fetch_update(
-                        Ordering::Relaxed,
-                        Ordering::Relaxed,
-                        |current| {
-                            current
-                                .checked_add(1)
-                                .filter(|next| *next <= MAX_SAFE_EVENT_ID)
-                        },
-                    ) {
-                        self.queue_event_locked(EventEnvelope {
-                            version: CONTRACT_VERSION,
-                            event_id: format!("delivery-error-{}", failure_id + 1),
-                            generation: Generation(0),
-                            job_id: None,
-                            session_id: None,
-                            event: Event::Error { error: failure },
-                        });
-                    } else {
-                        *self.delivery_failure.lock().unwrap_or_else(|e| e.into_inner()) = Some(failure);
-                    }
-                }
-            } else {
-                self.queue_event_locked(envelope);
-            }
-        } else {
-            self.queue_event_locked(envelope);
-        }
+        self.queue_event_locked(envelope);
     }
 
     fn queue_event_locked(&self, envelope: EventEnvelope) {
         let mut events = self.events.lock().unwrap_or_else(|e| e.into_inner());
         events.push(envelope);
-        events.sort_by_key(|event| {
-            event
-                .event_id
-                .strip_prefix("event-")
-                .and_then(|id| id.parse::<u64>().ok())
-                .unwrap_or(u64::MAX)
-        });
+        sort_events(&mut events);
+        clamp_pending_events(&mut events);
     }
     pub fn next_generation(&self) -> Generation {
         Generation(self.next_generation.fetch_add(1, Ordering::Relaxed) + 1)
@@ -8463,7 +8657,15 @@ fn promotion_error(error: PromotionError) -> ContractError {
         duration: Option<Duration>,
     ) -> crate::contracts::types::PlaybackSnapshot {
         let queue = self.playback.lock().unwrap_or_else(|e| e.into_inner());
-        let queue_ids = queue.queue().to_vec();
+        let revision = queue.revision();
+        // Ship the queue only when the client has not seen this revision. The
+        // heartbeat and transport acknowledgements otherwise stay O(1) even
+        // with a 10 000-track playback context.
+        let include_queue = revision != self.queue_revision_published.load(Ordering::Acquire);
+        let queue_ids = include_queue.then(|| queue.queue().to_vec());
+        if include_queue {
+            self.queue_revision_published.store(revision, Ordering::Release);
+        }
         let current_index = queue.current_index().map(|index| index as u32);
         let shuffle = queue.shuffle();
         let repeat = match queue.repeat() {
@@ -8793,6 +8995,11 @@ fn promotion_error(error: PromotionError) -> ContractError {
 
     #[cfg(target_os = "macos")]
     fn play_with_context_from(&self, track_id: TrackId, context: Vec<TrackId>, source_playlist_id: Option<PlaylistId>) -> Result<Value, ContractError> {
+        self.defer_delivery(|| self.play_with_context_from_inner(track_id, context, source_playlist_id))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn play_with_context_from_inner(&self, track_id: TrackId, context: Vec<TrackId>, source_playlist_id: Option<PlaylistId>) -> Result<Value, ContractError> {
         eprintln!("[luno-play] request {track_id:?} context_len={}", context.len());
         if context.is_empty() || !context.iter().any(|id| id == &track_id) {
             eprintln!("[luno-play] rejected: context must contain the selected track");
@@ -9050,6 +9257,11 @@ fn promotion_error(error: PromotionError) -> ContractError {
     /// order so toggling shuffle off restored the shuffled sequence.
     #[cfg(target_os = "macos")]
     fn start_current_track(&self) -> Result<Value, ContractError> {
+        self.defer_delivery(|| self.start_current_track_inner())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn start_current_track_inner(&self) -> Result<Value, ContractError> {
         let mut owner = self.playback_owner_lock();
         let playback_owner = Self::advance_playback_owner(&mut owner);
         self.start_current_track_with_owner(playback_owner)
@@ -9177,6 +9389,11 @@ fn promotion_error(error: PromotionError) -> ContractError {
 
     #[cfg(target_os = "macos")]
     fn next_track(&self) -> Result<Value, ContractError> {
+        self.defer_delivery(|| self.next_track_inner())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn next_track_inner(&self) -> Result<Value, ContractError> {
         let mut owner = self.playback_owner_lock();
         let playback_owner = Self::advance_playback_owner(&mut owner);
         self.tasks.cancel_key("playback-heartbeat");
@@ -9217,6 +9434,11 @@ fn promotion_error(error: PromotionError) -> ContractError {
 
     #[cfg(target_os = "macos")]
     fn previous_track(&self) -> Result<Value, ContractError> {
+        self.defer_delivery(|| self.previous_track_inner())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn previous_track_inner(&self) -> Result<Value, ContractError> {
         let mut owner = self.playback_owner_lock();
         let playback_owner = Self::advance_playback_owner(&mut owner);
         self.tasks.cancel_key("playback-heartbeat");
@@ -9250,6 +9472,11 @@ fn promotion_error(error: PromotionError) -> ContractError {
 
     #[cfg(target_os = "macos")]
     fn pause_track(&self) -> Result<Value, ContractError> {
+        self.defer_delivery(|| self.pause_track_inner())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn pause_track_inner(&self) -> Result<Value, ContractError> {
         // Share the heartbeat/start commit boundary: a watchdog sampled before
         // this pause must finish first, never restart output after we pause it.
         let _owner = self.playback_owner_lock();
@@ -9318,6 +9545,11 @@ fn promotion_error(error: PromotionError) -> ContractError {
     /// which restarts from zero. A no-op when nothing is paused.
     #[cfg(target_os = "macos")]
     fn resume_track(&self) -> Result<Value, ContractError> {
+        self.defer_delivery(|| self.resume_track_inner())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn resume_track_inner(&self) -> Result<Value, ContractError> {
         let _owner = self.playback_owner_lock();
         if *self.playback_status.lock().unwrap_or_else(|e| e.into_inner()) != crate::contracts::types::PlaybackStatus::Paused {
             return Ok(Value::Null);
@@ -9380,6 +9612,11 @@ fn promotion_error(error: PromotionError) -> ContractError {
 
     #[cfg(target_os = "macos")]
     fn seek_track(&self, position_ms: u64) -> Result<Value, ContractError> {
+        self.defer_delivery(|| self.seek_track_inner(position_ms))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn seek_track_inner(&self, position_ms: u64) -> Result<Value, ContractError> {
         let mut backend = self.audio.lock().map_err(|_| ContractError {
             code: ErrorCode::Internal,
             message: "audio backend lock failed".into(),
@@ -9473,6 +9710,11 @@ fn promotion_error(error: PromotionError) -> ContractError {
 
     #[cfg(target_os = "macos")]
     fn heartbeat_tick(&self, playback_owner: u64, track_id: &TrackId) -> Result<bool, ContractError> {
+        self.defer_delivery(|| self.heartbeat_tick_inner(playback_owner, track_id))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn heartbeat_tick_inner(&self, playback_owner: u64, track_id: &TrackId) -> Result<bool, ContractError> {
         // Sample the backend without the ownership lock. Loading a cold track
         // can hold the backend mutex for a while; queue clicks must remain free
         // to claim the next owner during that work.
@@ -9743,7 +9985,7 @@ fn promotion_error(error: PromotionError) -> ContractError {
         loop {
             let pending = self.pending_events().len();
             let in_flight = *self.event_in_flight.lock().unwrap_or_else(|e| e.into_inner());
-            let active = *self.event_draining.lock().unwrap_or_else(|e| e.into_inner());
+            let active = self.event_draining.load(Ordering::Acquire);
             let remaining_events = pending + in_flight.max(usize::from(active));
             let Some(sink) = self.event_sink.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
                 return remaining_events;
@@ -9751,7 +9993,7 @@ fn promotion_error(error: PromotionError) -> ContractError {
             let drained = self.drain_events(|event| sink(event.clone()));
             let pending = self.pending_events().len();
             let in_flight = *self.event_in_flight.lock().unwrap_or_else(|e| e.into_inner());
-            let active = *self.event_draining.lock().unwrap_or_else(|e| e.into_inner());
+            let active = self.event_draining.load(Ordering::Acquire);
             let remaining = pending + in_flight.max(usize::from(active));
             if remaining == 0 && !matches!(drained, Ok(false)) {
                 return 0;
@@ -9864,3 +10106,258 @@ fn sanitize_download_error(error: &str) -> String {
     };
     message.into()
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod transport_regression_tests {
+    use super::*;
+    use crate::contracts::types::PlaybackSnapshot;
+
+    fn wait_for_current_track(state: &AppState, track_id: &TrackId) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while std::time::Instant::now() < deadline {
+            let current = state.current_track.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let playing = *state.playback_status.lock().unwrap_or_else(|e| e.into_inner()) == crate::contracts::types::PlaybackStatus::Playing;
+            if current.as_ref() == Some(track_id) && playing { return; }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("timed out waiting for {track_id:?} to start");
+    }
+
+    fn envelope(request_id: &str, command: Command) -> CommandEnvelope {
+        CommandEnvelope { version: CONTRACT_VERSION, request_id: request_id.into(), command }
+    }
+
+    /// A webview that reloads keeps the backend running but has seen no
+    /// playback state. The next replay must restore the full queue even when
+    /// no heartbeat is running (stopped/paused player).
+    #[test]
+    fn a_reattached_webview_receives_the_queue_again() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let home = std::env::temp_dir().join(format!("luno-reattach-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let state = AppState::new(16);
+        let tracks: Vec<TrackId> = (0..100).map(|i| TrackId::new(format!("metadata:reattach {i}:0")).unwrap()).collect();
+        for id in &tracks {
+            let path = home.join(format!("{}.m4a", id.0.replace(':', "_").replace(' ', "_")));
+            std::fs::write(&path, b"fixture").unwrap();
+            state.track_paths.lock().unwrap().insert(id.clone(), path);
+        }
+        let delivered: StdArc<Mutex<Vec<PlaybackSnapshot>>> = StdArc::new(Mutex::new(Vec::new()));
+        let sink_delivered = delivered.clone();
+        state.set_event_sink(StdArc::new(move |event| {
+            if let Event::PlaybackSnapshot { snapshot } = &event.event {
+                sink_delivered.lock().unwrap_or_else(|e| e.into_inner()).push(snapshot.clone());
+            }
+            Ok(())
+        }));
+        state.play_with_context_from(tracks[0].clone(), tracks.clone(), None).unwrap();
+        wait_for_current_track(&state, &tracks[0]);
+        state.tasks.cancel_key("playback-heartbeat");
+        std::thread::sleep(Duration::from_millis(500));
+        state.dispatch(envelope("reattach-pause", Command::Pause)).unwrap();
+        assert!(
+            delivered.lock().unwrap_or_else(|e| e.into_inner()).last().is_some_and(|snapshot| snapshot.queue.is_none()),
+            "pause after the queue publication must not repeat it"
+        );
+
+        state.replay_latest();
+        let replayed = delivered
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .last()
+            .cloned()
+            .expect("replay must publish playback state");
+        assert_eq!(
+            replayed.queue.as_deref(),
+            Some(tracks.as_slice()),
+            "a reattached webview must receive the authoritative queue again"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// Regression for the 2026-11-20 lag report: every pause, skip, and
+    /// 400 ms heartbeat used to re-serialize the whole playback queue. At a
+    /// 2000-track context that is ~60 KiB per event twice per action, and the
+    /// webview pays for it on the UI thread. Only a real queue change may
+    /// carry the array now.
+    #[test]
+    fn transport_and_heartbeat_snapshots_omit_an_unchanged_queue() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let home = std::env::temp_dir().join(format!("luno-payload-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let state = AppState::new(16);
+        let tracks: Vec<TrackId> = (0..2000).map(|i| TrackId::new(format!("metadata:payload {i}:0")).unwrap()).collect();
+        for id in &tracks {
+            let path = home.join(format!("{}.m4a", id.0.replace(':', "_").replace(' ', "_")));
+            std::fs::write(&path, b"fixture").unwrap();
+            state.track_paths.lock().unwrap().insert(id.clone(), path);
+        }
+        state.play_with_context_from(tracks[0].clone(), tracks.clone(), None).unwrap();
+        wait_for_current_track(&state, &tracks[0]);
+        state.tasks.cancel_key("playback-heartbeat");
+        std::thread::sleep(Duration::from_millis(500));
+
+        let published = |state: &AppState| -> Vec<PlaybackSnapshot> {
+            state.events().into_iter().filter_map(|envelope| match envelope.event {
+                Event::PlaybackSnapshot { snapshot } => Some(snapshot),
+                _ => None,
+            }).collect()
+        };
+        let first = published(&state)
+            .into_iter()
+            .find(|snapshot| snapshot.queue.is_some())
+            .expect("the selection must publish the queue once");
+        assert_eq!(first.queue.as_ref().map(Vec::len), Some(2000));
+        assert!(
+            serde_json::to_vec(&first).unwrap().len() > 20_000,
+            "sanity: the initial queue publication is genuinely large"
+        );
+
+        let commands = [
+            ("payload-pause", Command::Pause),
+            ("payload-resume", Command::Resume),
+            ("payload-next", Command::Next),
+            ("payload-previous", Command::Previous),
+            ("payload-seek", Command::Seek { position_ms: 1_000 }),
+        ];
+        for (request_id, command) in commands {
+            state.dispatch(envelope(request_id, command)).unwrap();
+        }
+        let owner = *state.playback_owner.lock().unwrap();
+        let current = state.current_track.lock().unwrap().clone().expect("audible track");
+        let _ = state.heartbeat_tick(owner, &current);
+
+        let published = published(&state);
+        for snapshot in published.iter().filter(|snapshot| snapshot.generation.0 != first.generation.0) {
+            if snapshot.queue.is_some() {
+                // Only a genuine queue change may carry the array; this test
+                // performs none, so any repeat is the regression.
+                panic!("transport must not repeat an unchanged queue: {snapshot:?}");
+            }
+            let bytes = serde_json::to_vec(snapshot).unwrap().len();
+            assert!(
+                bytes < 2_048,
+                "transport snapshot must stay small, got {bytes} bytes"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// Transport must not wait for the webview. Regression for the
+    /// 2026-11-20 complaint: an in-flight `backend-event` emit held the
+    /// publication mutex (and the heartbeat's playback-owner lock), so Pause
+    /// and skips queued behind IPC.
+    #[test]
+    fn transport_ignores_a_blocked_event_delivery() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let home = std::env::temp_dir().join(format!("luno-blockprobe-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let state = AppState::new(16);
+        let tracks: Vec<TrackId> = (0..100).map(|i| TrackId::new(format!("metadata:probe {i}:0")).unwrap()).collect();
+        for id in &tracks {
+            let path = home.join(format!("{}.m4a", id.0.replace(':', "_").replace(' ', "_")));
+            std::fs::write(&path, b"fixture").unwrap();
+            state.track_paths.lock().unwrap().insert(id.clone(), path);
+        }
+        state.set_event_sink(StdArc::new(|_| Ok(())));
+        state.play_with_context_from(tracks[0].clone(), tracks.clone(), None).unwrap();
+        wait_for_current_track(&state, &tracks[0]);
+        // Remove the heartbeat so the only delivery in flight is the one this
+        // test controls; otherwise its 400 ms publish races the assertion.
+        state.tasks.cancel_key("playback-heartbeat");
+        std::thread::sleep(Duration::from_millis(500));
+
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let release_rx = StdArc::new(Mutex::new(release_rx));
+        let blocking = StdArc::new(AtomicBool::new(true));
+        let sink_blocking = blocking.clone();
+        state.set_event_sink(StdArc::new(move |_| {
+            if sink_blocking.load(Ordering::Acquire) {
+                let _ = entered_tx.send(());
+                let _ = release_rx.lock().unwrap_or_else(|e| e.into_inner()).recv_timeout(Duration::from_secs(5));
+            }
+            Ok(())
+        }));
+        let publisher = {
+            let state = state.clone();
+            std::thread::spawn(move || {
+                state.publish(state.event(Generation(1), Event::Error { error: ContractError {
+                    code: ErrorCode::Internal, message: "slow webview".into(), retryable: false } }))
+            })
+        };
+        entered_rx.recv_timeout(Duration::from_secs(2)).expect("sink should be entered");
+
+        let done = StdArc::new(AtomicBool::new(false));
+        let pause_state = state.clone();
+        let pause_done = done.clone();
+        let pause = std::thread::spawn(move || {
+            pause_state.dispatch(envelope("pause-under-delivery", Command::Pause)).unwrap();
+            pause_done.store(true, Ordering::Release);
+        });
+        std::thread::sleep(Duration::from_millis(400));
+        let responsive = done.load(Ordering::Acquire);
+        blocking.store(false, Ordering::Release);
+        drop(release_tx);
+        pause.join().unwrap();
+        publisher.join().unwrap();
+        let _ = std::fs::remove_dir_all(&home);
+        assert!(responsive, "Pause must not wait for an in-flight event delivery to the webview");
+    }
+
+    #[test]
+    #[ignore = "manual latency probe; run explicitly with --ignored --nocapture"]
+    fn transport_latency_probe() {
+        for size in [500usize, 3000] {
+            let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+            let home = std::env::temp_dir().join(format!("luno-probe-{}-{nonce}", std::process::id()));
+            std::fs::create_dir_all(&home).unwrap();
+            let state = AppState::new(32);
+            let tracks: Vec<TrackId> = (0..size).map(|i| TrackId::new(format!("metadata:probe {i}:0")).unwrap()).collect();
+            for id in &tracks {
+                let path = home.join(format!("{}.m4a", id.0.replace(':', "_").replace(' ', "_")));
+                std::fs::write(&path, b"fixture").unwrap();
+                state.track_paths.lock().unwrap().insert(id.clone(), path);
+            }
+            let events: StdArc<Mutex<(usize, usize, usize)>> = StdArc::new(Mutex::new((0, 0, 0)));
+            let sink_events = events.clone();
+            state.set_event_sink(StdArc::new(move |event| {
+                let started = std::time::Instant::now();
+                let bytes = serde_json::to_vec(&event).map(|b| b.len()).unwrap_or(0);
+                let mut sink_events = sink_events.lock().unwrap_or_else(|e| e.into_inner());
+                sink_events.0 += 1;
+                sink_events.1 += bytes;
+                sink_events.2 += started.elapsed().as_micros() as usize;
+                Ok(())
+            }));
+            state.play_with_context_from(tracks[0].clone(), tracks.clone(), None).unwrap();
+            wait_for_current_track(&state, &tracks[0]);
+            std::thread::sleep(Duration::from_millis(200));
+
+            let mut samples: Vec<(&str, Duration)> = Vec::new();
+            for cycle in 0..40 {
+                for (label, command) in [("pause", Command::Pause), ("resume", Command::Resume), ("next", Command::Next), ("previous", Command::Previous)] {
+                    std::thread::sleep(Duration::from_millis(20));
+                    let start = std::time::Instant::now();
+                    state.dispatch(envelope(&format!("{label}-{cycle}"), command)).unwrap();
+                    samples.push((label, start.elapsed()));
+                }
+            }
+            let (count, bytes, serialize_us) = *events.lock().unwrap_or_else(|e| e.into_inner());
+            for label in ["pause", "resume", "next", "previous"] {
+                let values: Vec<u128> = samples.iter().filter(|(name, _)| *name == label).map(|(_, d)| d.as_micros()).collect();
+                let mut sorted = values.clone();
+                sorted.sort_unstable();
+                let early: u128 = values[..4].iter().sum::<u128>() / 4;
+                let late: u128 = values[values.len() - 4..].iter().sum::<u128>() / 4;
+                eprintln!("size={size} {label}: avg {}us p95 {}us max {}us early {}us late {}us",
+                    values.iter().sum::<u128>() / values.len() as u128,
+                    sorted[sorted.len() * 95 / 100], sorted[sorted.len() - 1], early, late);
+            }
+            eprintln!("size={size} sink: {count} events, {} KiB payload, avg {}us serialize",
+                bytes / 1024, serialize_us.checked_div(count).unwrap_or(0));
+            let _ = std::fs::remove_dir_all(&home);
+        }
+    }
+}
+

@@ -2,9 +2,12 @@ import { isDeliveryErrorEventId } from "../shared/contracts";
 import type { EventEnvelope, LibrarySnapshot, PlaybackSnapshot, DownloadJob, ContractError, ShutdownEnvelope, TrackId, VideoState, Track, PreviewSnapshot, SaveState, DiscoverSnapshot, PlayStatisticsSnapshot } from "../shared/contracts";
 import type { Bridge } from "../app/bridge";
 
+/** Wire snapshots may omit the queue; the projection never does. */
+export type PlaybackSnapshotState = Omit<PlaybackSnapshot, "queue"> & { queue: TrackId[] };
+
 export interface BackendProjection {
   library: LibrarySnapshot | null;
-  playback: PlaybackSnapshot | null;
+  playback: PlaybackSnapshotState | null;
   preview: PreviewSnapshot | null;
   discover: DiscoverSnapshot | null;
   playStatistics?: PlayStatisticsSnapshot | null;
@@ -102,7 +105,14 @@ export function reduceBackendProjection(state: BackendProjection, envelope: Even
       tracks[index] = { ...tracks[index], favorite: event.payload.favorite };
       return { ...next, library: { ...next.library, tracks } };
     }
-    case "playback_snapshot": return { ...next, playback: event.payload.snapshot };
+    case "playback_snapshot": {
+      // The backend omits the queue while it is unchanged, so a heartbeat or a
+      // pause acknowledgement stays O(1) instead of re-sending thousands of
+      // ids. Keep the last authoritative queue; `current_index` still applies.
+      const snapshot = event.payload.snapshot;
+      const queue = snapshot.queue ?? next.playback?.queue ?? [];
+      return { ...next, playback: { ...snapshot, queue } };
+    }
     case "preview_snapshot": return { ...next, preview: event.payload.snapshot };
     case "discover_snapshot": return { ...next, discover: event.payload.snapshot };
     case "play_statistics_snapshot": return { ...next, playStatistics: event.payload.snapshot };

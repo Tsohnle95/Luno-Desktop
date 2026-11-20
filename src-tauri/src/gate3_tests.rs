@@ -131,7 +131,8 @@ fn target_app_state_publishes_authoritative_queue_snapshots_for_mutations() {
         .collect();
     assert_eq!(
         snapshots.last().unwrap().queue,
-        vec![id("track-b"), id("track-a")]
+        Some(vec![id("track-b"), id("track-a")]),
+        "a reorder publishes the new order"
     );
     assert_eq!(snapshots.last().unwrap().current_index, Some(1));
     dispatch(&state, Command::ToggleShuffle);

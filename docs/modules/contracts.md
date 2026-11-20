@@ -95,8 +95,21 @@ docs), release packaging (`docs/release/desktop.md`).
   that guard exclusively before closing task admission and tearing down audio;
   accepted controls finish first and later controls return `shutting_down`.
 - Events publish over `backend-event`; a 25 ms delivery thread drains
-  pending events. Shutdown publishes a terminal shutdown envelope and
-  stops delivery.
+  pending events. Publication (ID allocation and ordering) never calls the
+  event sink: delivery is single-consumer, in event-ID order, and runs outside
+  the publication lock, so webview IPC latency cannot block transport or any
+  other publisher. A failed delivery keeps the undelivered suffix queued, adds
+  exactly one pending `delivery-error` envelope (further failures coalesce),
+  and the pending backlog is bounded — a stuck webview drops its oldest
+  playback/video/queue telemetry instead of growing without limit. Shutdown
+  publishes a terminal shutdown envelope and stops delivery.
+- `playback_snapshot.queue` is optional. The backend omits it while the
+  physical order is unchanged since the last snapshot the client received;
+  `current_index`, `audible_track_id`, position, status, and generation are
+  always present. Clients retain the last queue they saw (the frontend
+  projection normalizes it, and `queue_changed` remains valid for explicit
+  queue replacements). Older snapshots that always carried a queue remain
+  valid.
 - Download jobs may publish an explicit `finalizing` phase after helper
   transfer reaches its handoff and before validation/promotion completes.
   Discover snapshots may include stable keys in `prepared` and `unavailable`;

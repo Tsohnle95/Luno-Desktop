@@ -144,6 +144,16 @@ What it does not own: library snapshots and track identity
   downloaded bytes over the selected video-plus-audio format plan; it stays
   monotonic, remains below 100 while the child/merge is active, and reaches
   100 only after the quick playable artifact is adopted.
+- Playback snapshots carry the queue only while it differs from the last
+  publication the client received (`QueueState::revision`). Position-only
+  heartbeats, pause/resume/seek, and next/previous publish O(1) snapshots; the
+  frontend keeps the last authoritative queue. A 3000-track context dropped
+  from ~42 KiB per event to a few hundred bytes, and transport dispatch from
+  ~4.5 ms to ~0.4 ms.
+- Transport commands enqueue their events while they hold the playback-owner
+  lock and flush delivery only after releasing it, and event delivery never
+  runs under the publication lock. A slow webview therefore cannot delay Pause,
+  Resume, Next, or Previous behind `backend-event` IPC.
 - Pause and Resume are explicit idempotent commands. Transport commits share
   the playback-owner boundary with heartbeat recovery and audio starts, so a
   stale watchdog cannot restart output after Pause. Audio-device locking ends

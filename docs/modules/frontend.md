@@ -59,6 +59,11 @@ envelope shapes (`docs/modules/contracts.md`).
   existing global authentication/review prompts. The
   page has no selection prerequisite, Queue action, or separate progress/log
   disclosure panels.
+- The backend projection keeps the last `playback.queue` when a snapshot
+  omits it (position-only heartbeats and transport acknowledgements), and
+  applies a fresh array whenever one arrives, including an empty queue. Views
+  may therefore read `playback.queue` as authoritative while the wire type
+  treats it as optional.
 - Views render backend snapshots; they must not reimplement queue order,
   scan results, or job state. All mutations go through bridge commands.
 - The shell topbar places Back/Forward chevrons beside the native macOS
