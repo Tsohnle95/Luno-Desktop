@@ -170,6 +170,12 @@ What it does not own: library snapshots and track identity
   its hover controls. Repeated requests coalesce with that track's live worker.
   Recommendation video preparation remains owned by the preview pipeline and
   is adopted independently of song-page video mode.
+- Video search and download use the optional persistent `luno-ytdlp-worker`
+  when the release provisions it: one long-lived yt-dlp process per session
+  (~0.1-1 s per job) instead of a one-file launch per operation (~4.5 s each).
+  If the artifact is absent, fails to start, or dies, the same calls fall back
+  to the pinned CLI; no behavior depends on the worker existing. The worker is
+  stopped during shutdown and is never fetched at runtime.
 - Auto-staging and the five-successor prefetch run only while the video
   surface is on screen: the Shell sends `set_video_surface` with the song
   page's visibility, and every other route reports it hidden. Leaving the page
@@ -277,6 +283,15 @@ media key → MediaKeys → handle_media_key → playback command → dispatch
   a slow load do not queue abandoned storage reads.
 - `state.rs` unit tests — publication never waits for delivery, coalesced
   delivery errors, and the bounded pending backlog.
+- `process/ytdlp_worker.rs` tests — client protocol mapping (search, plan,
+  progress, cancellation, timeout, dead-worker failure, discovery) against an
+  in-process transport. Manual round trip against the provisioned artifact:
+  `cargo test --lib provisioned_worker_round_trip -- --ignored --nocapture`
+  (needs the worker zip provisioned and network access).
+- `tools/ytdlp-worker/tests/test_worker.py` — offline worker protocol tests
+  (mocked yt-dlp): search mapping, plan/progress/done, cancel, error, and a
+  real-process `--version`/ping handshake. `scripts/bench-ytdlp.sh` reports
+  one-file vs worker startup and shared-temp leaks.
 - `src/test/gate3_smoke.test.ts`, `src/test/views/video_stage.test.tsx`.
 
 ## Related canonical docs

@@ -1,0 +1,5 @@
+# Pinned against the release manifest's yt-dlp version. PyInstaller and the
+# yt-dlp build recipe are recorded in release/desktop-binaries.json; update
+# both together in a reviewed release commit.
+yt-dlp==2026.08.19
+pyinstaller==6.22.3

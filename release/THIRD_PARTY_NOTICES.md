@@ -574,3 +574,28 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 
 For more information, please refer to <http://unlicense.org/>
+
+## luno-ytdlp-worker
+
+- Version: yt-dlp 2026.08.19 (pinned in `release/desktop-binaries.json`)
+- Artifact: `luno-ytdlp-worker.zip`, PyInstaller onedir (arm64), extracted into
+  the app bundle at `bin/luno-ytdlp-worker/`.
+- SHA-256: `312b7460ff942d815331ac377ca7b46f78f6b4811061ac55ac24c5c41cef7a8d`
+- Source: built by `tools/ytdlp-worker/build_worker.sh` from
+  https://pypi.org/project/yt-dlp/2026.08.19 with PyInstaller 6.22.3 on
+  Python 3.12. The worker process embeds yt-dlp as a library and communicates
+  with the app over stdin/stdout JSON lines.
+- Bundled components and licenses:
+  - yt-dlp 2026.08.19: Unlicense (full text above under "yt-dlp").
+  - Python 3.12 runtime: PSF License Agreement
+    (https://docs.python.org/3/license.html).
+  - PyInstaller 6.22.3 bootloader: GPL-2.0-or-later with the PyInstaller
+    exception permitting distribution of bundled applications
+    (https://pyinstaller.org/en/stable/license.html).
+  - yt-dlp's installed dependencies (for example certifi: MPL-2.0; brotli:
+    MIT; mutagen: GPL-2.0-or-later; pycryptodomex: BSD-2-Clause;
+    curl_cffi: MIT) ship under their respective upstream licenses; the
+    complete texts are available from the pinned package metadata and are
+    included in the release review artifact set.
+- The worker runs as a separate child process; it is never loaded into the
+  application's address space.

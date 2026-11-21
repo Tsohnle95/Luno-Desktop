@@ -84,6 +84,27 @@ pub fn yt_search(helper: &Path, query: &str) -> Vec<VideoCandidate> {
 }
 
 fn yt_search_cancellable(helper: &Path, query: &str, cancel: Option<&AtomicBool>) -> Vec<VideoCandidate> {
+    // The persistent worker pays Python startup once per session (~0.1-1 s)
+    // instead of ~4.5 s per yt-dlp one-file launch. Fall back to the CLI when
+    // the worker artifact is absent or fails.
+    static NO_CANCEL: AtomicBool = AtomicBool::new(false);
+    if let Some(worker) = crate::process::ytdlp_worker::current() {
+        let cancel_flag = cancel.unwrap_or(&NO_CANCEL);
+        match worker.search(query, 8, cancel_flag, std::time::Duration::from_secs(45)) {
+            Ok(results) => {
+                return results
+                    .into_iter()
+                    .map(|candidate| VideoCandidate {
+                        id: candidate.id,
+                        title: candidate.title,
+                        artist: candidate.artist,
+                        url: candidate.url,
+                    })
+                    .collect();
+            }
+            Err(error) => eprintln!("[luno-video] worker search failed ({error}); falling back to yt-dlp"),
+        }
+    }
     let mut command = Command::new(helper);
     command.args([
         "--dump-json",
@@ -419,6 +440,49 @@ fn download_ladder(
     timeout: Duration,
 ) -> Result<(), String> {
     if cancel.load(Ordering::Acquire) { return Err("cancelled".into()); }
+    if let Some(worker) = crate::process::ytdlp_worker::current() {
+        let report_progress = progress.is_some();
+        let reporter = progress.cloned();
+        let on_update = move |update: crate::process::ytdlp_worker::JobUpdate| {
+            let Some(reporter) = reporter.as_ref() else { return };
+            match update {
+                crate::process::ytdlp_worker::JobUpdate::Plan(streams) => {
+                    reporter.record_plan(
+                        streams
+                            .into_iter()
+                            .map(|stream| PlannedStream { format_id: stream.format_id, total_bytes: stream.total_bytes })
+                            .collect(),
+                    );
+                }
+                crate::process::ytdlp_worker::JobUpdate::Progress(progress) => {
+                    let expected_streams = if is_missing_codec(progress.vcodec.as_deref())
+                        || is_missing_codec(progress.acodec.as_deref())
+                    {
+                        2
+                    } else {
+                        1
+                    };
+                    let stream_key = match (progress.video_id, progress.format_id) {
+                        (Some(video_id), Some(format_id)) => Some(format!("{video_id}:{format_id}")),
+                        (_, Some(format_id)) => Some(format_id),
+                        (Some(video_id), None) => Some(format!("{video_id}:anonymous")),
+                        (None, None) => None,
+                    };
+                    reporter.record(DownloadProgressSample {
+                        stream_key,
+                        downloaded_bytes: progress.downloaded_bytes,
+                        total_bytes: progress.total_bytes,
+                        expected_streams,
+                    });
+                }
+            }
+        };
+        return match worker.download(url, destination, ladder, ffmpeg_dir, report_progress, cancel, timeout, &on_update) {
+            Ok(()) => Ok(()),
+            Err(error) if error == "cancelled" => Err("cancelled".into()),
+            Err(error) => Err(format!("video downloader: {error}")),
+        };
+    }
     let mut command = Command::new(helper);
     let report_progress = progress.is_some();
     if report_progress {

@@ -565,6 +565,14 @@ fn main() {
             )
             .ok();
             app.state::<AppState>().set_preview_toolchain(preview_helper, preview_ffmpeg);
+            // Persistent yt-dlp worker (optional): one long-lived process for
+            // video search/download instead of a ~4.5 s one-file launch per
+            // operation. Absent artifact keeps the CLI fallback working.
+            let ytdlp_worker = luno_desktop_lib::process::ytdlp_worker::YtdlpWorker::discover(managed_bin.as_deref());
+            if let Some(worker) = &ytdlp_worker {
+                eprintln!("[luno-ytdlp-worker] provisioned at {}", worker.display());
+            }
+            luno_desktop_lib::process::ytdlp_worker::configure(ytdlp_worker);
             // Video staging: a disposable store OUTSIDE the music library plus
             // the discovered yt-dlp/ffmpeg pair. The asset-protocol scope is
             // widened to the store so <video> can stream staged files.

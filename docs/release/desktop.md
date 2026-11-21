@@ -10,7 +10,8 @@ Luno releases are macOS-only and retain the stable identifier
 
 ## Managed binaries
 
-FFmpeg/ffprobe `7.1.1` and yt-dlp `2026.08.19` are pinned in
+FFmpeg/ffprobe `7.1.1`, yt-dlp `2026.08.19`, and the persistent
+`luno-ytdlp-worker` `2026.08.19` are pinned in
 `release/desktop-binaries.json`. Release input must contain executable files in
 `release-input/bin/`; run `LUNO_BINARY_SOURCE_DIR=release-input/bin
 ./scripts/provision-desktop-binaries.sh`. The script refuses placeholder or
@@ -34,6 +35,52 @@ license texts.
 The inputs themselves are intentionally not committed; the release owner
 re-supplies them per release, and provisioning and bundle verification fail
 closed if they are absent or mismatched.
+
+### Persistent yt-dlp worker
+
+`luno-ytdlp-worker` (artifact kind `onedir-zip`, currently arm64) embeds yt-dlp
+as a library behind a newline-delimited JSON protocol. It exists because the
+pinned one-file `yt-dlp` costs ~4.5 s per launch: the bootloader unpacks ~65 MB
+of Python into a fresh TMPDIR and macOS re-validates every newly written
+Mach-O file, so each search/download paid full startup. The worker pays startup
+once per session and answers jobs in ~0.1-1 s (measured warm `--version`:
+0.11-0.21 s vs 3.9-4.8 s for the one-file binary).
+
+- Build: `tools/ytdlp-worker/build_worker.sh` installs the pinned
+  `requirements.txt` (yt-dlp 2026.08.19 + PyInstaller 6.22.3 on Python 3.12),
+  runs the offline protocol tests, builds a PyInstaller onedir app, verifies
+  the embedded `--version`, and writes
+  `release-input/bin/luno-ytdlp-worker.zip` plus its SHA-256.
+- Pin: `release/desktop-binaries.json` records the archive SHA-256, version,
+  entry path, build recipe, and architecture matrix. As with the other managed
+  binaries, the artifact itself is release input and updates require a reviewed
+  release commit (version, checksum, notices, signing/licensing approval).
+- Provisioning: `scripts/provision-desktop-binaries.sh` verifies the archive
+  hash before extracting it to `src-tauri/resources/bin/luno-ytdlp-worker/`,
+  then checks the entry version and architecture.
+- Bundle verification: `scripts/verify-desktop-bundle.sh` fails when the
+  manifest pins a worker and the bundle lacks a working, version-matching
+  entry.
+- Runtime: `src-tauri/src/process/ytdlp_worker.rs` starts one worker lazily on
+  the first video search/download and stops it on shutdown. If the artifact is
+  absent, unreadable, or dies, video staging falls back to the one-file CLI;
+  the worker is never downloaded at runtime.
+- Trust/signing: the zip is a data artifact. Extracted files run as a separate
+  child process (the same model the one-file bootloader already uses for the
+  Python it extracts); nothing is loaded into the app's address space. A
+  clean, quarantined-machine Gatekeeper/notarization check remains part of
+  release review.
+- Architecture: the artifact is built on an arm64 Python, so it is arm64-only.
+  x86_64 runs fall back to the CLI until a universal2 worker is built and
+  reviewed.
+- Startup budget (release review): warm `--version` under 500 ms; job overhead
+  under 300 ms excluding network. `scripts/bench-ytdlp.sh` reports both and
+  also checks that no shared `_MEI*` trees appear.
+
+All managed helpers now run with a private per-child TMPDIR that the app
+deletes after the child is reaped, and startup sweeps stale trees older than a
+day. A killed one-file yt-dlp can therefore no longer leak its ~65 MB
+extraction tree.
 
 ## App icon
 

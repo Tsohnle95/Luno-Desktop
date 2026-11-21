@@ -1,7 +1,10 @@
 {
   "manifest_version": 1,
   "platform": "macos",
-  "architectures": ["aarch64", "x86_64"],
+  "architectures": [
+    "aarch64",
+    "x86_64"
+  ],
   "update_policy": "Pinned binaries are changed only in a reviewed release commit.",
   "artifacts": [
     {
@@ -24,6 +27,18 @@
       "source": "official GitHub release 2026.08.19 yt-dlp_macos (universal2)",
       "sha256": "0f192b7ec147ab6288885d6351d9ab67367640029b4377576ef46dd79cf7b202",
       "license_notice": "THIRD_PARTY_NOTICES.md#yt-dlp"
+    },
+    {
+      "name": "luno-ytdlp-worker",
+      "version": "2026.08.19",
+      "kind": "onedir-zip",
+      "entry": "luno-ytdlp-worker/luno-ytdlp-worker",
+      "architectures": [
+        "aarch64"
+      ],
+      "source": "Built by tools/ytdlp-worker/build_worker.sh from yt-dlp 2026.08.19 (PyPI) with PyInstaller 6.22.3 on Python 3.12 (arm64); PyInstaller onedir, packaged with ditto --keepParent",
+      "sha256": "312b7460ff942d815331ac377ca7b46f78f6b4811061ac55ac24c5c41cef7a8d",
+      "license_notice": "THIRD_PARTY_NOTICES.md#luno-ytdlp-worker"
     }
   ]
 }

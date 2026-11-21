@@ -70,3 +70,28 @@ for name in ffmpeg ffprobe yt-dlp; do
   [ "$expected" != "REPLACE_WITH_REVIEWED_SHA256" ] || { echo "unreviewed checksum for $name" >&2; exit 1; }
   [ "$hash" = "$expected" ] || { echo "checksum mismatch for $name" >&2; exit 1; }
 done
+
+# Persistent yt-dlp worker (onedir zip). The archive hash is the reviewed
+# supply-chain boundary; the bundle ships the extracted tree under bin/.
+worker_archive="$src/luno-ytdlp-worker.zip"
+worker_entry=$(jq -r '.artifacts[] | select(.name == "luno-ytdlp-worker") | .entry' "$manifest")
+if [ "$worker_entry" != "" ] && [ "$worker_entry" != "null" ]; then
+  [ -f "$worker_archive" ] || { echo "missing reviewed worker archive: $worker_archive" >&2; exit 1; }
+  expected=$(jq -r '.artifacts[] | select(.name == "luno-ytdlp-worker") | .sha256' "$manifest")
+  case "$expected" in ""|null|REPLACE_*) echo "unreviewed checksum for luno-ytdlp-worker" >&2; exit 1;; esac
+  actual=$(shasum -a 256 "$worker_archive" | awk '{print $1}')
+  [ "$actual" = "$expected" ] || { echo "checksum mismatch for luno-ytdlp-worker" >&2; exit 1; }
+  rm -rf "$dest/luno-ytdlp-worker"
+  ditto -x -k "$worker_archive" "$dest"
+  entry="$dest/$worker_entry"
+  [ -x "$entry" ] || { echo "worker entry missing after extraction: $entry" >&2; exit 1; }
+  expected_version=$(jq -r '.artifacts[] | select(.name == "luno-ytdlp-worker") | .version' "$manifest")
+  reported=$("$entry" --version 2>&1) || { echo "worker version command failed" >&2; exit 1; }
+  [ "$reported" = "$expected_version" ] || { echo "worker version mismatch: expected $expected_version, got $reported" >&2; exit 1; }
+  description=$(file -b "$entry") || { echo "worker architecture inspection failed" >&2; exit 1; }
+  allowed=$(jq -r '.artifacts[] | select(.name == "luno-ytdlp-worker") | .architectures[]?' "$manifest")
+  case "$description" in *arm64*) arch=aarch64;; *x86_64*) arch=x86_64;; *) arch="";; esac
+  [ -n "$arch" ] || { echo "unable to determine worker architecture: $description" >&2; exit 1; }
+  printf '%s
+' "$allowed" | grep -qx "$arch" || { echo "worker architecture $arch is not in the reviewed artifact matrix" >&2; exit 1; }
+fi

@@ -75,6 +75,26 @@ for name in ffmpeg ffprobe yt-dlp; do
   }
 done
 
+# Persistent yt-dlp worker (optional at runtime, but when the manifest pins one
+# the bundle must carry a working entry; a missing entry silently degrades all
+# video staging to the slow one-file path).
+worker_entry_rel=$(jq -r '.artifacts[] | select(.name == "luno-ytdlp-worker") | .entry' "$manifest")
+if [ "$worker_entry_rel" != "" ] && [ "$worker_entry_rel" != "null" ]; then
+  entry="$root/bin/$worker_entry_rel"
+  [ -x "$entry" ] || { echo "bundled yt-dlp worker missing or not executable: $entry" >&2; exit 1; }
+  expected_version=$(jq -r '.artifacts[] | select(.name == "luno-ytdlp-worker") | .version' "$manifest")
+  case "$expected_version" in ""|null|REPLACE_*) echo "unreviewed worker version" >&2; exit 1;; esac
+  reported=$("$entry" --version 2>&1) || { echo "worker version command failed" >&2; exit 1; }
+  [ "$reported" = "$expected_version" ] || { echo "worker version mismatch: expected $expected_version, got $reported" >&2; exit 1; }
+  description=$(file -b "$entry") || { echo "worker architecture inspection failed" >&2; exit 1; }
+  case "$description" in *arm64*) worker_arch=aarch64;; *x86_64*) worker_arch=x86_64;; *) worker_arch="";; esac
+  [ -n "$worker_arch" ] || { echo "unable to determine worker architecture: $description" >&2; exit 1; }
+  jq -e --arg arch "$worker_arch" '.artifacts[] | select(.name == "luno-ytdlp-worker") | any(.architectures[]; . == $arch)' "$manifest" >/dev/null || {
+    echo "worker architecture $worker_arch is not in the reviewed artifact matrix" >&2
+    exit 1
+  }
+fi
+
 # A clean-machine smoke: PATH cannot provide a fallback. The managed directory
 # is the only executable source used by the release process.
 PATH=/usr/bin:/bin "$root/bin/ffmpeg" -version >/dev/null

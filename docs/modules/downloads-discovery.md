@@ -12,7 +12,8 @@ fetches from outside the local library.
 - Discovery (Last.fm) and recommendation artwork.
 - Preview sessions: tap/next/previous/cancel, temporary assets isolated
   from the library until explicit save.
-- Managed binaries (FFmpeg/ffprobe/yt-dlp) discovery and fail-closed
+- Managed binaries (FFmpeg/ffprobe/yt-dlp, plus the optional persistent
+  `luno-ytdlp-worker` used by video staging) discovery and fail-closed
   behavior; process supervision.
 - `TaskRegistry` capacity, cancellation, and shutdown behavior.
 
@@ -128,7 +129,10 @@ count and a 60-second lookup budget so initial-page results cannot cap paginatio
 - Managed yt-dlp calls ignore user configuration so a local archive, simulate
   flag, or alternate output path cannot turn a successful lookup into a
   missing preview file. Node is enabled when already available on PATH; no
-  runtime binary is added to the managed bundle.
+  runtime binary is added to the managed bundle. The video pipeline prefers
+  the persistent `luno-ytdlp-worker` when provisioned and falls back to the
+  one-file yt-dlp CLI otherwise; the downloader helper workflow is unchanged
+  and still uses the one-file binary.
 - A direct-media HTTP 403 gets one automatic retry through YouTube's HLS audio
   rendition, which avoids the selectively enforced GVS proof-of-origin token.
   Other failures remain terminal, and the normal provider-neutral quality

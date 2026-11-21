@@ -25,6 +25,7 @@ pub mod runtime {
 }
 pub mod process {
     pub mod child;
+    pub mod ytdlp_worker;
     pub mod executables;
     pub mod supervisor;
 }

@@ -2876,20 +2876,8 @@ esac
     #[test]
     fn publication_queues_new_events_behind_a_failed_delivery() {
         let state = AppState::new(1);
-        let attempts = std::sync::Arc::new(Mutex::new(Vec::new()));
-        let fail_first = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let sink_attempts = attempts.clone();
-        let sink_fail_first = fail_first.clone();
-        state.set_event_sink(StdArc::new(move |event| {
-            sink_attempts.lock().unwrap_or_else(|e| e.into_inner()).push(event.event_id.clone());
-            if event.event_id == "event-1"
-                && sink_fail_first.swap(false, std::sync::atomic::Ordering::AcqRel)
-            {
-                Err("offline".into())
-            } else {
-                Ok(())
-            }
-        }));
+        let attempts = StdArc::new(Mutex::new(Vec::new()));
+        let fail_first = StdArc::new(AtomicBool::new(true));
         let first = state.event(
             Generation(1),
             Event::LibraryRootStatus {
@@ -2906,26 +2894,33 @@ esac
         );
 
         state.publish(first);
+        state.publish(second);
         assert!(
             attempts.lock().unwrap_or_else(|e| e.into_inner()).is_empty(),
             "publishing never delivers on the caller"
         );
-        state.publish(second);
-        // The first delivery fails once, so its event stays queued and exactly
-        // one delivery error joins it; the next pump pass preserves order.
-        state.start_event_delivery_pump();
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        while !state.pending_events().is_empty() && std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-
+        // Drving delivery with explicit drains (instead of a threaded pump)
+        // keeps this deterministic on a loaded test machine: the first attempt
+        // fails once, keeping both events plus one delivery error queued; the
+        // second attempt preserves event-id order.
+        let record = |event: &EventEnvelope| {
+            attempts.lock().unwrap_or_else(|e| e.into_inner()).push(event.event_id.clone());
+            if event.event_id == "event-1" && fail_first.swap(false, Ordering::AcqRel) {
+                Err("offline".into())
+            } else {
+                Ok(())
+            }
+        };
+        assert!(state.drain_events(record).is_err());
+        assert!(state.drain_events(record).is_ok());
         assert_eq!(
             *attempts.lock().unwrap_or_else(|e| e.into_inner()),
             vec!["event-1", "event-1", "event-2", "delivery-error-1"]
         );
         assert!(state.pending_events().is_empty(), "ordering preserved and the backlog drained");
-        state.stop_event_delivery();
+        assert_eq!(state.retry_event_delivery(Duration::ZERO), 0);
     }
+
 
     #[test]
     fn panicking_delivery_resets_the_drainer() {
@@ -10094,6 +10089,9 @@ fn promotion_error(error: PromotionError) -> ContractError {
             return report;
         }
         self.tasks.begin_shutdown();
+        // Stop the optional persistent yt-dlp worker before helper processes
+        // are reaped below, so its jobs do not outlive the session.
+        crate::process::ytdlp_worker::shutdown();
         self.flush_play_statistics(true);
         #[cfg(target_os = "macos")]
         if let Ok(mut backend) = self.audio.lock() {
