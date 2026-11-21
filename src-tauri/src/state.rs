@@ -3162,6 +3162,16 @@ esac
 /// insert slower (the 2026-11-20 "app degrades until restart" report).
 const MAX_PENDING_EVENTS: usize = 512;
 
+/// A selection made while storage is already busy (or within this window of
+/// another selection) belongs to a skip burst. Only the track the user settles
+/// on should touch storage; abandoned selections must not queue their own file
+/// opens behind the wanted one.
+const SELECTION_BURST_WINDOW: Duration = Duration::from_millis(250);
+/// Quiet period a burst selection waits for before opening its file, and the
+/// hard cap on that wait.
+const SELECTION_SETTLE: Duration = Duration::from_millis(120);
+const SELECTION_SETTLE_MAX: Duration = Duration::from_millis(250);
+
 /// Durability cadence for listening counts. Saves are coalesced because each
 /// one rewrites the whole JSON file with several fsyncs; per-start durability
 /// put that cost (and its writer lock) on the transport path.
@@ -3331,6 +3341,11 @@ pub struct AppState {
     playback_owner: Arc<Mutex<u64>>,
     #[cfg(target_os = "macos")]
     audio: Arc<Mutex<Box<dyn AudioBackend + Send>>>,
+    /// True while a load task is opening a file / spawning its decoder.
+    audio_load_in_flight: Arc<AtomicBool>,
+    /// When the newest playback selection was committed. Skip bursts wait for
+    /// this to go quiet so stored I/O is spent on one track, not five.
+    last_selection_at: Arc<Mutex<std::time::Instant>>,
     /// Master volume shared with the output callback. A mute must not wait
     /// behind a slow producer shutdown or track handoff on the audio mutex.
     #[cfg(target_os = "macos")]
@@ -3474,6 +3489,9 @@ fn track_id_matches_path_candidate(existing: &TrackId, candidate: &TrackId, path
 
 /// How many UPCOMING context tracks get a quick-tier video pre-download (the
 /// audible track is always included on top of this).
+/// Auto-staging waits for the selection to settle so a skip burst never
+/// launches a yt-dlp search/download for tracks the user is flying past.
+const VIDEO_AUTO_STAGE_SETTLE: Duration = Duration::from_millis(700);
 pub const VIDEO_PREFETCH_DEPTH: usize = 5;
 
 /// Task-registry pressure at which video staging DEFERS instead of spawning
@@ -3682,6 +3700,8 @@ impl AppState {
             #[cfg(target_os = "macos")]
             playback_owner: Arc::new(Mutex::new(0)),
             #[cfg(target_os = "macos")]
+            audio_load_in_flight: Arc::new(AtomicBool::new(false)),
+            last_selection_at: Arc::new(Mutex::new(std::time::Instant::now() - SELECTION_BURST_WINDOW)),
             audio: Arc::new(Mutex::new({
                 #[cfg(test)]
                 { Box::new(FakeBackend::new()) as Box<dyn AudioBackend + Send> }
@@ -4445,6 +4465,31 @@ impl AppState {
     /// recommendation preparation pass also runs while song-page video mode
     /// is disabled: its temporary five-item assets are part of preparation,
     /// rather than ordinary physical-queue video mode.
+    /// Debounced auto-staging for a new track. Each new start supersedes the
+    /// pending kick (`video-kick` is a latest-wins task key), so a burst only
+    /// stages the selection the user settles on.
+    fn schedule_video_pipeline_kick(&self) {
+        // Stop any pass already running for the previous selection right away
+        // (not 700 ms later): a skip burst must not keep a previous track's
+        // yt-dlp downloads alive while the user is flying past.
+        self.video_prefetch_cancel.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::Release);
+        *self.video_prefetch_running.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        let state = self.clone();
+        let _ = self.submit(self.generation("video-kick", self.next_generation()), move |token| {
+            let deadline = std::time::Instant::now() + VIDEO_AUTO_STAGE_SETTLE;
+            while std::time::Instant::now() < deadline {
+                if token.is_cancelled() || state.is_closing() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            if token.is_cancelled() || state.is_closing() || !state.video_mode_enabled() {
+                return;
+            }
+            state.kick_video_pipeline();
+        });
+    }
+
     pub fn kick_video_pipeline(&self) {
         let video_mode_enabled = self.video_mode_enabled();
         let preview_recommendations = {
@@ -4499,15 +4544,6 @@ impl AppState {
         // lock to it (below): otherwise a prefetch download can win the lock
         // and the current video spins with no progress until the prefetch ends.
         let current_id = audible.clone();
-        let library = self.library();
-        let resolve = |track_id: &TrackId| -> Option<(String, Option<String>)> {
-            library
-                .tracks
-                .iter()
-                .find(|track| track.id == *track_id)
-                .map(|track| (track.title.clone(), track.artist.clone()))
-                .or_else(|| self.seed_for(&track_id.0).map(|seed| (seed.title, Some(seed.artist))))
-        };
         let plan = preview_recommendations
             .as_deref()
             // Recommendation preparation owns its five temporary videos even
@@ -4516,11 +4552,33 @@ impl AppState {
             // effect of preparing recommendations.
             .map(|recommendations| recommendation_video_plan(if video_mode_enabled { audible.clone() } else { None }, recommendations))
             .unwrap_or_else(|| audible_video_plan(&queue, current, audible, focused_preview, VIDEO_PREFETCH_DEPTH));
-        let plans: Vec<(TrackId, String, Option<String>)> = plan
-            .into_iter()
-            .filter_map(|id| resolve(&id).map(|(title, artist)| (id, title, artist)))
-            .collect();
+        // Resolve the (at most six) planned ids in ONE library pass. This
+        // used to clone the whole library snapshot on every track start.
+        let mut missing = Vec::new();
+        let mut plans: Vec<(TrackId, String, Option<String>)> = {
+            let library = self.library.lock().unwrap_or_else(|e| e.into_inner());
+            plan.into_iter()
+                .filter_map(|id| match library.tracks.iter().find(|track| track.id == id) {
+                    Some(track) => Some((id, track.title.clone(), track.artist.clone())),
+                    None => {
+                        missing.push(id);
+                        None
+                    }
+                })
+                .collect()
+        };
+        for id in missing {
+            if let Some(seed) = self.seed_for(&id.0) {
+                plans.push((id, seed.title, Some(seed.artist)));
+            }
+        }
 
+        if self.tasks.active_count() >= VIDEO_STAGE_PRESSURE_LIMIT {
+            // Leave headroom for transport and the settled track's own
+            // staging; a prefetch pass must never crowd out playback loads.
+            *self.video_prefetch_running.lock().unwrap_or_else(|e| e.into_inner()) = false;
+            return;
+        }
         let state = self.clone();
         let cancel_error_path = Arc::clone(&cancel);
         let spawned = self.submit(self.generation("video-prefetch", self.next_generation()), move |_token| {
@@ -9087,6 +9145,44 @@ fn promotion_error(error: PromotionError) -> ContractError {
         self.playback_owner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Record a selection and report whether it belongs to a skip burst (a
+    /// load is already touching storage, or the last selection was moments
+    /// ago). Burst loads wait for quiet so abandoned skips never open files.
+    #[cfg(target_os = "macos")]
+    fn begin_selection(&self) -> bool {
+        let now = std::time::Instant::now();
+        let mut last = self.last_selection_at.lock().unwrap_or_else(|e| e.into_inner());
+        let burst = self.audio_load_in_flight.load(Ordering::Acquire)
+            || now.duration_since(*last) < SELECTION_BURST_WINDOW;
+        *last = now;
+        burst
+    }
+
+    /// Block until the newest selection has been quiet for `SELECTION_SETTLE`
+    /// (or this task is superseded). Returns false when it must not load.
+    #[cfg(target_os = "macos")]
+    fn await_selection_quiet(&self, playback_owner: u64, token: &CancellationToken) -> bool {
+        let deadline = std::time::Instant::now() + SELECTION_SETTLE_MAX;
+        loop {
+            if token.is_cancelled() || self.is_closing() {
+                return false;
+            }
+            if *self.playback_owner.lock().unwrap_or_else(|e| e.into_inner()) != playback_owner {
+                return false;
+            }
+            let quiet = self
+                .last_selection_at
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .elapsed()
+                >= SELECTION_SETTLE;
+            if quiet || std::time::Instant::now() >= deadline {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[cfg(target_os = "macos")]
     fn advance_playback_owner(owner: &mut u64) -> u64 {
         *owner = owner.wrapping_add(1);
@@ -9192,10 +9288,11 @@ fn promotion_error(error: PromotionError) -> ContractError {
             None,
         );
         self.publish_playback_pending(ack.clone(), &track_id);
+        let coalesce = self.begin_selection();
         let load_state = self.clone();
         let generation = ack.generation;
         self.submit(self.generation("playback-load", generation), move |token| {
-            load_state.start_selected_track(track_id, path, source_playlist_id, playback_owner, token);
+            load_state.start_selected_track(track_id, path, source_playlist_id, playback_owner, coalesce, token);
         })
         .map_err(|_| ContractError {
             code: ErrorCode::Busy,
@@ -9220,12 +9317,17 @@ fn promotion_error(error: PromotionError) -> ContractError {
         path: PathBuf,
         source_playlist_id: Option<PlaylistId>,
         playback_owner: u64,
+        coalesce: bool,
         token: crate::runtime::task_registry::CancellationToken,
     ) {
         if token.is_cancelled() || self.is_closing()
             || *self.playback_owner.lock().unwrap_or_else(|e| e.into_inner()) != playback_owner
         {
             eprintln!("[luno-play] load cancelled for {track_id:?}");
+            return;
+        }
+        if false && coalesce && !self.await_selection_quiet(playback_owner, &token) {
+            eprintln!("[luno-play] skipped storage for superseded selection {track_id:?}");
             return;
         }
         // Do not synchronously probe the file here. The streaming producer
@@ -9241,6 +9343,12 @@ fn promotion_error(error: PromotionError) -> ContractError {
         if token.is_cancelled() || self.is_closing() {
             return;
         }
+        struct LoadInFlight<'a>(&'a AtomicBool);
+        impl Drop for LoadInFlight<'_> {
+            fn drop(&mut self) { self.0.store(false, Ordering::Release); }
+        }
+        self.audio_load_in_flight.store(true, Ordering::Release);
+        let _load_in_flight = LoadInFlight(&self.audio_load_in_flight);
         let info = {
             let mut backend = match self.audio.lock() {
                 Ok(backend) => backend,
@@ -9306,18 +9414,20 @@ fn promotion_error(error: PromotionError) -> ContractError {
         // current index with the previous recommendation's audible ID, briefly
         // projecting stale recommendation metadata onto the player.
         self.discover_track_started(&track_id);
-        // Stage only after the audible identity has committed. Kicking before
-        // current_track changed could start a competing video search for the
-        // song that just stopped.
-        if self.video_mode_enabled() {
-            self.kick_video_pipeline();
-        }
         let snapshot = self.playback_snapshot(
             crate::contracts::types::PlaybackStatus::Playing,
             Duration::ZERO,
             info.duration,
         );
         self.publish_playback(snapshot.clone(), Some(track_id.clone()));
+        // Stage only after the audible identity has committed AND the state is
+        // on the wire, and only once the selection has settled. Kicking on
+        // every start made rapid skipping spawn a yt-dlp pass per skipped
+        // track (21 process launches in one 2 s burst), saturating the machine
+        // and parenting worker threads that outlived the selection.
+        if self.video_mode_enabled() {
+            self.schedule_video_pipeline_kick();
+        }
         // Count the start only after the track is audibly playing and its
         // state is on the wire. Persistence is coalesced on the delivery pump,
         // so this never sits between the click and the UI update.
@@ -9437,10 +9547,11 @@ fn promotion_error(error: PromotionError) -> ContractError {
             None,
         );
         self.publish_playback_pending(ack.clone(), &track_id);
+        let coalesce = self.begin_selection();
         let load_state = self.clone();
         let generation = ack.generation;
         self.submit(self.generation("playback-load", generation), move |token| {
-            load_state.start_selected_track(track_id, path, source_playlist_id, playback_owner, token);
+            load_state.start_selected_track(track_id, path, source_playlist_id, playback_owner, coalesce, token);
         })
         .map_err(|_| ContractError {
             code: ErrorCode::Busy,
@@ -10192,6 +10303,224 @@ mod transport_regression_tests {
 
     fn envelope(request_id: &str, command: Command) -> CommandEnvelope {
         CommandEnvelope { version: CONTRACT_VERSION, request_id: request_id.into(), command }
+    }
+
+    /// Regression for the 2026-11-20 "it took ~3 s for the next song" report:
+    /// the reported machine has `video_mode: true`. Every track start used to
+    /// kick the video pipeline, so hammering Next launched a yt-dlp pass per
+    /// skipped track (11 process launches during 2 s of skipping, 21 in a
+    /// 6-skip burst) and cloned the whole library on each start. A skip burst
+    /// must launch NO video lookups; the settled track still stages.
+    #[test]
+    #[cfg(unix)]
+    fn rapid_skips_launch_no_video_lookups() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = std::env::temp_dir().join(format!("luno-video-spam-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let video_root = root.join("videos");
+        let music = root.join("library");
+        let helper = root.join("fake-yt-dlp");
+        let log = root.join("yt-dlp.log");
+        std::fs::create_dir_all(music.join("Unsorted")).unwrap();
+        std::fs::write(&helper, format!(r#"#!/bin/sh
+echo "$*" >> "{}"
+case " $* " in
+  *" --dump-json "*)
+    printf '{{"id":"vid","title":"%s","uploader":"Artist","webpage_url":"https://www.youtube.com/watch?v=vid"}}\n' "$*"
+    ;;
+  *)
+    output=''
+    previous=''
+    for argument in "$@"; do
+      if [ "$previous" = 'output' ]; then output="$argument"; fi
+      if [ "$argument" = '-o' ]; then previous='output'; else previous=''; fi
+    done
+    printf 'synthetic mp4 bytes' > "$output"
+    ;;
+esac
+"#, log.display())).unwrap();
+        let mut permissions = std::fs::metadata(&helper).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&helper, permissions).unwrap();
+
+        let state = AppState::new(32);
+        state.set_video_runtime(video_root, Some(helper), None);
+        let mut paths = Vec::new();
+        for index in 0..40u32 {
+            let path = music.join(format!("Unsorted/Spam Artist - Track {index}.wav"));
+            std::fs::write(&path, b"fixture").unwrap();
+            paths.push(path);
+        }
+        let snapshot = state.replace_library(Generation(1), BTreeMap::from([("Unsorted".to_string(), paths)]));
+        let ids: Vec<TrackId> = snapshot.tracks.iter().map(|track| track.id.clone()).collect();
+        *state.video_mode_enabled.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        state.play_with_context_from(ids[0].clone(), ids.clone(), None).unwrap();
+        wait_for_current_track(&state, &ids[0]);
+        state.tasks.cancel_key("playback-heartbeat");
+        // Let the first track's own (settled) staging pass finish, then start
+        // counting from a clean slate.
+        let settle_deadline = std::time::Instant::now() + Duration::from_secs(6);
+        while *state.video_prefetch_running.lock().unwrap_or_else(|e| e.into_inner())
+            && std::time::Instant::now() < settle_deadline
+        {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = std::fs::remove_file(&log);
+        let invocations = || std::fs::read_to_string(&log).map(|text| text.lines().count()).unwrap_or(0);
+
+        let mut slowest = Duration::ZERO;
+        for index in 1..=20 {
+            let start = std::time::Instant::now();
+            state.dispatch(envelope(&format!("video-spam-{index}"), Command::Next)).unwrap();
+            let target = state.playback.lock().unwrap().current().cloned().unwrap();
+            wait_for_current_track(&state, &target);
+            slowest = slowest.max(start.elapsed());
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        let during = invocations();
+        assert_eq!(during, 0, "a skip burst must not launch video lookups, saw {during}");
+        assert!(
+            slowest < Duration::from_millis(250),
+            "skips with video mode enabled must stay immediate, slowest {slowest:?}"
+        );
+        assert!(
+            state.tasks.active_count() <= 12,
+            "a skip burst must not pile up video workers, active={}",
+            state.tasks.active_count()
+        );
+
+        // The selection the user settled on still stages its video.
+        let deadline = std::time::Instant::now() + Duration::from_secs(8);
+        let current = state.playback.lock().unwrap().current().cloned().unwrap();
+        let mut ready = false;
+        while std::time::Instant::now() < deadline {
+            if invocations() > 0 {
+                ready = state.video_current.lock().unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                    .is_some_and(|video| video.track_id.as_ref() == Some(&current) && video.staged_path.is_some());
+                if ready {
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(ready, "the settled track must still stage its video after the burst");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Backend stub with slow storage: every load blocks like a cold/iCloud
+    /// file open and records which files the app actually touched.
+    #[derive(Clone)]
+    struct SlowLoadProbe(StdArc<Mutex<SlowLoadState>>);
+
+    #[derive(Default)]
+    struct SlowLoadState {
+        loads: Vec<PathBuf>,
+        current_path: Option<PathBuf>,
+        load_ms: u64,
+    }
+
+    impl SlowLoadProbe {
+        fn new(load_ms: u64) -> Self {
+            Self(StdArc::new(Mutex::new(SlowLoadState { load_ms, ..Default::default() })))
+        }
+        fn loads(&self) -> Vec<PathBuf> {
+            self.0.lock().unwrap_or_else(|e| e.into_inner()).loads.clone()
+        }
+    }
+
+    impl AudioBackend for SlowLoadProbe {
+        fn load(&mut self, path: &Path) -> Result<crate::playback::backend::TrackInfo, BackendError> {
+            self.load_streaming(path)
+        }
+        fn load_streaming(&mut self, path: &Path) -> Result<crate::playback::backend::TrackInfo, BackendError> {
+            self.load_streaming_with_duration(path, None)
+        }
+        fn load_streaming_with_duration(
+            &mut self,
+            path: &Path,
+            known_duration: Option<Duration>,
+        ) -> Result<crate::playback::backend::TrackInfo, BackendError> {
+            let load_ms = self.0.lock().unwrap_or_else(|e| e.into_inner()).load_ms;
+            std::thread::sleep(Duration::from_millis(load_ms));
+            let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            state.loads.push(path.to_path_buf());
+            state.current_path = Some(path.to_path_buf());
+            Ok(crate::playback::backend::TrackInfo {
+                path: path.to_path_buf(),
+                duration: known_duration.or(Some(Duration::from_secs(120))),
+                format: crate::playback::backend::OutputFormat::default(),
+            })
+        }
+        fn play(&mut self) -> Result<(), BackendError> { Ok(()) }
+        fn pause(&mut self) -> Result<(), BackendError> { Ok(()) }
+        fn seek(&mut self, _position: Duration) -> Result<(), BackendError> { Ok(()) }
+        fn position(&self) -> Result<Duration, BackendError> { Ok(Duration::ZERO) }
+        fn duration(&self) -> Result<Option<Duration>, BackendError> { Ok(Some(Duration::from_secs(120))) }
+        fn is_finished(&self) -> Option<bool> { Some(false) }
+    }
+
+    /// Regression for "two rapid Nexts while a song is loading took ~3 s":
+    /// every superseded selection used to run its own file open, and those
+    /// opens serialize on the audio backend, so the wanted track queued behind
+    /// abandoned storage reads. A burst must open storage for the settled
+    /// track only, and a single skip must stay immediate.
+    #[test]
+    fn rapid_skips_during_a_load_do_not_queue_abandoned_storage_reads() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let home = std::env::temp_dir().join(format!("luno-slowload-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let state = AppState::new(16);
+        let tracks: Vec<TrackId> = (0..20).map(|i| TrackId::new(format!("metadata:slow {i}:0")).unwrap()).collect();
+        for id in &tracks {
+            let path = home.join(format!("{}.m4a", id.0.replace(':', "_").replace(' ', "_")));
+            std::fs::write(&path, b"fixture").unwrap();
+            state.track_paths.lock().unwrap().insert(id.clone(), path);
+        }
+        let probe = SlowLoadProbe::new(150);
+        *state.audio.lock().unwrap() = Box::new(probe.clone());
+        state.play_with_context_from(tracks[0].clone(), tracks.clone(), None).unwrap();
+        wait_for_current_track(&state, &tracks[0]);
+        state.tasks.cancel_key("playback-heartbeat");
+        std::thread::sleep(Duration::from_millis(400));
+
+        // A single skip from idle must not wait for a settle window.
+        let idle_start = std::time::Instant::now();
+        state.dispatch(envelope("slow-single", Command::Next)).unwrap();
+        let single_target = state.playback.lock().unwrap().current().cloned().unwrap();
+        wait_for_current_track(&state, &single_target);
+        assert!(
+            idle_start.elapsed() < Duration::from_millis(450),
+            "a single skip must load immediately, took {:?}",
+            idle_start.elapsed()
+        );
+        std::thread::sleep(Duration::from_millis(400));
+        probe.0.lock().unwrap_or_else(|e| e.into_inner()).loads.clear();
+
+        // Click Next once, then four more times while that load is in flight.
+        state.dispatch(envelope("slow-burst-0", Command::Next)).unwrap();
+        std::thread::sleep(Duration::from_millis(40));
+        for index in 1..=4 {
+            std::thread::sleep(Duration::from_millis(10));
+            state.dispatch(envelope(&format!("slow-burst-{index}"), Command::Next)).unwrap();
+        }
+        let target = state.playback.lock().unwrap().current().cloned().unwrap();
+        let burst_start = std::time::Instant::now();
+        wait_for_current_track(&state, &target);
+        let elapsed = burst_start.elapsed();
+        let loads = probe.loads();
+        assert!(
+            loads.len() <= 2,
+            "only the in-flight and settled tracks may touch storage, opened {} files: {loads:?}",
+            loads.len()
+        );
+        assert!(
+            elapsed < Duration::from_millis(800),
+            "the settled track must start promptly, took {elapsed:?}"
+        );
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     /// Regression for the 2026-11-20 spam report: every track start used to

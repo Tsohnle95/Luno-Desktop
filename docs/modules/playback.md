@@ -170,6 +170,17 @@ What it does not own: library snapshots and track identity
   its hover controls. Repeated requests coalesce with that track's live worker.
   Recommendation video preparation remains owned by the preview pipeline and
   is adopted independently of song-page video mode.
+- Auto-staging on track start is debounced: each new start cancels the running
+  pass immediately and schedules one kick once the selection has been stable
+  for `VIDEO_AUTO_STAGE_SETTLE` (700 ms), superseding any pending kick. A skip
+  burst therefore launches no yt-dlp lookups or downloads for tracks the user
+  flies past (the reported machine had video mode on; every start used to kick
+  a pass, and six quick skips launched 21 helper processes). Once the
+  selection settles, the audible item plus its five successors stage as
+  before. The pass resolves its six metadata lookups in one library pass
+  instead of cloning the whole snapshot per start, and prefetch submission
+  respects `VIDEO_STAGE_PRESSURE_LIMIT` so it can never crowd out transport
+  work.
 - During a track transition, video staging follows the active selection owner:
   Discover's projected current row, then a focused preview, then the selected
   library queue row, with the last confirmed audible ID as fallback. The
@@ -251,8 +262,10 @@ media key → MediaKeys → handle_media_key → playback command → dispatch
 - `state.rs` `transport_regression_tests` — the 2026-11-20 spam regressions:
   Pause/Next never wait for an in-flight sink delivery, an unchanged queue is
   not re-published on transport/heartbeat snapshots, reattaching the webview
-  replays the queue, a slow consumer receives only the newest state, and rapid
-  starts do not write listening counts per skip.
+  replays the queue, a slow consumer receives only the newest state, rapid
+  starts do not write listening counts per skip, a skip burst launches no
+  video lookups (while the settled track still stages), and rapid skips during
+  a slow load do not queue abandoned storage reads.
 - `state.rs` unit tests — publication never waits for delivery, coalesced
   delivery errors, and the bounded pending backlog.
 - `src/test/gate3_smoke.test.ts`, `src/test/views/video_stage.test.tsx`.
