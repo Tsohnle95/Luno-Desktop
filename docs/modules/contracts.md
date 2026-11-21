@@ -94,15 +94,19 @@ docs), release packaging (`docs/release/desktop.md`).
   so provider lookups cannot delay transport or cancellation. Shutdown takes
   that guard exclusively before closing task admission and tearing down audio;
   accepted controls finish first and later controls return `shutting_down`.
-- Events publish over `backend-event`; a 25 ms delivery thread drains
-  pending events. Publication (ID allocation and ordering) never calls the
-  event sink: delivery is single-consumer, in event-ID order, and runs outside
-  the publication lock, so webview IPC latency cannot block transport or any
-  other publisher. A failed delivery keeps the undelivered suffix queued, adds
-  exactly one pending `delivery-error` envelope (further failures coalesce),
-  and the pending backlog is bounded — a stuck webview drops its oldest
-  playback/video/queue telemetry instead of growing without limit. Shutdown
-  publishes a terminal shutdown envelope and stops delivery.
+- Events publish over `backend-event`; the sink owns a dedicated delivery pump
+  (`AppState::start_event_delivery_pump`, started at app setup, plus the
+  synchronous post-command drain in `main.rs`). Publication (ID allocation and
+  ordering) only enqueues: it never calls the event sink, so webview IPC
+  latency cannot block transport, a heartbeat, or any other publisher. Delivery is single-consumer
+  and in event-ID order. When a consumer falls behind, the claimed batch keeps
+  only the newest whole-state event per domain (playback, video, statistics,
+  library, queue, one entry per job/save) and preserves every delta, error,
+  and control envelope, so the UI jumps to the current state instead of
+  replaying a stale sequence. A failed delivery keeps the undelivered suffix
+  queued and adds exactly one pending `delivery-error` envelope (further
+  failures coalesce); the pending backlog itself is bounded. Shutdown publishes
+  a terminal shutdown envelope and stops delivery.
 - `playback_snapshot.queue` is optional. The backend omits it while the
   physical order is unchanged since the last snapshot the client received;
   `current_index`, `audible_track_id`, position, status, and generation are

@@ -536,17 +536,9 @@ fn main() {
                 // process is their lifetime anyway.
                 std::mem::forget(keys);
             }
-            let retry_handle = app.handle().clone();
-            let retry_state = app.state::<AppState>().inner().clone();
-            std::thread::Builder::new()
-                .name("luno-event-delivery".into())
-                .spawn(move || {
-                    while !retry_state.event_delivery_stopped() {
-                        let _ = drain_pending_events(&retry_handle, &retry_state);
-                        std::thread::sleep(std::time::Duration::from_millis(25));
-                    }
-                })
-                .map_err(std::io::Error::other)?;
+            // Publishers only enqueue; this dedicated pump is the single
+            // delivery consumer, so transport never waits on webview IPC.
+            app.state::<AppState>().start_event_delivery_pump();
             startup_migration(app.handle()).map_err(std::io::Error::other)?;
             app.state::<AppState>()
                 .set_bundle_helper(resolve_bundle_helper(app.handle()));

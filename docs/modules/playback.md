@@ -150,10 +150,11 @@ What it does not own: library snapshots and track identity
   frontend keeps the last authoritative queue. A 3000-track context dropped
   from ~42 KiB per event to a few hundred bytes, and transport dispatch from
   ~4.5 ms to ~0.4 ms.
-- Transport commands enqueue their events while they hold the playback-owner
-  lock and flush delivery only after releasing it, and event delivery never
-  runs under the publication lock. A slow webview therefore cannot delay Pause,
-  Resume, Next, or Previous behind `backend-event` IPC.
+- Transport commands only enqueue events; the sink's delivery pump owns the
+  webview and event delivery never runs under the publication lock. A slow or
+  backlogged webview therefore cannot delay Pause, Resume, Next, or Previous,
+  and a playing track's 400 ms heartbeat cannot block a click while it
+  publishes.
 - Pause and Resume are explicit idempotent commands. Transport commits share
   the playback-owner boundary with heartbeat recovery and audio starts, so a
   stale watchdog cannot restart output after Pause. Audio-device locking ends
@@ -213,6 +214,12 @@ What it does not own: library snapshots and track identity
   count separately, while pause/resume and failed loads do not. A queue started
   with `play_from_playlist` retains that source through next and repeat; a
   playlist count increments only if the started local track is still a member.
+  A start only marks counts dirty in memory. Durable writes are coalesced on
+  the delivery pump (at most one write per second, plus pause/stop/queue-clear
+  requests and a synchronous shutdown flush): the whole-file JSON write costs
+  26–62 ms of fsyncs and, when performed per start, made rapid skipping fight
+  over the writer lock and lag by seconds. The whole-history
+  `play_statistics_snapshot` publication rides the same coalesced flush.
   Counts are atomically saved in `.luno_play_statistics.json` under the runtime
   home and survive app rebuilds. Historical playlist-origin counts are not
   inferred from per-track totals.
@@ -241,6 +248,13 @@ media key → MediaKeys → handle_media_key → playback command → dispatch
 - `state.rs` unit tests — shuffle walk-back, staging pileup/pressure,
   pause-staging, corpse restage, resume kick, prefetch plan, stale-context
   healing.
+- `state.rs` `transport_regression_tests` — the 2026-11-20 spam regressions:
+  Pause/Next never wait for an in-flight sink delivery, an unchanged queue is
+  not re-published on transport/heartbeat snapshots, reattaching the webview
+  replays the queue, a slow consumer receives only the newest state, and rapid
+  starts do not write listening counts per skip.
+- `state.rs` unit tests — publication never waits for delivery, coalesced
+  delivery errors, and the bounded pending backlog.
 - `src/test/gate3_smoke.test.ts`, `src/test/views/video_stage.test.tsx`.
 
 ## Related canonical docs

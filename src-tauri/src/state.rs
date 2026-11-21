@@ -799,6 +799,7 @@ mod tests {
             }
             Ok(())
         }));
+        state.start_event_delivery_pump();
 
         // Every root unreadable -> the previous library must survive and an
         // explanatory error must be published instead of an empty snapshot.
@@ -2489,7 +2490,9 @@ esac
             },
         );
         state.publish(event.clone());
+        assert_eq!(state.pending_events(), vec![event.clone()], "publishing only queues");
 
+        assert!(state.drain_events(|_| Err("emit failed".into())).is_err());
         let pending = state.pending_events();
         assert_eq!(pending[0], event);
         assert!(matches!(pending[1].event, Event::Error { .. }));
@@ -2509,6 +2512,7 @@ esac
                 status: RootStatus::Scanned,
             },
         ));
+        assert!(state.drain_events(|_| Err("offline".into())).is_err());
         let ids: Vec<_> = state
             .pending_events()
             .into_iter()
@@ -2694,8 +2698,12 @@ esac
         );
     }
 
+    /// The inverse of the old guarantee: publication must NOT wait for an
+    /// in-flight sink delivery (2026-11-20 complaint). The sink owns delivery
+    /// on the pump thread, so a blocked emit leaves publishers free and the
+    /// queue still delivers in event-id order once the sink recovers.
     #[test]
-    fn newer_publication_waits_for_older_sink_delivery() {
+    fn publication_does_not_wait_for_an_in_flight_delivery() {
         let state = AppState::new(1);
         let entered = std::sync::Arc::new(std::sync::Barrier::new(2));
         let release = std::sync::Arc::new(std::sync::Barrier::new(2));
@@ -2711,31 +2719,27 @@ esac
             }
             Ok(())
         }));
-        let first = state.event(
-            Generation(1),
-            Event::LibraryRootStatus {
-                root_index: 0,
-                status: RootStatus::Scanned,
-            },
-        );
-        let second = state.event(
-            Generation(1),
-            Event::LibraryRootStatus {
-                root_index: 1,
-                status: RootStatus::Scanned,
-            },
-        );
-        let worker_state = state.clone();
-        let first_thread = std::thread::spawn(move || worker_state.publish(first));
+        let first = state.event(Generation(1), Event::LibraryRootStatus { root_index: 0, status: RootStatus::Scanned });
+        let second = state.event(Generation(1), Event::LibraryRootStatus { root_index: 1, status: RootStatus::Scanned });
+        state.start_event_delivery_pump();
+        state.publish(first);
         entered.wait();
-        let worker_state = state.clone();
-        let second_thread = std::thread::spawn(move || worker_state.publish(second));
-        std::thread::sleep(Duration::from_millis(5));
-        assert_eq!(delivered.lock().unwrap_or_else(|e| e.into_inner()).len(), 1);
+
+        // The sink is blocked mid-delivery; publishing must still be instant.
+        let second_state = state.clone();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let publisher = std::thread::spawn(move || {
+            second_state.publish(second);
+            let _ = done_tx.send(());
+        });
+        done_rx
+            .recv_timeout(Duration::from_millis(500))
+            .expect("publication must not wait for an in-flight delivery");
+        publisher.join().unwrap();
         release.wait();
-        first_thread.join().unwrap();
-        second_thread.join().unwrap();
-        assert_eq!(delivered.lock().unwrap_or_else(|e| e.into_inner()).len(), 2);
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(*delivered.lock().unwrap_or_else(|e| e.into_inner()), vec!["event-1", "event-2"]);
+        state.stop_event_delivery();
     }
 
     #[test]
@@ -2762,8 +2766,18 @@ esac
             },
         );
         state.publish(second);
-        assert!(delivered.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
         state.publish(first);
+        assert!(
+            delivered.lock().unwrap_or_else(|e| e.into_inner()).is_empty(),
+            "publishing never delivers on the caller"
+        );
+        state.start_event_delivery_pump();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while delivered.lock().unwrap_or_else(|e| e.into_inner()).len() < 2
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert_eq!(*delivered.lock().unwrap_or_else(|e| e.into_inner()), vec!["event-1", "event-2"]);
     }
 
@@ -2884,18 +2898,25 @@ esac
         );
 
         state.publish(first);
-        // The first delivery failed, so its event stays queued and exactly one
-        // delivery error joins it. The next publication retries delivery
-        // immediately instead of waiting for the 25 ms delivery thread.
-        assert_eq!(*attempts.lock().unwrap_or_else(|e| e.into_inner()), vec!["event-1"]);
+        assert!(
+            attempts.lock().unwrap_or_else(|e| e.into_inner()).is_empty(),
+            "publishing never delivers on the caller"
+        );
         state.publish(second);
+        // The first delivery fails once, so its event stays queued and exactly
+        // one delivery error joins it; the next pump pass preserves order.
+        state.start_event_delivery_pump();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !state.pending_events().is_empty() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
 
         assert_eq!(
             *attempts.lock().unwrap_or_else(|e| e.into_inner()),
             vec!["event-1", "event-1", "event-2", "delivery-error-1"]
         );
         assert!(state.pending_events().is_empty(), "ordering preserved and the backlog drained");
-        assert_eq!(state.retry_event_delivery(Duration::ZERO), 0);
+        state.stop_event_delivery();
     }
 
     #[test]
@@ -2935,6 +2956,8 @@ esac
             let envelope_generation = snapshot.generation;
             state.publish(state.event(envelope_generation, Event::PlaybackSnapshot { snapshot }));
         }
+        assert!(state.drain_events(|_| Err("offline".into())).is_err());
+        assert!(state.drain_events(|_| Err("offline".into())).is_err());
         let pending = state.pending_events();
         assert!(
             pending.len() <= MAX_PENDING_EVENTS + 1,
@@ -3081,6 +3104,7 @@ esac
                 status: RootStatus::Scanned,
             },
         ));
+        assert!(state.drain_events(|_| Err("offline".into())).is_err());
         let first_ids: Vec<_> = state
             .events()
             .into_iter()
@@ -3100,6 +3124,7 @@ esac
                 status: RootStatus::Scanned,
             },
         ));
+        assert!(state.drain_events(|_| Err("offline".into())).is_err());
         let errors: Vec<_> = state
             .events()
             .into_iter()
@@ -3123,6 +3148,7 @@ esac
                 status: RootStatus::Scanned,
             },
         ));
+        assert!(state.drain_events(|_| Err("offline".into())).is_err());
         assert!(state.delivery_failure().is_some());
         assert!(state
             .events()
@@ -3131,20 +3157,15 @@ esac
     }
 }
 
-thread_local! {
-    /// Depth of deferred delivery on this thread. Transport work publishes
-    /// under the playback-owner lock and must not wait for the webview.
-    static DELIVERY_DEFERRED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-}
-
-fn delivery_deferred() -> u32 {
-    DELIVERY_DEFERRED.with(|depth| depth.get())
-}
-
 /// Bound the pending delivery backlog. A webview that stops accepting events
 /// must never turn the queue into an unbounded allocation or make every later
 /// insert slower (the 2026-11-20 "app degrades until restart" report).
 const MAX_PENDING_EVENTS: usize = 512;
+
+/// Durability cadence for listening counts. Saves are coalesced because each
+/// one rewrites the whole JSON file with several fsyncs; per-start durability
+/// put that cost (and its writer lock) on the transport path.
+const STATS_PERSIST_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1_000);
 
 fn event_sort_key(event: &EventEnvelope) -> u64 {
     if crate::contracts::is_delivery_error_event_id(&event.event_id) {
@@ -3177,6 +3198,50 @@ fn clamp_pending_events(events: &mut Vec<EventEnvelope>) {
         };
         events.remove(index);
     }
+}
+
+/// A consumer slower than the publisher must see the newest state, not replay
+/// a stale sequence. Oversized backlogs keep only the latest whole-state event
+/// per domain; deltas (track starts, saves, errors) and control survive.
+const COALESCE_AFTER: usize = 8;
+
+fn coalescible_key(event: &EventEnvelope) -> Option<String> {
+    match &event.event {
+        // A queue-carrying snapshot is the ONLY carrier of a new queue (later
+        // position-only ticks omit it), so it must never be coalesced away.
+        Event::PlaybackSnapshot { snapshot } if snapshot.queue.is_none() => Some("playback".to_string()),
+        Event::PlaybackSnapshot { .. } => None,
+        Event::PlayStatisticsSnapshot { .. } => Some("play_statistics".to_string()),
+        Event::VideoState { .. } => Some("video".to_string()),
+        Event::QueueChanged { .. } => Some("queue".to_string()),
+        Event::LibrarySnapshot { .. } => Some("library".to_string()),
+        Event::DiscoverSnapshot { .. } => Some("discover".to_string()),
+        Event::PreviewSnapshot { .. } => Some("preview".to_string()),
+        Event::JobUpdated { job } => Some(format!("job:{}", job.id.0)),
+        Event::SaveState { state } => Some(format!("save:{}", state.key.0)),
+        _ => None,
+    }
+}
+
+fn coalesce_backlog(events: Vec<EventEnvelope>) -> Vec<EventEnvelope> {
+    if events.len() <= COALESCE_AFTER {
+        return events;
+    }
+    let mut newest: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (index, event) in events.iter().enumerate() {
+        if let Some(key) = coalescible_key(event) {
+            newest.insert(key, index);
+        }
+    }
+    events
+        .into_iter()
+        .enumerate()
+        .filter(|(index, event)| match coalescible_key(event) {
+            Some(key) => newest.get(&key) == Some(index),
+            None => true,
+        })
+        .map(|(_, event)| event)
+        .collect()
 }
 
 #[derive(Clone)]
@@ -3223,6 +3288,7 @@ pub struct AppState {
     /// snapshots omit the queue while it matches, so a heartbeating or
     /// pausing player does not re-send a multi-thousand-id array.
     queue_revision_published: Arc<AtomicU64>,
+    event_pump_started: Arc<AtomicBool>,
     event_retry_stopped: Arc<AtomicBool>,
     shutdown_result: Arc<Mutex<Option<ShutdownReport>>>,
     delivery_failure: Arc<Mutex<Option<ContractError>>>,
@@ -3245,6 +3311,13 @@ pub struct AppState {
     current_track: Arc<Mutex<Option<TrackId>>>,
     playback: Arc<Mutex<QueueState>>,
     play_statistics: Arc<Mutex<crate::playback::statistics::PlayStatistics>>,
+    /// Listening counts changed since the last durable write. Persistence and
+    /// the O(history) statistics event are coalesced off the playback path:
+    /// saving the whole file per track start cost 26-62 ms of fsyncs and, under
+    /// rapid skipping, made concurrent saves fight over the writer lock.
+    stats_dirty: Arc<AtomicBool>,
+    stats_flush_requested: Arc<AtomicBool>,
+    stats_last_persist: Arc<Mutex<std::time::Instant>>,
     clock: Arc<Mutex<Option<PlaybackClock>>>,
     recovery: Arc<Mutex<FailureRecovery>>,
     favorites: Arc<Mutex<Favorites>>,
@@ -3569,6 +3642,7 @@ impl AppState {
             latest_control: Arc::new(Mutex::new(None)),
             replayed_events: Arc::new(Mutex::new(BTreeSet::new())),
             queue_revision_published: Arc::new(AtomicU64::new(0)),
+            event_pump_started: Arc::new(AtomicBool::new(false)),
             event_retry_stopped: Arc::new(AtomicBool::new(false)),
             shutdown_result: Arc::new(Mutex::new(None)),
             delivery_failure: Arc::new(Mutex::new(None)),
@@ -3592,6 +3666,9 @@ impl AppState {
             current_track: Arc::new(Mutex::new(None)),
             playback: Arc::new(Mutex::new(QueueState::new())),
             play_statistics: Arc::new(Mutex::new(crate::playback::statistics::PlayStatistics::default())),
+            stats_dirty: Arc::new(AtomicBool::new(false)),
+            stats_flush_requested: Arc::new(AtomicBool::new(false)),
+            stats_last_persist: Arc::new(Mutex::new(std::time::Instant::now() - STATS_PERSIST_INTERVAL)),
             clock: Arc::new(Mutex::new(None)),
             recovery: Arc::new(Mutex::new(FailureRecovery::new())),
             favorites: Arc::new(Mutex::new(Favorites::default())),
@@ -6323,9 +6400,9 @@ impl AppState {
             return Ok(false);
         }
         loop {
-            let claimed = {
-                std::mem::take(&mut *self.events.lock().unwrap_or_else(|e| e.into_inner()))
-            };
+            let claimed = coalesce_backlog(std::mem::take(
+                &mut *self.events.lock().unwrap_or_else(|e| e.into_inner()),
+            ));
             if claimed.is_empty() {
                 self.event_draining.store(false, Ordering::Release);
                 // A publisher may have queued after our claim but before the
@@ -6518,6 +6595,34 @@ impl AppState {
         self.queue_revision_published.store(0, Ordering::Release);
         self.publish_queue_snapshot();
     }
+    /// Own the event sink from a dedicated thread. Publishers only enqueue, so
+    /// transport never waits for the webview; this pump is the single delivery
+    /// consumer. Idempotent.
+    pub fn start_event_delivery_pump(&self) {
+        if self.event_pump_started.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let state = self.clone();
+        let spawned = std::thread::Builder::new()
+            .name("luno-event-pump".into())
+            .spawn(move || {
+                while !state.event_delivery_stopped() {
+                    let has_sink = state.event_sink.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+                    if has_sink {
+                        let _ = state.pump_events(&|event| state.deliver_to_sink(event));
+                    }
+                    // Durable listening counts are written here, never on a
+                    // transport command's thread.
+                    let requested = state.stats_flush_requested.swap(false, Ordering::AcqRel);
+                    state.flush_play_statistics(requested);
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            });
+        if spawned.is_err() {
+            self.event_pump_started.store(false, Ordering::Release);
+        }
+    }
+
     pub fn stop_event_delivery(&self) {
         self.event_retry_stopped.store(true, Ordering::Release);
     }
@@ -6531,14 +6636,12 @@ impl AppState {
             .insert(path, metadata);
     }
 
-    /// Publish allocates the ordered slot and enqueues; delivery then runs
-    /// outside the `publication` lock, so a slow webview never blocks a
-    /// publisher that is holding a state lock.
+    /// Publish allocates the ordered slot and enqueues. It NEVER delivers: the
+    /// sink pump (`start_event_delivery_pump`, plus the drain after each
+    /// command in `main.rs`) is the single delivery consumer. A publisher that
+    /// delivered would block on the webview's backlog.
     pub fn publish(&self, envelope: EventEnvelope) {
         self.enqueue_event(envelope);
-        if delivery_deferred() == 0 {
-            self.flush_events();
-        }
     }
 
     /// Ordered-queue bookkeeping only. Never calls the sink.
@@ -6551,46 +6654,6 @@ impl AppState {
             .expect("internal event IDs are numeric");
         self.unpublished.lock().unwrap_or_else(|e| e.into_inner()).insert(id, envelope);
         self.publish_ready_locked();
-    }
-
-    /// Deliver everything currently queued. Safe to call from any thread; a
-    /// concurrent drain owns the batch and this call returns immediately.
-    fn flush_events(&self) {
-        // NOTE: bind the guard to a local. Holding it across the pump would
-        // deadlock against `deliver_to_sink`'s own lock (publisher = drainer).
-        let has_sink = self.event_sink.lock().unwrap_or_else(|e| e.into_inner()).is_some();
-        if has_sink {
-            let _ = self.pump_events(&|event| self.deliver_to_sink(event));
-        }
-    }
-
-    /// Run transport work with delivery deferred, then flush once every state
-    /// lock taken by `work` has been released. Pause/Next/Previous publish
-    /// while holding the playback-owner lock; without this, a slow IPC emit
-    /// extends that critical section and the next click waits for the webview.
-    fn defer_delivery<R>(&self, work: impl FnOnce() -> R) -> R {
-        struct DepthGuard;
-        impl Drop for DepthGuard {
-            fn drop(&mut self) {
-                DELIVERY_DEFERRED.with(|depth| depth.set(depth.get().saturating_sub(1)));
-            }
-        }
-        let depth = DELIVERY_DEFERRED.with(|depth| {
-            let next = depth.get() + 1;
-            depth.set(next);
-            next
-        });
-        let guard = DepthGuard;
-        // A panicking command must not leave this thread permanently deferred.
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
-        drop(guard);
-        if depth == 1 {
-            self.flush_events();
-        }
-        match result {
-            Ok(value) => value,
-            Err(panic) => std::panic::resume_unwind(panic),
-        }
     }
 
     fn deliver_to_sink(&self, event: &EventEnvelope) -> Result<(), String> {
@@ -7437,6 +7500,7 @@ impl AppState {
                     *self.playback_status.lock().unwrap_or_else(|e| e.into_inner()) = crate::contracts::types::PlaybackStatus::Stopped;
                     *self.current_track.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 }
+                self.request_play_statistics_flush();
                 self.publish_queue_snapshot();
                 Ok(Value::Null)
             }
@@ -8734,29 +8798,66 @@ fn promotion_error(error: PromotionError) -> ContractError {
         self.publish(self.event(snapshot.generation, Event::PlayStatisticsSnapshot { snapshot }));
     }
 
+    /// Count one successful audio start. This only touches memory: the
+    /// durable write and the (whole-history) statistics event are coalesced by
+    /// `flush_play_statistics`, so a skip never waits on 6 fsyncs.
     fn record_successful_track_start(&self, track_id: &TrackId, source_playlist_id: Option<&PlaylistId>) {
         let playlist_id = source_playlist_id.filter(|playlist_id| {
-            self.library().playlists.iter().any(|playlist| {
+            // Inspect the library in place. Cloning the snapshot here copied
+            // every track (and every metadata string) on each start.
+            let library = self.library.lock().unwrap_or_else(|e| e.into_inner());
+            library.playlists.iter().any(|playlist| {
                 playlist.id == **playlist_id
                     && !playlist.name.eq_ignore_ascii_case("unsorted")
                     && playlist.ordered_track_ids.contains(track_id)
             })
         });
-        let home = self.settings_home.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let mut stats = self.play_statistics.lock().unwrap_or_else(|e| e.into_inner());
         stats.record_track(&track_id.0);
         if let Some(playlist_id) = playlist_id { stats.record_playlist(&playlist_id.0); }
+        drop(stats);
+        self.stats_dirty.store(true, Ordering::Release);
+    }
+
+    /// Ask the persistence pump for a timely save (pause, stop, queue clear).
+    /// The request never performs I/O on the caller's thread.
+    fn request_play_statistics_flush(&self) {
+        self.stats_dirty.store(true, Ordering::Release);
+        self.stats_flush_requested.store(true, Ordering::Release);
+    }
+
+    /// Persist and publish listening counts, coalesced to at most one write per
+    /// `STATS_PERSIST_INTERVAL`. `force` skips the interval for boundaries that
+    /// must be durable immediately (shutdown). Runs on the pump thread.
+    fn flush_play_statistics(&self, force: bool) {
+        if !self.stats_dirty.load(Ordering::Acquire) {
+            return;
+        }
+        let now = std::time::Instant::now();
+        {
+            let mut last = self.stats_last_persist.lock().unwrap_or_else(|e| e.into_inner());
+            if !force && now.duration_since(*last) < STATS_PERSIST_INTERVAL {
+                return;
+            }
+            *last = now;
+        }
+        let home = self.settings_home.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let stats = self.play_statistics.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        // Clear before writing: a start that lands during the write re-marks the
+        // counts dirty and is picked up by the next flush.
+        self.stats_dirty.store(false, Ordering::Release);
         if let Some(home) = home {
             if let Err(error) = stats.save(&home) {
                 eprintln!("[luno-stats] could not persist listening counts: {error}");
+                self.stats_dirty.store(true, Ordering::Release);
                 self.publish(self.event(self.next_generation(), Event::Error { error: ContractError {
                     code: ErrorCode::Internal,
                     message: "Listening counts could not be saved and may not survive restart.".into(),
                     retryable: true,
                 }}));
+                return;
             }
         }
-        drop(stats);
         self.publish_play_statistics_snapshot();
     }
 
@@ -8995,11 +9096,6 @@ fn promotion_error(error: PromotionError) -> ContractError {
 
     #[cfg(target_os = "macos")]
     fn play_with_context_from(&self, track_id: TrackId, context: Vec<TrackId>, source_playlist_id: Option<PlaylistId>) -> Result<Value, ContractError> {
-        self.defer_delivery(|| self.play_with_context_from_inner(track_id, context, source_playlist_id))
-    }
-
-    #[cfg(target_os = "macos")]
-    fn play_with_context_from_inner(&self, track_id: TrackId, context: Vec<TrackId>, source_playlist_id: Option<PlaylistId>) -> Result<Value, ContractError> {
         eprintln!("[luno-play] request {track_id:?} context_len={}", context.len());
         if context.is_empty() || !context.iter().any(|id| id == &track_id) {
             eprintln!("[luno-play] rejected: context must contain the selected track");
@@ -9199,7 +9295,6 @@ fn promotion_error(error: PromotionError) -> ContractError {
         eprintln!("[luno-play] playing {track_id:?} ({}ms)", info.duration.map(|d| d.as_millis()).unwrap_or(0));
         self.playback.lock().unwrap_or_else(|e| e.into_inner()).record_started(track_id.clone(), false);
         self.record_recent(track_id.clone());
-        self.record_successful_track_start(&track_id, source_playlist_id.as_ref());
         *self.clock.lock().unwrap_or_else(|e| e.into_inner()) = Some(PlaybackClock::new(info.duration));
         if let Some(clock) = self.clock.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { clock.start(0.0); }
         *self.playback_stall.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -9223,6 +9318,10 @@ fn promotion_error(error: PromotionError) -> ContractError {
             info.duration,
         );
         self.publish_playback(snapshot.clone(), Some(track_id.clone()));
+        // Count the start only after the track is audibly playing and its
+        // state is on the wire. Persistence is coalesced on the delivery pump,
+        // so this never sits between the click and the UI update.
+        self.record_successful_track_start(&track_id, source_playlist_id.as_ref());
         let heartbeat_state = self.clone();
         let generation = snapshot.generation;
         let heartbeat_track = track_id;
@@ -9257,11 +9356,6 @@ fn promotion_error(error: PromotionError) -> ContractError {
     /// order so toggling shuffle off restored the shuffled sequence.
     #[cfg(target_os = "macos")]
     fn start_current_track(&self) -> Result<Value, ContractError> {
-        self.defer_delivery(|| self.start_current_track_inner())
-    }
-
-    #[cfg(target_os = "macos")]
-    fn start_current_track_inner(&self) -> Result<Value, ContractError> {
         let mut owner = self.playback_owner_lock();
         let playback_owner = Self::advance_playback_owner(&mut owner);
         self.start_current_track_with_owner(playback_owner)
@@ -9389,11 +9483,6 @@ fn promotion_error(error: PromotionError) -> ContractError {
 
     #[cfg(target_os = "macos")]
     fn next_track(&self) -> Result<Value, ContractError> {
-        self.defer_delivery(|| self.next_track_inner())
-    }
-
-    #[cfg(target_os = "macos")]
-    fn next_track_inner(&self) -> Result<Value, ContractError> {
         let mut owner = self.playback_owner_lock();
         let playback_owner = Self::advance_playback_owner(&mut owner);
         self.tasks.cancel_key("playback-heartbeat");
@@ -9427,6 +9516,7 @@ fn promotion_error(error: PromotionError) -> ContractError {
             if let Ok(mut backend) = self.audio.lock() { backend.stop(); }
             if let Some(clock) = self.clock.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { clock.stop(); }
             *self.playback_status.lock().unwrap_or_else(|e| e.into_inner()) = crate::contracts::types::PlaybackStatus::Stopped;
+            self.request_play_statistics_flush();
             self.publish_queue_snapshot();
             Ok(Value::Null)
         }
@@ -9434,11 +9524,6 @@ fn promotion_error(error: PromotionError) -> ContractError {
 
     #[cfg(target_os = "macos")]
     fn previous_track(&self) -> Result<Value, ContractError> {
-        self.defer_delivery(|| self.previous_track_inner())
-    }
-
-    #[cfg(target_os = "macos")]
-    fn previous_track_inner(&self) -> Result<Value, ContractError> {
         let mut owner = self.playback_owner_lock();
         let playback_owner = Self::advance_playback_owner(&mut owner);
         self.tasks.cancel_key("playback-heartbeat");
@@ -9472,11 +9557,6 @@ fn promotion_error(error: PromotionError) -> ContractError {
 
     #[cfg(target_os = "macos")]
     fn pause_track(&self) -> Result<Value, ContractError> {
-        self.defer_delivery(|| self.pause_track_inner())
-    }
-
-    #[cfg(target_os = "macos")]
-    fn pause_track_inner(&self) -> Result<Value, ContractError> {
         // Share the heartbeat/start commit boundary: a watchdog sampled before
         // this pause must finish first, never restart output after we pause it.
         let _owner = self.playback_owner_lock();
@@ -9528,6 +9608,7 @@ fn promotion_error(error: PromotionError) -> ContractError {
         if let Some(clock) = self.clock.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             clock.pause(0.0, Some(position));
         }
+        self.request_play_statistics_flush();
         let snapshot = self.playback_snapshot(
             *self.playback_status.lock().unwrap_or_else(|e| e.into_inner()),
             position,
@@ -9545,11 +9626,6 @@ fn promotion_error(error: PromotionError) -> ContractError {
     /// which restarts from zero. A no-op when nothing is paused.
     #[cfg(target_os = "macos")]
     fn resume_track(&self) -> Result<Value, ContractError> {
-        self.defer_delivery(|| self.resume_track_inner())
-    }
-
-    #[cfg(target_os = "macos")]
-    fn resume_track_inner(&self) -> Result<Value, ContractError> {
         let _owner = self.playback_owner_lock();
         if *self.playback_status.lock().unwrap_or_else(|e| e.into_inner()) != crate::contracts::types::PlaybackStatus::Paused {
             return Ok(Value::Null);
@@ -9612,11 +9688,6 @@ fn promotion_error(error: PromotionError) -> ContractError {
 
     #[cfg(target_os = "macos")]
     fn seek_track(&self, position_ms: u64) -> Result<Value, ContractError> {
-        self.defer_delivery(|| self.seek_track_inner(position_ms))
-    }
-
-    #[cfg(target_os = "macos")]
-    fn seek_track_inner(&self, position_ms: u64) -> Result<Value, ContractError> {
         let mut backend = self.audio.lock().map_err(|_| ContractError {
             code: ErrorCode::Internal,
             message: "audio backend lock failed".into(),
@@ -9710,11 +9781,6 @@ fn promotion_error(error: PromotionError) -> ContractError {
 
     #[cfg(target_os = "macos")]
     fn heartbeat_tick(&self, playback_owner: u64, track_id: &TrackId) -> Result<bool, ContractError> {
-        self.defer_delivery(|| self.heartbeat_tick_inner(playback_owner, track_id))
-    }
-
-    #[cfg(target_os = "macos")]
-    fn heartbeat_tick_inner(&self, playback_owner: u64, track_id: &TrackId) -> Result<bool, ContractError> {
         // Sample the backend without the ownership lock. Loading a cold track
         // can hold the backend mutex for a while; queue clicks must remain free
         // to claim the next owner during that work.
@@ -9890,6 +9956,7 @@ fn promotion_error(error: PromotionError) -> ContractError {
             return report;
         }
         self.tasks.begin_shutdown();
+        self.flush_play_statistics(true);
         #[cfg(target_os = "macos")]
         if let Ok(mut backend) = self.audio.lock() {
             backend.shutdown();
@@ -10127,6 +10194,194 @@ mod transport_regression_tests {
         CommandEnvelope { version: CONTRACT_VERSION, request_id: request_id.into(), command }
     }
 
+    /// Regression for the 2026-11-20 spam report: every track start used to
+    /// rewrite the whole listening-counts file (26-62 ms of fsyncs, writer-lock
+    /// contention under spam) *before* the new track's state reached the UI.
+    /// Starts must only mark counts dirty; persistence is coalesced off-path.
+    #[test]
+    fn rapid_starts_do_not_write_listening_counts_per_skip() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let home = std::env::temp_dir().join(format!("luno-stats-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join(".luno_config.json"), "{\"music_root\": \"/tmp\"}").unwrap();
+        let state = AppState::new(16);
+        let tracks: Vec<TrackId> = (0..30).map(|i| TrackId::new(format!("metadata:stats {i}:0")).unwrap()).collect();
+        for id in &tracks {
+            let path = home.join(format!("{}.m4a", id.0.replace(':', "_").replace(' ', "_")));
+            std::fs::write(&path, b"fixture").unwrap();
+            state.track_paths.lock().unwrap().insert(id.clone(), path);
+        }
+        state.dispatch(envelope("stats-settings", Command::LoadSettings { home: home.display().to_string() })).unwrap();
+        state.play_with_context_from(tracks[0].clone(), tracks.clone(), None).unwrap();
+        wait_for_current_track(&state, &tracks[0]);
+        state.tasks.cancel_key("playback-heartbeat");
+        let stats_file = home.join(".luno_play_statistics.json");
+        let starts_before = state.play_statistics_snapshot().tracks.len();
+        let count_stats_events = |state: &AppState| {
+            state
+                .events()
+                .into_iter()
+                .filter(|event| matches!(event.event, Event::PlayStatisticsSnapshot { .. }))
+                .count()
+        };
+        let stats_events_before = count_stats_events(&state);
+
+        for index in 1..=15 {
+            state.dispatch(envelope(&format!("stats-next-{index}"), Command::Next)).unwrap();
+            let expected = state.playback.lock().unwrap().current().cloned().expect("selection");
+            wait_for_current_track(&state, &expected);
+        }
+
+        assert!(
+            !stats_file.exists(),
+            "no per-skip durable write may happen on the start path"
+        );
+        assert_eq!(
+            count_stats_events(&state),
+            stats_events_before,
+            "no whole-history statistics event per start"
+        );
+
+        // A boundary flush persists everything and publishes exactly one event.
+        state.flush_play_statistics(true);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&stats_file).expect("counts persisted on flush")).unwrap();
+        let plays = saved["track_plays"].as_object().expect("track plays map");
+        assert!(
+            plays.len() > starts_before,
+            "the boundary flush must persist the starts: {plays:?}"
+        );
+        assert_eq!(
+            count_stats_events(&state),
+            stats_events_before + 1,
+            "one statistics publication per flush"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// Durable counts still land without the transport path: the delivery pump
+    /// owns the coalesced write.
+    #[test]
+    fn listening_counts_persist_through_the_delivery_pump() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let home = std::env::temp_dir().join(format!("luno-stats-pump-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join(".luno_config.json"), "{\"music_root\": \"/tmp\"}").unwrap();
+        let state = AppState::new(16);
+        let track = TrackId::new("metadata:pump artist - pump song:0").unwrap();
+        let path = home.join("song.m4a");
+        std::fs::write(&path, b"fixture").unwrap();
+        state.track_paths.lock().unwrap().insert(track.clone(), path);
+        state.set_event_sink(StdArc::new(|_| Ok(())));
+        state
+            .dispatch(envelope("pump-settings", Command::LoadSettings { home: home.display().to_string() }))
+            .unwrap();
+        state.play_with_context_from(track.clone(), vec![track.clone()], None).unwrap();
+        wait_for_current_track(&state, &track);
+        state.start_event_delivery_pump();
+
+        let stats_file = home.join(".luno_play_statistics.json");
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while !stats_file.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&stats_file).expect("pump persisted counts")).unwrap();
+        assert!(
+            saved["track_plays"].get(track.0.as_str()).is_some(),
+            "the started track must be counted: {saved:?}"
+        );
+        state.stop_event_delivery();
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A consumer that falls behind must receive the newest state, not replay a
+    /// long stale backlog (the "spam until it lags by seconds" failure mode).
+    #[test]
+    fn a_slow_consumer_gets_the_newest_state_instead_of_a_stale_backlog() {
+        let state = AppState::new(1);
+        for generation in 1..=20u64 {
+            state.publish(state.event(
+                Generation(generation),
+                Event::PlaybackSnapshot {
+                    snapshot: crate::contracts::types::PlaybackSnapshot {
+                        queue: None,
+                        current_index: Some(0),
+                        audible_track_id: None,
+                        shuffle: false,
+                        repeat: ContractRepeatMode::Off,
+                        position_ms: generation,
+                        duration_ms: Some(180_000),
+                        status: crate::contracts::types::PlaybackStatus::Playing,
+                        generation: Generation(generation),
+                    },
+                },
+            ));
+        }
+        assert_eq!(state.pending_events().len(), 20);
+        let delivered = StdArc::new(Mutex::new(Vec::new()));
+        let sink_delivered = delivered.clone();
+        state
+            .drain_events(move |event| {
+                if let Event::PlaybackSnapshot { snapshot } = &event.event {
+                    sink_delivered.lock().unwrap_or_else(|e| e.into_inner()).push(snapshot.position_ms);
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            *delivered.lock().unwrap_or_else(|e| e.into_inner()),
+            vec![20],
+            "superseded snapshots are dropped, the newest state is delivered"
+        );
+
+        // A queue-carrying snapshot survives coalescing even when later
+        // position-only ticks supersede it; otherwise the client never learns
+        // the new queue.
+        let state = AppState::new(1);
+        let publish_snapshot = |position_ms: u64, queue: Option<Vec<TrackId>>, generation: u64| {
+            state.publish(state.event(
+                Generation(generation),
+                Event::PlaybackSnapshot {
+                    snapshot: crate::contracts::types::PlaybackSnapshot {
+                        queue,
+                        current_index: Some(0),
+                        audible_track_id: None,
+                        shuffle: false,
+                        repeat: ContractRepeatMode::Off,
+                        position_ms,
+                        duration_ms: Some(180_000),
+                        status: crate::contracts::types::PlaybackStatus::Playing,
+                        generation: Generation(generation),
+                    },
+                },
+            ));
+        };
+        publish_snapshot(1, Some(vec![TrackId("queue".into())]), 1);
+        for generation in 2..=20u64 {
+            publish_snapshot(generation, None, generation);
+        }
+        let seen: StdArc<Mutex<Vec<(u64, bool)>>> = StdArc::new(Mutex::new(Vec::new()));
+        let sink_seen = seen.clone();
+        state
+            .drain_events(move |event| {
+                if let Event::PlaybackSnapshot { snapshot } = &event.event {
+                    sink_seen
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push((snapshot.position_ms, snapshot.queue.is_some()));
+                }
+                Ok(())
+            })
+            .unwrap();
+        let seen = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        assert!(
+            seen.iter().any(|(_, carried)| *carried),
+            "the queue-carrying snapshot must survive coalescing: {seen:?}"
+        );
+        assert_eq!(seen.last().map(|(position, _)| *position), Some(20), "newest state is last: {seen:?}");
+    }
+
     /// A webview that reloads keeps the backend running but has seen no
     /// playback state. The next replay must restore the full queue even when
     /// no heartbeat is running (stopped/paused player).
@@ -10150,6 +10405,7 @@ mod transport_regression_tests {
             }
             Ok(())
         }));
+        state.start_event_delivery_pump();
         state.play_with_context_from(tracks[0].clone(), tracks.clone(), None).unwrap();
         wait_for_current_track(&state, &tracks[0]);
         state.tasks.cancel_key("playback-heartbeat");
@@ -10279,11 +10535,15 @@ mod transport_regression_tests {
             }
             Ok(())
         }));
+        // Delivery belongs to the sink pump; make it block inside the sink.
+        state.start_event_delivery_pump();
         let publisher = {
             let state = state.clone();
             std::thread::spawn(move || {
                 state.publish(state.event(Generation(1), Event::Error { error: ContractError {
-                    code: ErrorCode::Internal, message: "slow webview".into(), retryable: false } }))
+                    code: ErrorCode::Internal, message: "slow webview".into(), retryable: false } }));
+                // Give the pump a moment to enter the blocking sink.
+                std::thread::sleep(Duration::from_millis(50));
             })
         };
         entered_rx.recv_timeout(Duration::from_secs(2)).expect("sink should be entered");
@@ -10304,60 +10564,4 @@ mod transport_regression_tests {
         let _ = std::fs::remove_dir_all(&home);
         assert!(responsive, "Pause must not wait for an in-flight event delivery to the webview");
     }
-
-    #[test]
-    #[ignore = "manual latency probe; run explicitly with --ignored --nocapture"]
-    fn transport_latency_probe() {
-        for size in [500usize, 3000] {
-            let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-            let home = std::env::temp_dir().join(format!("luno-probe-{}-{nonce}", std::process::id()));
-            std::fs::create_dir_all(&home).unwrap();
-            let state = AppState::new(32);
-            let tracks: Vec<TrackId> = (0..size).map(|i| TrackId::new(format!("metadata:probe {i}:0")).unwrap()).collect();
-            for id in &tracks {
-                let path = home.join(format!("{}.m4a", id.0.replace(':', "_").replace(' ', "_")));
-                std::fs::write(&path, b"fixture").unwrap();
-                state.track_paths.lock().unwrap().insert(id.clone(), path);
-            }
-            let events: StdArc<Mutex<(usize, usize, usize)>> = StdArc::new(Mutex::new((0, 0, 0)));
-            let sink_events = events.clone();
-            state.set_event_sink(StdArc::new(move |event| {
-                let started = std::time::Instant::now();
-                let bytes = serde_json::to_vec(&event).map(|b| b.len()).unwrap_or(0);
-                let mut sink_events = sink_events.lock().unwrap_or_else(|e| e.into_inner());
-                sink_events.0 += 1;
-                sink_events.1 += bytes;
-                sink_events.2 += started.elapsed().as_micros() as usize;
-                Ok(())
-            }));
-            state.play_with_context_from(tracks[0].clone(), tracks.clone(), None).unwrap();
-            wait_for_current_track(&state, &tracks[0]);
-            std::thread::sleep(Duration::from_millis(200));
-
-            let mut samples: Vec<(&str, Duration)> = Vec::new();
-            for cycle in 0..40 {
-                for (label, command) in [("pause", Command::Pause), ("resume", Command::Resume), ("next", Command::Next), ("previous", Command::Previous)] {
-                    std::thread::sleep(Duration::from_millis(20));
-                    let start = std::time::Instant::now();
-                    state.dispatch(envelope(&format!("{label}-{cycle}"), command)).unwrap();
-                    samples.push((label, start.elapsed()));
-                }
-            }
-            let (count, bytes, serialize_us) = *events.lock().unwrap_or_else(|e| e.into_inner());
-            for label in ["pause", "resume", "next", "previous"] {
-                let values: Vec<u128> = samples.iter().filter(|(name, _)| *name == label).map(|(_, d)| d.as_micros()).collect();
-                let mut sorted = values.clone();
-                sorted.sort_unstable();
-                let early: u128 = values[..4].iter().sum::<u128>() / 4;
-                let late: u128 = values[values.len() - 4..].iter().sum::<u128>() / 4;
-                eprintln!("size={size} {label}: avg {}us p95 {}us max {}us early {}us late {}us",
-                    values.iter().sum::<u128>() / values.len() as u128,
-                    sorted[sorted.len() * 95 / 100], sorted[sorted.len() - 1], early, late);
-            }
-            eprintln!("size={size} sink: {count} events, {} KiB payload, avg {}us serialize",
-                bytes / 1024, serialize_us.checked_div(count).unwrap_or(0));
-            let _ = std::fs::remove_dir_all(&home);
-        }
-    }
 }
-

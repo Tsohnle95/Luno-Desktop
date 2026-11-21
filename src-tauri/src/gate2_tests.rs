@@ -187,6 +187,7 @@ fn target_scan_publishes_fixture_root_statuses_and_snapshot_on_event_boundary() 
         received.lock().unwrap_or_else(|e| e.into_inner()).push(event);
         Ok(())
     }));
+    state.start_event_delivery_pump();
     let generation = state.scan_async().unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     while !events
@@ -1632,6 +1633,7 @@ fn target_command_boundary_dispatches_root_statuses_without_home_fallback() {
         sender.send(event).unwrap();
         Ok(())
     }));
+    state.start_event_delivery_pump();
     fs::write(
         dir.join(".luno_config.json"),
         format!(r#"{{"music_root":"{}"}}"#, empty.display()),
@@ -1836,6 +1838,7 @@ fn target_scan_scheduler_cancellation_is_observed_through_dispatch() {
         sender.send(event).unwrap();
         Ok(())
     }));
+    state.start_event_delivery_pump();
     let scan = state
         .scan_async_with(move |_, token| {
             worker_entered.wait();
@@ -1965,6 +1968,7 @@ fn target_command_boundary_cancels_actual_os_filesystem_scan_before_publication(
         received.lock().unwrap_or_else(|e| e.into_inner()).push(event);
         Ok(())
     }));
+    state.start_event_delivery_pump();
     state.dispatch(command("scan", Command::ScanLibrary)).unwrap();
     entered.wait();
     state
@@ -2059,6 +2063,7 @@ fn target_scan_scheduler_coalesces_refreshes_and_rejects_stale_results_without_s
         events.send(event).unwrap();
         Ok(())
     }));
+    state.start_event_delivery_pump();
     let first_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let first_calls_worker = first_calls.clone();
     let followup_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -2116,6 +2121,7 @@ fn target_scan_publication_rejects_late_older_result_after_newer_task_is_current
         events.send(event).unwrap();
         Ok(())
     }));
+    state.start_event_delivery_pump();
 
     let old_generation = state
         .scan_async_with(move |_, _| {
