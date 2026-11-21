@@ -34,3 +34,6 @@ local.properties
 .empryo
 
 designs
+
+# Python bytecode from the yt-dlp worker tooling
+__pycache__/
