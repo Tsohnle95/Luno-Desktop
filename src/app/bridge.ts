@@ -175,6 +175,7 @@ export function createBridge(transport: BridgeTransport = tauriTransport) {
     videoSeek: (position_ms: number) => send({ type: "video_seek", payload: { position_ms } }),
     videoResize: (width: number, height: number) => send({ type: "video_resize", payload: { width, height } }),
     videoFullscreen: (fullscreen: boolean) => send({ type: "video_fullscreen", payload: { fullscreen } }),
+    setVideoSurface: (visible: boolean) => send({ type: "set_video_surface", payload: { visible } }),
     resume: () => send("resume"),
     migrationStatus: async (): Promise<MigrationStatus> => {
       const value = await transport.invoke<unknown>("migration_status", null);

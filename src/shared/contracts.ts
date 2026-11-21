@@ -102,6 +102,7 @@ export type Command =
   | { type: "set_video_mode"; payload: { enabled: boolean } }
   | { type: "video_play" } | { type: "video_pause" } | { type: "video_seek"; payload: { position_ms: number } }
   | { type: "video_resize"; payload: { width: number; height: number } } | { type: "video_fullscreen"; payload: { fullscreen: boolean } }
+  | { type: "set_video_surface"; payload: { visible: boolean } }
   | { type: "cancel_job"; payload: { job_id: JobId } }
   | { type: "shutdown"; payload: { reason: ShutdownReason } };
 export interface CommandEnvelope { version: ContractVersion; request_id: string; command: Command }
@@ -243,6 +244,7 @@ function isCommand(v: unknown): v is Command {
    if (["video_source", "video_stage"].includes(v.type)) return exact(v, ["type", "payload"]) && object(v.payload) && nonEmptyId(v.payload.track_id) && Object.keys(v.payload).length === 1;
     if (v.type === "video_resize") return exact(v, ["type", "payload"]) && object(v.payload) && safeInteger(v.payload.width) && v.payload.width > 0 && safeInteger(v.payload.height) && v.payload.height > 0 && Object.keys(v.payload).length === 2;
    if (v.type === "video_fullscreen") return exact(v, ["type", "payload"]) && object(v.payload) && typeof v.payload.fullscreen === "boolean" && Object.keys(v.payload).length === 1;
+   if (v.type === "set_video_surface") return exact(v, ["type", "payload"]) && object(v.payload) && typeof v.payload.visible === "boolean" && Object.keys(v.payload).length === 1;
    if (v.type === "cancel_job") return exact(v, ["type", "payload"]) && object(v.payload) && nonEmptyId(v.payload.job_id) && Object.keys(v.payload).length === 1;
   if (v.type === "shutdown") return exact(v, ["type", "payload"]) && object(v.payload) && ["user_requested", "system", "fatal_error"].includes(String(v.payload.reason)) && Object.keys(v.payload).length === 1;
   return false;

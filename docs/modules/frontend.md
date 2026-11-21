@@ -153,6 +153,10 @@ envelope shapes (`docs/modules/contracts.md`).
   lookup results replace retained metadata. Only
   a matching local library track can be favorited; preview-only tracks become
   eligible after they are saved into the library.
+- The Shell reports video-surface visibility (`set_video_surface`) whenever the
+  route enters or leaves the song page. Auto-staging and successor video
+  prefetch are gated on that flag, so browsing the library never launches the
+  bundled yt-dlp (whose one-file startup costs seconds).
 - The song page, player bar, queue, and video correlation follow Discover's
   projected selection while that mode is enabled, including a pending item;
   otherwise `PlaybackSnapshot.audible_track_id` identifies a sounding focused

@@ -64,6 +64,13 @@ describe("typed IPC bridge and projection", () => {
     expect(isEventEnvelope(event({ type: "playback_snapshot", payload: { snapshot: { ...snapshot, unexpected: true } } } as unknown as Event))).toBe(false);
   });
 
+  it("reports video-surface visibility through the typed command envelope", () => {
+    const surface = { type: "set_video_surface", payload: { visible: true } };
+    expect(isCommandEnvelope({ version: 1, request_id: "surface", command: surface })).toBe(true);
+    expect(isCommandEnvelope({ version: 1, request_id: "surface", command: { type: "set_video_surface", payload: { visible: "yes" } } })).toBe(false);
+    expect(isCommandEnvelope({ version: 1, request_id: "surface", command: { type: "set_video_surface", payload: { visible: true, extra: 1 } } })).toBe(false);
+  });
+
   it("keeps the last queue when a playback snapshot omits it", () => {
     const snapshot: PlaybackSnapshot = { queue: ["a", "b", "c"], current_index: 1, shuffle: true, repeat: "off", position_ms: 10, duration_ms: 90_000, status: "playing", generation: 4 };
     let projection = reduceBackendProjection(initialBackendProjection(), { ...event({ type: "playback_snapshot", payload: { snapshot } }, 4), event_id: "event-4" });

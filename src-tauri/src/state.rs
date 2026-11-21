@@ -2298,6 +2298,14 @@ esac
         state.set_playing(id.clone(), vec![id.clone()]);
         *state.playback_status.lock().unwrap_or_else(|e| e.into_inner()) = crate::contracts::types::PlaybackStatus::Paused;
         *state.video_mode_enabled.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        // Catch-up staging is scoped to the song page (the video surface).
+        state
+            .dispatch(CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "resume-surface".into(),
+                command: Command::SetVideoSurface { visible: true },
+            })
+            .unwrap();
 
         let result = state.dispatch(CommandEnvelope {
             version: CONTRACT_VERSION,
@@ -3357,6 +3365,11 @@ pub struct AppState {
     /// forever and play/pause clicks appeared to do nothing.
     #[cfg(target_os = "macos")]
     playback_stall: Arc<Mutex<Option<(std::time::Duration, u32)>>>,
+    /// True while the song page (the only place a video is shown) is on
+    /// screen. Auto-staging and the successor prefetch run only then: the
+    /// bundled yt-dlp needs seconds to start, so staging videos while the user
+    /// browses the library saturated the machine and stalled playback.
+    video_surface_active: Arc<AtomicBool>,
     /// Song-page video mode (persisted in `.luno_config.json`). When true the
     /// backend auto-stages the playing track's music video and sequentially
     /// pre-downloads the next five queue videos so each handoff is instant.
@@ -3716,6 +3729,7 @@ impl AppState {
             volume,
             #[cfg(target_os = "macos")]
             playback_stall: Arc::new(Mutex::new(None)),
+            video_surface_active: Arc::new(AtomicBool::new(false)),
             video_mode_enabled: Arc::new(Mutex::new(false)),
             video_prefetch_running: Arc::new(Mutex::new(false)),
             video_staging_inflight: Arc::new(Mutex::new(std::collections::HashSet::new())),
@@ -7634,6 +7648,19 @@ impl AppState {
             Command::VideoPause => self.video_mutate(|video| video.status = crate::contracts::events::VideoStatus::Paused),
             Command::VideoSeek { position_ms } => self.video_mutate(|video| video.position_ms = position_ms as u64),
             Command::VideoResize { .. } => Ok(Value::Null),
+            Command::SetVideoSurface { visible } => {
+                self.video_surface_active.store(visible, Ordering::Release);
+                if visible {
+                    // Opening the song page is the one moment background video
+                    // work is useful: stage the audible item and its successors.
+                    self.kick_video_pipeline();
+                } else {
+                    // Leaving the page stops speculative downloads immediately.
+                    self.video_prefetch_cancel.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::Release);
+                    *self.video_prefetch_running.lock().unwrap_or_else(|e| e.into_inner()) = false;
+                }
+                Ok(Value::Null)
+            }
             Command::VideoFullscreen { fullscreen } => self.video_mutate(|video| video.fullscreen = fullscreen),
             Command::Shutdown { reason } => {
                 let report =
@@ -9425,7 +9452,7 @@ fn promotion_error(error: PromotionError) -> ContractError {
         // every start made rapid skipping spawn a yt-dlp pass per skipped
         // track (21 process launches in one 2 s burst), saturating the machine
         // and parenting worker threads that outlived the selection.
-        if self.video_mode_enabled() {
+        if self.video_mode_enabled() && self.video_surface_active.load(Ordering::Acquire) {
             self.schedule_video_pipeline_kick();
         }
         // Count the start only after the track is audibly playing and its
@@ -9746,7 +9773,7 @@ fn promotion_error(error: PromotionError) -> ContractError {
         // the current track's slot never resolved (dead Loading corpse,
         // missed kick, Unavailable retry), one idempotent pipeline pass runs
         // here, off the UI thread, before/while the audio resumes.
-        if self.video_mode_enabled() {
+        if self.video_mode_enabled() && self.video_surface_active.load(Ordering::Acquire) {
             let current = self.playback.lock().unwrap_or_else(|e| e.into_inner()).current().cloned();
             if let Some(track) = current {
                 if !self.current_video_live(&track) {
@@ -10391,7 +10418,17 @@ esac
             state.tasks.active_count()
         );
 
-        // The selection the user settled on still stages its video.
+        // Browsing the library never stages: give any stray pass time to show
+        // up, then open the song page and require the settled track to stage.
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(
+            invocations() == 0,
+            "a hidden video surface must never stage, saw {} lookups",
+            invocations()
+        );
+        state
+            .dispatch(envelope("open-song-page", Command::SetVideoSurface { visible: true }))
+            .unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(8);
         let current = state.playback.lock().unwrap().current().cloned().unwrap();
         let mut ready = false;

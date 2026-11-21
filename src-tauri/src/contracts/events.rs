@@ -228,6 +228,13 @@ pub enum Command {
     VideoFullscreen {
         fullscreen: bool,
     },
+    /// The video surface (song page) is on screen. Auto-staging and the
+    /// five-successor audio/video prefetch run only while it is visible: the
+    /// bundled yt-dlp takes seconds just to start, so staging videos for a
+    /// user browsing the library saturated the machine and stalled playback.
+    SetVideoSurface {
+        visible: bool,
+    },
     CancelJob {
         job_id: JobId,
     },

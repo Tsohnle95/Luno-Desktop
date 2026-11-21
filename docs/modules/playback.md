@@ -170,17 +170,26 @@ What it does not own: library snapshots and track identity
   its hover controls. Repeated requests coalesce with that track's live worker.
   Recommendation video preparation remains owned by the preview pipeline and
   is adopted independently of song-page video mode.
-- Auto-staging on track start is debounced: each new start cancels the running
-  pass immediately and schedules one kick once the selection has been stable
-  for `VIDEO_AUTO_STAGE_SETTLE` (700 ms), superseding any pending kick. A skip
-  burst therefore launches no yt-dlp lookups or downloads for tracks the user
-  flies past (the reported machine had video mode on; every start used to kick
-  a pass, and six quick skips launched 21 helper processes). Once the
-  selection settles, the audible item plus its five successors stage as
-  before. The pass resolves its six metadata lookups in one library pass
-  instead of cloning the whole snapshot per start, and prefetch submission
-  respects `VIDEO_STAGE_PRESSURE_LIMIT` so it can never crowd out transport
-  work.
+- Auto-staging and the five-successor prefetch run only while the video
+  surface is on screen: the Shell sends `set_video_surface` with the song
+  page's visibility, and every other route reports it hidden. Leaving the page
+  cancels a running pass immediately. This is load-bearing: the bundled
+  `yt-dlp` is a PyInstaller one-file binary that takes ~4.5 s to start on a
+  current Mac (it unpacks ~35 MB per launch), so staging videos while the user
+  browses and skips through the library spawned multi-second helper processes
+  on every track change and made playback feel like it needed a restart.
+  Browsing now launches zero helpers; opening the song page stages the audible
+  item (and its successors once settled).
+- Auto-staging on track start is also debounced: each new start cancels the
+  running pass immediately and schedules one kick once the selection has been
+  stable for `VIDEO_AUTO_STAGE_SETTLE` (700 ms), superseding any pending kick.
+  The pass resolves its six metadata lookups in one library pass instead of
+  cloning the whole snapshot per start, and prefetch submission respects
+  `VIDEO_STAGE_PRESSURE_LIMIT` so it can never crowd out transport work.
+- Slow-start audio diagnostics: the decoder logs (and only logs) when opening
+  a container takes over 100 ms or the first samples take over 250 ms, so a
+  storage/decoder regression is visible in the app's stderr without noisy
+  per-track output.
 - During a track transition, video staging follows the active selection owner:
   Discover's projected current row, then a focused preview, then the selected
   library queue row, with the last confirmed audible ID as fallback. The

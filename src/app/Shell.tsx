@@ -1412,6 +1412,14 @@ export function Shell({ views = {}, queue, player, bridge, backendProjection, ba
     return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [route, displayTrack?.id, available, bridge, videoMode, audibleRecommendationNeedsVideo]);
   useEffect(() => {
+    // The song page is the only place a video is shown. Auto-staging and the
+    // five-successor prefetch run only while it is on screen: the bundled
+    // yt-dlp takes seconds to start, so staging videos while browsing the
+    // library saturated the machine and stalled playback.
+    if (!bridge || !available) return;
+    void bridge.setVideoSurface(route === "song_page").catch(() => undefined);
+  }, [route, bridge, available]);
+  useEffect(() => {
     // Only fetch while the Discover route is visible — otherwise every track
     // change fires an unseen network request.
     if (route !== "discover") return;

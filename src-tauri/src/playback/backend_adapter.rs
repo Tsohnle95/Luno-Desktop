@@ -173,6 +173,7 @@ impl CpalSymphoniaBackend {
         state: Arc<Mutex<OutputState>>,
         stop: mpsc::Receiver<ProducerCommand>,
     ) {
+        let open_started = std::time::Instant::now();
         let (mut format, track_id, duration) = match Self::open_track(&path) {
             Ok(probed) => probed,
             Err(error) => {
@@ -181,6 +182,10 @@ impl CpalSymphoniaBackend {
                 return;
             }
         };
+        let open_elapsed = open_started.elapsed();
+        if open_elapsed > std::time::Duration::from_millis(100) {
+            eprintln!("[luno-audio] opening {} took {open_elapsed:?}", path.display());
+        }
         if duration.is_some() {
             state.lock().unwrap_or_else(|e| e.into_inner()).duration = duration;
         }
@@ -235,7 +240,20 @@ impl CpalSymphoniaBackend {
                         Ok(decoded) => {
                             let mut chunk = Vec::new();
                             append_stereo_44100(&decoded, &mut chunk);
+                            let first_chunk = !chunk.is_empty();
                             let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+                            if first_chunk
+                                && state.played_frames == 0
+                                && state.buffer.is_empty()
+                                && open_started.elapsed() > std::time::Duration::from_millis(250)
+                            {
+                                // Slow-start diagnostics: normal starts stay quiet.
+                                eprintln!(
+                                    "[luno-audio] slow start for {}: first samples after {:?} (open {open_elapsed:?})",
+                                    path.display(),
+                                    open_started.elapsed()
+                                );
+                            }
                             // A seek arrived while decoding; drop this stale chunk.
                             if state.seek_to.is_some() {
                                 continue;
