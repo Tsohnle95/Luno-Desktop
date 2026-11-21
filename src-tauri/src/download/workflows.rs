@@ -135,6 +135,7 @@ fn run_download_helper_attempt(helper: &Path, temporary: &Path, source: &str, wo
     if !source.is_empty() { command.arg(source).env("LUNO_DOWNLOAD_SOURCE", source); }
     if let Some(format) = format { command.env("LUNO_DOWNLOAD_FORMAT", format); }
     isolate_process_group(&mut command);
+    let _temp = crate::process::child::isolate_child_temp(&mut command, "download-helper");
     let mut child = command.spawn().map_err(|error| format!("download helper could not start: {error}"))?;
     let stdout = child.stdout.take().ok_or_else(|| "download helper output was unavailable".to_string())?;
     let stderr = child.stderr.take().ok_or_else(|| "download helper error output was unavailable".to_string())?;

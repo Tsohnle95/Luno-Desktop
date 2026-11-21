@@ -303,6 +303,7 @@ fn fetch_source_attempt(
     if let Some(format) = format { command.env("LUNO_DOWNLOAD_FORMAT", format); }
     else { command.env_remove("LUNO_DOWNLOAD_FORMAT"); }
     isolate_process_group(&mut command);
+    let _temp = crate::process::child::isolate_child_temp(&mut command, "preview-helper");
     let mut child = command
         .spawn()
         .map_err(|_| "preview download helper could not start".to_string())?;
@@ -385,7 +386,9 @@ fn fetch_source_attempt(
 /// on cancellation and failing loudly when bytes exceed the store limit.
 fn encode_adts(ffmpeg: &Path, input: &Path, writer: &mut dyn Write, cancel: &AtomicBool) -> Result<(), String> {
     if is_cancelled(cancel) { return Err("cancelled".into()); }
-    let mut child = Command::new(ffmpeg)
+    let mut command = Command::new(ffmpeg);
+    let _temp = crate::process::child::isolate_child_temp(&mut command, "ffmpeg");
+    let mut child = command
         .arg("-y")
         .arg("-i")
         .arg(input)

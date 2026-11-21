@@ -522,6 +522,16 @@ fn main() {
                 if let Err(error) = app.state::<AppState>().set_artwork_cache_directory(cache_dir.join("track-artwork-v1")) {
                     eprintln!("[luno-artwork] persistent thumbnail cache unavailable: {error}");
                 }
+                // Managed helpers (yt-dlp/ffmpeg/helper scripts) each get a
+                // private TMPDIR that we delete after the child is reaped. A
+                // killed PyInstaller one-file helper would otherwise leave its
+                // ~65 MB extraction tree behind; the startup sweep recovers
+                // any tree left by a crash.
+                luno_desktop_lib::process::child::set_child_temp_root(cache_dir.join("child-tmp"));
+                let removed = luno_desktop_lib::process::child::sweep_stale_child_temp(std::time::Duration::from_secs(24 * 60 * 60));
+                if removed > 0 {
+                    eprintln!("[luno-process] removed {removed} stale child temp trees");
+                }
             }
             // Hardware media keys (play/pause/next/previous): claim them via
             // MPRemoteCommandCenter so they control Luno instead of falling

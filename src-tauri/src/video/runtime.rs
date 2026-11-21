@@ -95,6 +95,7 @@ fn yt_search_cancellable(helper: &Path, query: &str, cancel: Option<&AtomicBool>
         "1:8",
         &format!("ytsearch8:{query}"),
     ]);
+    let _temp = crate::process::child::isolate_child_temp(&mut command, "yt-dlp");
     let output = match run_with_timeout_cancel(command, YT_SEARCH_TIMEOUT, cancel) {
         Ok(output) => output,
         Err(error) => {
@@ -455,6 +456,7 @@ fn download_ladder(
     command.arg(destination);
     if let Some(dir) = ffmpeg_dir { command.arg("--ffmpeg-location").arg(dir); }
     command.arg(url);
+    let _temp = crate::process::child::isolate_child_temp(&mut command, "yt-dlp");
     let mut child = command.spawn().map_err(|error| format!("video downloader could not start: {error}"))?;
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
@@ -557,6 +559,7 @@ pub fn ensure_playable_audio(ffmpeg_dir: &Path, path: &Path) -> Result<(), Strin
                 "-of", "csv=p=0",
             ]);
             command.arg(path);
+            let _temp = crate::process::child::isolate_child_temp(&mut command, "ffprobe");
             command
         },
         Duration::from_secs(20),
@@ -580,6 +583,7 @@ pub fn ensure_playable_audio(ffmpeg_dir: &Path, path: &Path) -> Result<(), Strin
             command.arg(path);
             command.args(["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]);
             command.arg(&temporary);
+            let _temp = crate::process::child::isolate_child_temp(&mut command, "ffmpeg");
             command
         },
         Duration::from_secs(180),

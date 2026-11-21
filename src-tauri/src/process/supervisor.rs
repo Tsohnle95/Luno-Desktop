@@ -1,6 +1,7 @@
 use crate::runtime::task_registry::{CancellationToken, TaskRegistry};
 use crate::process::child::{isolate_process_group, terminate_process_tree};
 pub use crate::process::child::DEFAULT_KILL_GRACE;
+use crate::process::child::isolate_child_temp;
 use std::collections::HashMap;
 use std::io::{self, Read};
 use std::path::PathBuf;
@@ -48,7 +49,11 @@ impl ProcessRegistry {
 }
 
 pub struct ProcessSpec { pub program: PathBuf, pub args: Vec<String>, pub deadline: Duration, pub output_limit: usize, pub output_path: Option<PathBuf>, pub kill_grace: Duration }
-impl ProcessSpec { pub fn new(program: impl Into<PathBuf>, args: Vec<String>, deadline: Duration) -> Self { Self { program: program.into(), args, deadline, output_limit: DEFAULT_OUTPUT_LIMIT, output_path: None, kill_grace: DEFAULT_KILL_GRACE } } }
+impl ProcessSpec {
+    pub fn new(program: impl Into<PathBuf>, args: Vec<String>, deadline: Duration) -> Self {
+        Self { program: program.into(), args, deadline, output_limit: DEFAULT_OUTPUT_LIMIT, output_path: None, kill_grace: DEFAULT_KILL_GRACE }
+    }
+}
 
 pub struct Supervisor { pub registry: ProcessRegistry }
 impl Supervisor {
@@ -83,6 +88,11 @@ impl Supervisor {
 fn run_process(spec: &ProcessSpec, token: &CancellationToken, external: Option<&CancellationToken>) -> Result<ProcessOutput, SuperviseError> {
     let mut command = Command::new(&spec.program); command.args(&spec.args).stdout(Stdio::piped()).stderr(Stdio::piped());
     isolate_process_group(&mut command);
+    // Every managed helper gets a private temp root; the guard below removes it
+    // after the child is reaped on success, timeout, and cancellation. This is
+    // what keeps a killed PyInstaller one-file extraction from leaking ~65 MB.
+    let label = spec.program.file_name().and_then(|name| name.to_str()).unwrap_or("child").to_string();
+    let _temp = isolate_child_temp(&mut command, &label);
     let mut child = command.spawn().map_err(SuperviseError::Spawn)?;
     let stdout = child.stdout.take().ok_or_else(|| SuperviseError::Io(io::Error::other("stdout pipe unavailable")))?;
     let stderr = child.stderr.take().ok_or_else(|| SuperviseError::Io(io::Error::other("stderr pipe unavailable")))?;

@@ -416,6 +416,7 @@ fn run_ytdlp(helper: &Path, prefix: &str, query: &str, limit: usize) -> Result<V
         &format!("1:{limit}"),
         &format!("{prefix}{limit}:{query}"),
     ]);
+    let _temp = crate::process::child::isolate_child_temp(&mut command, "yt-dlp");
     let output = match run_with_timeout(command, if limit > 25 { Duration::from_secs(60) } else { SEARCH_TIMEOUT }) {
         Ok(output) => output,
         Err(error) => return Err(format!("{prefix} search failed: {error}")),

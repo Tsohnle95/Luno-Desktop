@@ -148,7 +148,9 @@ pub fn promote_to_playlist(
 /// deadline. The fixture ffmpeg reads its input from positional argument 3,
 /// matching the `-y -i INPUT ... OUTPUT` shape used here.
 fn remux(ffmpeg: &Path, input: &Path, output: &Path) -> Result<(), SaveError> {
-    let mut child = Command::new(ffmpeg)
+    let mut command = Command::new(ffmpeg);
+    let _temp = crate::process::child::isolate_child_temp(&mut command, "ffmpeg");
+    let mut child = command
         .arg("-y")
         .arg("-i")
         .arg(input)
