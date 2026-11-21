@@ -6674,14 +6674,23 @@ impl AppState {
             .name("luno-event-pump".into())
             .spawn(move || {
                 while !state.event_delivery_stopped() {
-                    let has_sink = state.event_sink.lock().unwrap_or_else(|e| e.into_inner()).is_some();
-                    if has_sink {
-                        let _ = state.pump_events(&|event| state.deliver_to_sink(event));
-                    }
-                    // Durable listening counts are written here, never on a
-                    // transport command's thread.
-                    let requested = state.stats_flush_requested.swap(false, Ordering::AcqRel);
-                    state.flush_play_statistics(requested);
+                    // The pump is now the only delivery consumer, so a panic
+                    // anywhere in one iteration must not kill the loop and
+                    // silently freeze every UI update until restart.
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let has_sink = state.event_sink.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+                        if has_sink {
+                            let _ = state.pump_events(&|event| state.deliver_to_sink(event));
+                        }
+                        // Durable listening counts are written here, never on a
+                        // transport command's thread.
+                        let requested = state.stats_flush_requested.swap(false, Ordering::AcqRel);
+                        let flush_started = std::time::Instant::now();
+                        state.flush_play_statistics(requested);
+                        if flush_started.elapsed() > std::time::Duration::from_millis(250) {
+                            crate::diagnostics::record(&format!("slow stats persistence {:?}", flush_started.elapsed()));
+                        }
+                    }));
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
             });
@@ -6725,10 +6734,15 @@ impl AppState {
 
     fn deliver_to_sink(&self, event: &EventEnvelope) -> Result<(), String> {
         let sink = self.event_sink.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        match sink {
+        let started = std::time::Instant::now();
+        let result = match sink {
             Some(sink) => sink(event.clone()),
             None => Ok(()),
+        };
+        if started.elapsed() > std::time::Duration::from_millis(50) {
+            crate::diagnostics::record(&format!("slow event emit {:?} ({:?})", started.elapsed(), std::mem::discriminant(&event.event)));
         }
+        result
     }
 
     fn publish_ready_locked(&self) {
@@ -7619,21 +7633,77 @@ impl AppState {
                 retryable: false,
             }),
             #[cfg(target_os = "macos")]
-            Command::Play { track_id } => self.play_track(track_id),
+            Command::Play { track_id } => {
+                let started = std::time::Instant::now();
+                let result = self.play_track(track_id);
+                if started.elapsed() > std::time::Duration::from_millis(150) {
+                    crate::diagnostics::record(&format!("slow transport command play: {:?}", started.elapsed()));
+                }
+                result
+            }
             #[cfg(target_os = "macos")]
-            Command::PlayWithContext { track_id, context } => self.play_with_context(track_id, context),
+            Command::PlayWithContext { track_id, context } => {
+                let started = std::time::Instant::now();
+                let result = self.play_with_context(track_id, context);
+                if started.elapsed() > std::time::Duration::from_millis(150) {
+                    crate::diagnostics::record(&format!("slow transport command play_with_context: {:?}", started.elapsed()));
+                }
+                result
+            }
             #[cfg(target_os = "macos")]
-            Command::PlayFromPlaylist { track_id, context, playlist_id } => self.play_from_playlist(track_id, context, playlist_id),
+            Command::PlayFromPlaylist { track_id, context, playlist_id } => {
+                let started = std::time::Instant::now();
+                let result = self.play_from_playlist(track_id, context, playlist_id);
+                if started.elapsed() > std::time::Duration::from_millis(150) {
+                    crate::diagnostics::record(&format!("slow transport command play_from_playlist: {:?}", started.elapsed()));
+                }
+                result
+            }
             #[cfg(target_os = "macos")]
-            Command::Next => self.next_track(),
+            Command::Next => {
+                let started = std::time::Instant::now();
+                let result = self.next_track();
+                if started.elapsed() > std::time::Duration::from_millis(150) {
+                    crate::diagnostics::record(&format!("slow transport command next: {:?}", started.elapsed()));
+                }
+                result
+            }
             #[cfg(target_os = "macos")]
-            Command::Previous => self.previous_track(),
+            Command::Previous => {
+                let started = std::time::Instant::now();
+                let result = self.previous_track();
+                if started.elapsed() > std::time::Duration::from_millis(150) {
+                    crate::diagnostics::record(&format!("slow transport command previous: {:?}", started.elapsed()));
+                }
+                result
+            }
             #[cfg(target_os = "macos")]
-            Command::Pause => self.pause_track(),
+            Command::Pause => {
+                let started = std::time::Instant::now();
+                let result = self.pause_track();
+                if started.elapsed() > std::time::Duration::from_millis(150) {
+                    crate::diagnostics::record(&format!("slow transport command pause: {:?}", started.elapsed()));
+                }
+                result
+            }
             #[cfg(target_os = "macos")]
-            Command::Resume => self.resume_track(),
+            Command::Resume => {
+                let started = std::time::Instant::now();
+                let result = self.resume_track();
+                if started.elapsed() > std::time::Duration::from_millis(150) {
+                    crate::diagnostics::record(&format!("slow transport command resume: {:?}", started.elapsed()));
+                }
+                result
+            }
             #[cfg(target_os = "macos")]
-            Command::Seek { position_ms } => self.seek_track(position_ms),
+            Command::Seek { position_ms } => {
+                let started = std::time::Instant::now();
+                let result = self.seek_track(position_ms);
+                if started.elapsed() > std::time::Duration::from_millis(150) {
+                    crate::diagnostics::record(&format!("slow transport command seek: {:?}", started.elapsed()));
+                }
+                result
+            }
             #[cfg(target_os = "macos")]
             Command::SetVolume { volume } => self.set_volume(volume),
             Command::VideoSource { track_id } => self.video_stage_track(track_id),
@@ -9348,7 +9418,12 @@ fn promotion_error(error: PromotionError) -> ContractError {
             eprintln!("[luno-play] load cancelled for {track_id:?}");
             return;
         }
-        if false && coalesce && !self.await_selection_quiet(playback_owner, &token) {
+        let since_selection_at_entry = self
+            .last_selection_at
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .elapsed();
+        if coalesce && !self.await_selection_quiet(playback_owner, &token) {
             eprintln!("[luno-play] skipped storage for superseded selection {track_id:?}");
             return;
         }
@@ -9357,11 +9432,13 @@ fn promotion_error(error: PromotionError) -> ContractError {
         // was the entire multi-second first-click delay on cold/cloud files.
         // Use scan/provider duration when known; otherwise the producer fills
         // it after opening while the output stream is already live.
+        let phase = std::time::Instant::now();
         let known_duration = self.library.lock().unwrap_or_else(|e| e.into_inner())
             .tracks.iter()
             .find(|track| track.id == track_id)
             .and_then(|track| track.duration_ms)
             .map(std::time::Duration::from_millis);
+        let duration_lookup = phase.elapsed();
         if token.is_cancelled() || self.is_closing() {
             return;
         }
@@ -9371,6 +9448,7 @@ fn promotion_error(error: PromotionError) -> ContractError {
         }
         self.audio_load_in_flight.store(true, Ordering::Release);
         let _load_in_flight = LoadInFlight(&self.audio_load_in_flight);
+        let phase = std::time::Instant::now();
         let info = {
             let mut backend = match self.audio.lock() {
                 Ok(backend) => backend,
@@ -9396,6 +9474,7 @@ fn promotion_error(error: PromotionError) -> ContractError {
                 }
             }
         };
+        let load_phase = phase.elapsed();
         if token.is_cancelled() || self.is_closing() {
             return;
         }
@@ -9413,7 +9492,10 @@ fn promotion_error(error: PromotionError) -> ContractError {
         if token.is_cancelled() {
             return;
         }
-        if let Err(error) = backend.play() {
+        let play_started = std::time::Instant::now();
+        let play_result = backend.play();
+        let play_phase = play_started.elapsed();
+        if let Err(error) = play_result {
             drop(backend);
             eprintln!("[luno-play] backend.play failed: {error:?}");
             let recovery_owner = Self::advance_playback_owner(&mut owner);
@@ -9441,7 +9523,15 @@ fn promotion_error(error: PromotionError) -> ContractError {
             Duration::ZERO,
             info.duration,
         );
+        let publish_started = std::time::Instant::now();
         self.publish_playback(snapshot.clone(), Some(track_id.clone()));
+        let publish_phase = publish_started.elapsed();
+        let start_total = since_selection_at_entry + duration_lookup + load_phase + play_phase + publish_phase;
+        if start_total > std::time::Duration::from_millis(100) {
+            crate::diagnostics::record(&format!(
+                "slow start: since_selection={since_selection_at_entry:?} duration_lookup={duration_lookup:?} load={load_phase:?} play={play_phase:?} publish={publish_phase:?} total={start_total:?}"
+            ));
+        }
         // Stage only after the audible identity has committed AND the state is
         // on the wire, and only once the selection has settled. Kicking on
         // every start made rapid skipping spawn a yt-dlp pass per skipped

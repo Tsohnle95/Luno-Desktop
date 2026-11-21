@@ -95,10 +95,13 @@ docs), release packaging (`docs/release/desktop.md`).
   that guard exclusively before closing task admission and tearing down audio;
   accepted controls finish first and later controls return `shutting_down`.
 - Events publish over `backend-event`; the sink owns a dedicated delivery pump
-  (`AppState::start_event_delivery_pump`, started at app setup, plus the
-  synchronous post-command drain in `main.rs`). Publication (ID allocation and
-  ordering) only enqueues: it never calls the event sink, so webview IPC
-  latency cannot block transport, a heartbeat, or any other publisher. Delivery is single-consumer
+  (`AppState::start_event_delivery_pump`, started at app setup) and command
+  handlers do **not** drain events before returning. Publication (ID allocation
+  and ordering) only enqueues: it never calls the event sink, so webview IPC
+  latency cannot block transport, a heartbeat, or any other publisher, and a
+  command response never waits for event emission. A synchronous post-command
+  drain used to make every Next/Pause response wait for each queued event
+  (measured 200-600 ms per command in the real app) and is deliberately gone. Delivery is single-consumer
   and in event-ID order. When a consumer falls behind, the claimed batch keeps
   only the newest whole-state event per domain (playback, video, statistics,
   library, queue, one entry per job/save) and preserves every delta, error,

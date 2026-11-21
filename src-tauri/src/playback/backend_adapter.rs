@@ -185,6 +185,7 @@ impl CpalSymphoniaBackend {
         let open_elapsed = open_started.elapsed();
         if open_elapsed > std::time::Duration::from_millis(100) {
             eprintln!("[luno-audio] opening {} took {open_elapsed:?}", path.display());
+            crate::diagnostics::record(&format!("slow audio open {:?}", open_elapsed));
         }
         if duration.is_some() {
             state.lock().unwrap_or_else(|e| e.into_inner()).duration = duration;
@@ -253,6 +254,10 @@ impl CpalSymphoniaBackend {
                                     path.display(),
                                     open_started.elapsed()
                                 );
+                                crate::diagnostics::record(&format!(
+                                    "slow first samples {:?} (open {open_elapsed:?})",
+                                    open_started.elapsed()
+                                ));
                             }
                             // A seek arrived while decoding; drop this stale chunk.
                             if state.seek_to.is_some() {

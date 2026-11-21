@@ -1,4 +1,5 @@
 pub mod contracts;
+pub mod diagnostics;
 pub mod domain {
     pub mod identity;
     pub mod normalization;

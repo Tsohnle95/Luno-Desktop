@@ -25,17 +25,31 @@ fn gate5_smoke(app: tauri::AppHandle, root: String, preview_root: String, video_
 }
 
 fn drain_pending_events(app: &tauri::AppHandle, state: &AppState) -> Result<(), String> {
-    state
+    let started = std::time::Instant::now();
+    let slowest = std::cell::Cell::new(std::time::Duration::ZERO);
+    let count = std::cell::Cell::new(0usize);
+    let result = state
         .drain_events(|event| {
-            app.emit(BACKEND_EVENT, event)
-                .map_err(|error| error.to_string())
+            count.set(count.get() + 1);
+            let emit_started = std::time::Instant::now();
+            let outcome = app.emit(BACKEND_EVENT, event).map_err(|error| error.to_string());
+            slowest.set(slowest.get().max(emit_started.elapsed()));
+            outcome
         })
-        .map(|_| ())
+        .map(|_| ());
+    if started.elapsed() > std::time::Duration::from_millis(50) {
+        luno_desktop_lib::diagnostics::record(&format!(
+            "event drain: n={} total={:?} slowest_emit={:?}",
+            count.get(),
+            started.elapsed(),
+            slowest.get()
+        ));
+    }
+    result
 }
 
 #[tauri::command]
 async fn backend_command(
-    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     payload: Value,
 ) -> Result<Value, String> {
@@ -56,7 +70,6 @@ async fn backend_command(
     // (Last.fm discovery) or process spawns (yt-dlp search), and a sync
     // command would freeze the whole window for their duration.
     let app_state = state.inner().clone();
-    let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app_state.dispatch(envelope)))
             .unwrap_or_else(|panic| {
@@ -79,13 +92,10 @@ async fn backend_command(
                     retryable: true,
                 })
             });
-        if let Err(error) = drain_pending_events(&handle, &app_state) {
-            return Err(error_json(ContractError {
-                code: luno_desktop_lib::contracts::types::ErrorCode::Internal,
-                message: error,
-                retryable: true,
-            }));
-        }
+        // NOTE: no synchronous drain here. The delivery pump (started in
+        // setup) owns the webview sink; draining after every command made the
+        // command response wait for each event emission (200-600 ms per Next
+        // in the real app). Events reach the UI within the pump's 10 ms tick.
         result.map_err(error_json)
     })
     .await
@@ -518,6 +528,9 @@ fn main() {
                     })
                 }));
             app.state::<AppState>().replay_latest();
+            if let Ok(log_dir) = app.path().app_log_dir() {
+                luno_desktop_lib::diagnostics::configure(log_dir.join("diagnostics.log"));
+            }
             if let Ok(cache_dir) = app.path().app_cache_dir() {
                 if let Err(error) = app.state::<AppState>().set_artwork_cache_directory(cache_dir.join("track-artwork-v1")) {
                     eprintln!("[luno-artwork] persistent thumbnail cache unavailable: {error}");

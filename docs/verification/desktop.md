@@ -119,3 +119,13 @@ install layout, so a GUI's reduced `PATH` does not silently skip the dev build.
   publish. Requires Apple signing secrets from the release owner.
 - macOS 13+ is the only supported release target. Platform claims without
   a CI or smoke path exercising them must not be documented as supported.
+
+## Slow-path diagnostics
+
+The app writes only anomalies to `~/Library/Logs/com.ty.luno/diagnostics.log`
+(rotated at 1 MB): transport commands slower than 150 ms, playback starts
+slower than 100 ms with their `since_selection`/load/play/publish phases, audio
+opens over 100 ms, first samples over 250 ms, event emissions over 50 ms, and
+stats persistence over 250 ms. Ask for this file when a lag report cannot be
+reproduced locally; it distinguishes webview/event delivery from audio device
+or storage latency without a debugger.
