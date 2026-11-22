@@ -170,6 +170,21 @@ What it does not own: library snapshots and track identity
   its hover controls. Repeated requests coalesce with that track's live worker.
   Recommendation video preparation remains owned by the preview pipeline and
   is adopted independently of song-page video mode.
+- Selecting another track from the **same context** is a position move, not a
+  queue change: the current (possibly shuffled) order and `QueueState::revision`
+  are preserved, so acknowledgements/events stay O(1). Rebuilding and bumping
+  the revision here re-shipped all 4 298 ids (~250 KB) on every row click and
+  made random song selections take up to 3 s. A genuinely different context
+  (new scope or order) still rebuilds and bumps the revision.
+- Video work (ordinary staging and speculative preview assets) runs only while
+  the song page is visible **and** video mode is on. Enabling video mode while
+  browsing does not start downloads; leaving the page cancels both the prefetch
+  loop and the download in flight. Preview **audio** preparation is unchanged,
+  but its request is debounced for two seconds so flipping through songs never
+  races background yt-dlp/ffmpeg.
+- Whole-history play-statistics snapshots are not published during a skip
+  burst: the durable save still runs, and the UI receives counts once the
+  selection has been quiet for three seconds (or on a forced/ shutdown flush).
 - Video search and download use the optional persistent `luno-ytdlp-worker`
   when the release provisions it: one long-lived yt-dlp process per session
   (~0.1-1 s per job) instead of a one-file launch per operation (~4.5 s each).
@@ -283,6 +298,12 @@ media key → MediaKeys → handle_media_key → playback command → dispatch
   a slow load do not queue abandoned storage reads.
 - `state.rs` unit tests — publication never waits for delivery, coalesced
   delivery errors, and the bounded pending backlog.
+- End-to-end transport harness (dev build):
+  `LUNO_TRANSPORT_PROBE=1 VITE_LUNO_TRANSPORT_PROBE=1 LUNO_INSTANCE_PORT=48714 npm run tauri dev`.
+  It plays 15 random songs (row-click path) and 15 Nexts, measuring invoke,
+  event arrival and first position; it writes `/tmp/luno_transport_probe.json`.
+  Acceptance: every random song stays under 150 ms invoke / 180 ms to start
+  after the initial scan settles; Next stays under 100 ms.
 - `process/ytdlp_worker.rs` tests — client protocol mapping (search, plan,
   progress, cancellation, timeout, dead-worker failure, discovery) against an
   in-process transport. Manual round trip against the provisioned artifact:

@@ -2162,6 +2162,14 @@ esac
         // queue load commits. Video mode must stage the selected row here.
         *state.current_track.lock().unwrap_or_else(|e| e.into_inner()) = Some(TrackId::new("previous-audible").unwrap());
         *state.playback_status.lock().unwrap_or_else(|e| e.into_inner()) = crate::contracts::types::PlaybackStatus::Paused;
+        // Video works only while the song page is on screen; browsing All Music
+        // must never start background downloads (it used to make every click
+        // compete with yt-dlp). Open the page, then enable the mode.
+        state.dispatch(CommandEnvelope {
+            version: CONTRACT_VERSION,
+            request_id: "video-surface-open".into(),
+            command: Command::SetVideoSurface { visible: true },
+        }).expect("opening the song page should be accepted");
         state.dispatch(CommandEnvelope {
             version: CONTRACT_VERSION,
             request_id: "video-mode-paused".into(),
@@ -2186,6 +2194,46 @@ esac
         let current = state.video_current.lock().unwrap_or_else(|e| e.into_inner()).clone();
         assert!(current.as_ref().is_some_and(|video| video.track_id.as_ref() == Some(&id) && video.staged_path.as_ref().is_some_and(|path| std::path::Path::new(path).is_file())));
         assert!(!state.video_staging_inflight.lock().unwrap_or_else(|e| e.into_inner()).contains(&id));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn enabling_video_mode_while_browsing_starts_no_background_downloads() {
+        let state = AppState::new(8);
+        let root = std::env::temp_dir().join(format!("luno-video-browsing-{}", std::process::id()));
+        let music_root = root.join("library");
+        let helper = root.join("fake-yt-dlp");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&music_root.join("Unsorted")).unwrap();
+        std::fs::write(&helper, "#!/bin/sh
+exit 1
+").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = std::fs::metadata(&helper).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&helper, permissions).unwrap();
+        state.set_video_runtime(root.join("videos"), Some(helper), None);
+        let track_path = music_root.join("Unsorted/Artist - Browsing.wav");
+        write_wav_fixture(&track_path);
+        let snapshot = state.replace_library(Generation(1), BTreeMap::from([(String::from("Unsorted"), vec![track_path])]));
+        let id = snapshot.tracks[0].id.clone();
+        state.set_playing(id.clone(), vec![id.clone()]);
+        *state.current_track.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.clone());
+        *state.playback_status.lock().unwrap_or_else(|e| e.into_inner()) = crate::contracts::types::PlaybackStatus::Paused;
+
+        state.dispatch(CommandEnvelope {
+            version: CONTRACT_VERSION,
+            request_id: "video-mode-browsing".into(),
+            command: Command::SetVideoMode { enabled: true },
+        }).expect("enabling video mode while browsing should be accepted");
+
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        assert!(state.video_current.lock().unwrap_or_else(|e| e.into_inner()).is_none(), "browsing must not stage video");
+        assert!(state.video_staging_inflight.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+        assert!(!state.pending_events().iter().any(|envelope| matches!(
+            &envelope.event,
+            crate::contracts::events::Event::VideoState { state: video } if video.track_id.as_ref() == Some(&id)
+        )), "no video work may start while the song page is closed");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -4398,12 +4446,19 @@ impl AppState {
             }
         }
         if !enabled {
-            // Stop an in-flight prefetch loop; the current download is left
-            // alone (it holds its own cancel flag).
+            // Stop the prefetch loop and the download already in flight.
             self.video_prefetch_cancel.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::Release);
+            self.video_cancel.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::Release);
+            *self.video_prefetch_running.lock().unwrap_or_else(|e| e.into_inner()) = false;
             return Ok(serde_json::json!({ "video_mode": false }));
         }
-        self.kick_video_pipeline();
+        // Starting video work on a settings load while the user is browsing
+        // makes every song change compete with yt-dlp/ffmpeg. The song page's
+        // `SetVideoSurface(true)` is the kick point; enabling the mode while
+        // that page is already open still stages immediately.
+        if self.video_surface_active.load(Ordering::Acquire) {
+            self.kick_video_pipeline();
+        }
         Ok(serde_json::json!({ "video_mode": true }))
     }
 
@@ -4478,6 +4533,13 @@ impl AppState {
     /// pending kick (`video-kick` is a latest-wins task key), so a burst only
     /// stages the selection the user settles on.
     fn schedule_video_pipeline_kick(&self) {
+        // The song page is the only place video work is useful. Enforce the
+        // invariant here too, not just at the caller: a kick scheduled while
+        // the page was open must not fire after the user has gone back to the
+        // library, where it competes with playback and transport.
+        if !self.video_mode_enabled() || !self.video_surface_active.load(Ordering::Acquire) {
+            return;
+        }
         // Stop any pass already running for the previous selection right away
         // (not 700 ms later): a skip burst must not keep a previous track's
         // yt-dlp downloads alive while the user is flying past.
@@ -4492,7 +4554,11 @@ impl AppState {
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
-            if token.is_cancelled() || state.is_closing() || !state.video_mode_enabled() {
+            if token.is_cancelled()
+                || state.is_closing()
+                || !state.video_mode_enabled()
+                || !state.video_surface_active.load(Ordering::Acquire)
+            {
                 return;
             }
             state.kick_video_pipeline();
@@ -4859,11 +4925,16 @@ impl AppState {
         self.spawn_preview_driver(generation)?;
         self.adopt_existing_preview_window(generation);
         self.ensure_window_prepared(generation);
-        // Audio preparation is serialized by the preview driver, while the
-        // video pass can fetch the same five-item window independently. This
-        // starts both facets together so a recommendation can be fully ready
-        // before the user taps it.
-        self.kick_video_pipeline();
+        // Audio preparation is serialized by the preview driver. The video
+        // pass is speculative and used to start here regardless of video mode
+        // or visibility — five recommendation videos downloaded on every song
+        // while the user browsed All Music, which is what made occasional
+        // transport clicks wait behind yt-dlp/ffmpeg. Video assets now stage
+        // only on the visible song page (the same rule as ordinary playback);
+        // preview audio preparation is unchanged.
+        if self.video_mode_enabled() && self.video_surface_active.load(Ordering::Acquire) {
+            self.kick_video_pipeline();
+        }
         self.preview_snapshot_value()
     }
 
@@ -7720,8 +7791,12 @@ impl AppState {
                     // work is useful: stage the audible item and its successors.
                     self.kick_video_pipeline();
                 } else {
-                    // Leaving the page stops speculative downloads immediately.
+                    // Leaving the page stops speculative downloads immediately
+                    // AND cancels the download currently in flight (the loop
+                    // flag alone left a yt-dlp/ffmpeg job running for the rest
+                    // of the track, competing with playback and transport).
                     self.video_prefetch_cancel.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::Release);
+                    self.video_cancel.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::Release);
                     *self.video_prefetch_running.lock().unwrap_or_else(|e| e.into_inner()) = false;
                 }
                 Ok(Value::Null)
@@ -9008,7 +9083,20 @@ fn promotion_error(error: PromotionError) -> ContractError {
                 return;
             }
         }
-        self.publish_play_statistics_snapshot();
+        // Publishing the whole-history snapshot is O(tracks + history) work
+        // for the webview. A rapid skip burst must not pay it between clicks:
+        // the durable save above still runs, and the counts reach the UI on the
+        // first flush after the selection has been quiet for a few seconds (or
+        // on an explicit/forced boundary such as shutdown).
+        let settled = self
+            .last_selection_at
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .elapsed()
+            >= std::time::Duration::from_secs(3);
+        if force || settled {
+            self.publish_play_statistics_snapshot();
+        }
     }
 
     fn import_legacy_play_counts(&self, counts: &BTreeMap<String, u64>) -> Result<Value, ContractError> {
@@ -10418,6 +10506,38 @@ mod transport_regression_tests {
 
     fn envelope(request_id: &str, command: Command) -> CommandEnvelope {
         CommandEnvelope { version: CONTRACT_VERSION, request_id: request_id.into(), command }
+    }
+
+    /// Selecting another song from the SAME context must not re-ship the
+    /// queue. It used to bump the revision, so every row click put 4 298 ids
+    /// (~250 KB) in both the acknowledgement and the event; the webview fell
+    /// behind and random song picks took up to three seconds.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn repeated_selection_in_the_same_context_returns_a_small_ack() {
+        let home = std::env::temp_dir().join(format!("luno-same-context-ack-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let state = AppState::new(8);
+        let tracks: Vec<TrackId> = (0..64).map(|index| TrackId::new(format!("metadata:same{index}:0")).unwrap()).collect();
+        for track in &tracks {
+            let path = home.join(format!("{}.wav", track.0.replace(':', "_")));
+            std::fs::write(&path, b"fixture").unwrap();
+            state.track_paths.lock().unwrap_or_else(|e| e.into_inner()).insert(track.clone(), path);
+        }
+
+        let first = state.play_with_context_from(tracks[0].clone(), tracks.clone(), None).expect("first selection");
+        let first_size = first.to_string().len();
+        assert!(first["queue"].is_array(), "the first selection establishes the queue");
+        assert!(first_size > 1000, "the first ack carries the queue, got {first_size} bytes");
+        let revision = state.playback.lock().unwrap_or_else(|e| e.into_inner()).revision();
+
+        let second = state.play_with_context_from(tracks[5].clone(), tracks.clone(), None).expect("second selection");
+        assert!(second["queue"].is_null(), "same-context selection must not re-ship the queue");
+        assert!(second.to_string().len() < 1024, "ack stays O(1), got {} bytes", second.to_string().len());
+        assert_eq!(state.playback.lock().unwrap_or_else(|e| e.into_inner()).revision(), revision, "no revision bump for a position move");
+        assert_eq!(state.playback.lock().unwrap_or_else(|e| e.into_inner()).current(), Some(&tracks[5]));
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     /// Regression for the 2026-11-20 "it took ~3 s for the next song" report:

@@ -41,6 +41,7 @@ import type { SettingsNavLink } from "../views/SettingsView";
 import { createPageHistory, recordPage, stepPage, librarySearchScope } from "../state/page_history";
 import { IconChevronLeft, IconChevronRight, IconClose, IconHome, IconSearch, IconUser } from "../components/icons";
 
+const PREVIEW_PREFETCH_SETTLE_MS = 2000;
 export const ROUTES = ["library", "recent", "discover", "downloader", "settings", "song_page", "error_log"] as const;
 export type Route = (typeof ROUTES)[number];
 export const routeLabels: Record<Route, string> = {
@@ -1203,8 +1204,11 @@ export function Shell({ views = {}, queue, player, bridge, backendProjection, ba
         else setCommandError(normalizeRuntimeCommandError(error));
       });
     };
-    attempt();
-    return () => { cancelled = true; if (retry) clearTimeout(retry); };
+    // Speculative preview preparation (audio window + any video) must never
+    // race a user flipping through songs. Wait for the selection to stay put;
+    // every new seed re-runs this effect and cancels the pending timer.
+    const settle = setTimeout(() => { if (!cancelled) attempt(); }, PREVIEW_PREFETCH_SETTLE_MS);
+    return () => { cancelled = true; clearTimeout(settle); if (retry) clearTimeout(retry); };
   }, [route, bridge, available, songRecs, discoverSeed?.artist, discoverSeed?.title, discoverSeedKey, discoverRequested, projection.discover?.enabled, projection.preview?.active]);
   const toggleDiscoverMode = () => {
     if (!bridge || !available) return;

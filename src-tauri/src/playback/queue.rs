@@ -76,6 +76,19 @@ impl QueueState {
 
     pub fn play_with_context(&mut self, track: TrackId, context: Vec<TrackId>) {
         self.source_playlist_id = None;
+        // Selecting within the context already playing is a position move, not a
+        // queue change: keep the current (possibly shuffled) order and, crucially,
+        // the revision. Bumping the revision here re-shipped every context id in
+        // the selection acknowledgement/event on every row click — 4 298 ids
+        // (~250 KB) per click, which backed up the webview and turned random
+        // song picks into multi-second delays. A genuinely different context
+        // (new scope or order) still rebuilds as before.
+        if !self.physical.is_empty() && context == self.original {
+            if let Some(index) = self.physical.iter().position(|id| id == &track) {
+                self.current_index = Some(index);
+                return;
+            }
+        }
         self.physical = context; self.original = self.physical.clone(); self.user_queue_count = 0; self.touch();
         self.current_index = self.physical.iter().position(|id| id == &track).or_else(|| (!self.physical.is_empty()).then_some(0));
         if self.shuffle { self.shuffle_current_first(); }
@@ -184,6 +197,55 @@ mod shuffle_tests {
     use super::*;
 
     fn id(name: &str) -> TrackId { TrackId::new(format!("metadata:{name}:0")).unwrap() }
+
+    #[test]
+    fn same_context_selection_keeps_order_revision_and_shuffle() {
+        // Row-clicking another song in the same library used to rebuild the
+        // queue and bump the revision, re-shipping thousands of ids in the
+        // acknowledgement and event. It must now be a pure position move.
+        let context: Vec<TrackId> = (0..24).map(|n| id(&format!("t{n}"))).collect();
+        let mut queue = QueueState::new();
+        queue.play_with_context(context[3].clone(), context.clone());
+        let revision = queue.revision();
+        queue.toggle_shuffle();
+        let shuffled = queue.queue().to_vec();
+        let shuffled_revision = queue.revision();
+        let target = shuffled[9].clone();
+
+        queue.play_with_context(target.clone(), context.clone());
+
+        assert_eq!(queue.current(), Some(&target));
+        assert_eq!(queue.queue(), shuffled.as_slice(), "shuffle order must survive a row click");
+        assert_eq!(queue.revision(), shuffled_revision, "queue payload must not be re-shipped");
+        assert!(queue.revision() > revision, "the shuffle toggle itself still changes the queue");
+    }
+
+    #[test]
+    fn same_context_selection_without_shuffle_only_moves_the_position() {
+        let context: Vec<TrackId> = (0..8).map(|n| id(&format!("s{n}"))).collect();
+        let mut queue = QueueState::new();
+        queue.play_with_context(context[0].clone(), context.clone());
+        let revision = queue.revision();
+
+        queue.play_with_context(context[5].clone(), context.clone());
+
+        assert_eq!(queue.queue(), context.as_slice());
+        assert_eq!(queue.current(), Some(&context[5]));
+        assert_eq!(queue.revision(), revision);
+    }
+
+    #[test]
+    fn a_different_context_rebuilds_and_bumps_the_revision() {
+        let first: Vec<TrackId> = (0..5).map(|n| id(&format!("a{n}"))).collect();
+        let second: Vec<TrackId> = (0..5).map(|n| id(&format!("b{n}"))).collect();
+        let mut queue = QueueState::new();
+        queue.play_with_context(first[0].clone(), first.clone());
+        let revision = queue.revision();
+        queue.play_with_context(second[2].clone(), second.clone());
+        assert_eq!(queue.queue(), second.as_slice());
+        assert_eq!(queue.current(), Some(&second[2]));
+        assert!(queue.revision() > revision);
+    }
 
     #[test]
     fn shuffled_order_is_a_permutation_and_seed_stable() {

@@ -15,6 +15,18 @@ const BACKEND_EVENT: &str = "backend-event";
 #[cfg(debug_assertions)]
 const GATE5_EVENT: &str = "gate5-smoke-event";
 
+/// QA harness sink: writes the transport probe report to a temp file. Only
+/// reachable when the app is built with VITE_LUNO_TRANSPORT_PROBE=1 (the probe
+/// component is the only caller).
+#[tauri::command]
+fn probe_report(payload: String) -> Result<(), String> {
+    if std::env::var_os("LUNO_TRANSPORT_PROBE").is_none() {
+        return Err("transport probe is disabled".into());
+    }
+    let path = std::env::temp_dir().join("luno_transport_probe.json");
+    std::fs::write(path, payload).map_err(|error| error.to_string())
+}
+
 #[cfg(debug_assertions)]
 #[tauri::command(rename_all = "snake_case")]
 fn gate5_smoke(app: tauri::AppHandle, root: String, preview_root: String, video_root: String) -> Result<Value, String> {
@@ -514,9 +526,9 @@ fn main() {
             },
         );
     #[cfg(debug_assertions)]
-    let builder = builder.invoke_handler(tauri::generate_handler![backend_command, downloader_search, settings_load, transfer_preview, migration_status, track_artwork, missing_artwork_tracks, search_artwork_candidates, search_youtube_artwork_candidates, apply_artwork_candidate, track_duration, discovery_key_status, save_discovery_key, gate5_smoke]);
+    let builder = builder.invoke_handler(tauri::generate_handler![backend_command, downloader_search, settings_load, transfer_preview, migration_status, track_artwork, missing_artwork_tracks, search_artwork_candidates, search_youtube_artwork_candidates, apply_artwork_candidate, track_duration, discovery_key_status, save_discovery_key, gate5_smoke, probe_report]);
     #[cfg(not(debug_assertions))]
-    let builder = builder.invoke_handler(tauri::generate_handler![backend_command, downloader_search, settings_load, transfer_preview, migration_status, track_artwork, missing_artwork_tracks, search_artwork_candidates, search_youtube_artwork_candidates, apply_artwork_candidate, track_duration, discovery_key_status, save_discovery_key]);
+    let builder = builder.invoke_handler(tauri::generate_handler![backend_command, downloader_search, settings_load, transfer_preview, migration_status, track_artwork, missing_artwork_tracks, search_artwork_candidates, search_youtube_artwork_candidates, apply_artwork_candidate, track_duration, discovery_key_status, save_discovery_key, probe_report]);
     builder
         .setup(|app| {
             let handle = app.handle().clone();

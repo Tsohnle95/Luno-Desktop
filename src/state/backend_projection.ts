@@ -153,13 +153,31 @@ function compareEventIds(left: string, right: string): number {
 export function createBackendProjection() {
   let state = initialBackendProjection();
   const listeners = new Set<() => void>();
+  let notifyScheduled = false;
+  // Deliver each event to the store immediately, but notify React at most once
+  // per animation frame. Notifying synchronously inside the Tauri event
+  // callback forced a full Shell render before the next JS task (including a
+  // command's response or another event's handler) could run: with a 4 000+
+  // track library that turned every song selection into 100+ ms of UI work and
+  // made rapid clicks queue behind it. Coalescing keeps event handling O(1) and
+  // renders the latest state once per frame.
+  const notify = () => {
+    if (notifyScheduled) return;
+    notifyScheduled = true;
+    const flush = () => {
+      notifyScheduled = false;
+      listeners.forEach((listener) => listener());
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(flush);
+    else queueMicrotask(flush);
+  };
   return {
     getSnapshot: () => state,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
-    apply: (event: EventEnvelope) => { const next = reduceBackendProjection(state, event); if (next !== state) { state = next; listeners.forEach((listener) => listener()); } },
-    applyVideoSnapshot: (video: VideoState) => { const next = mergeVideoSnapshot(state, video); if (next !== state) { state = next; listeners.forEach((listener) => listener()); } },
-    clearErrors: () => { if (state.errors.length === 0) return; state = { ...state, errors: [] }; listeners.forEach((listener) => listener()); },
-    reset: () => { state = initialBackendProjection(); listeners.forEach((listener) => listener()); },
+    apply: (event: EventEnvelope) => { const next = reduceBackendProjection(state, event); if (next !== state) { state = next; notify(); } },
+    applyVideoSnapshot: (video: VideoState) => { const next = mergeVideoSnapshot(state, video); if (next !== state) { state = next; notify(); } },
+    clearErrors: () => { if (state.errors.length === 0) return; state = { ...state, errors: [] }; notify(); },
+    reset: () => { state = initialBackendProjection(); notify(); },
   };
 }
 

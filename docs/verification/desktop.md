@@ -129,3 +129,16 @@ opens over 100 ms, first samples over 250 ms, event emissions over 50 ms, and
 stats persistence over 250 ms. Ask for this file when a lag report cannot be
 reproduced locally; it distinguishes webview/event delivery from audio device
 or storage latency without a debugger.
+
+## End-to-end transport harness
+
+Run `LUNO_TRANSPORT_PROBE=1 VITE_LUNO_TRANSPORT_PROBE=1 LUNO_INSTANCE_PORT=48714 npm run tauri dev`.
+The harness waits for the startup scan to settle, then plays 15 random songs
+(full-library row-click context) and 15 Nexts, reporting per-round invoke,
+snapshot, track-start and first-position timings to
+`$TMPDIR/luno_transport_probe.json` and on screen. It is compiled only when
+`VITE_LUNO_TRANSPORT_PROBE=1`; the report command is inert without
+`LUNO_TRANSPORT_PROBE=1`. Use it before release when touching transport, queue
+snapshots, event delivery, or preview/video scheduling: the acceptance bar is
+all 15 random songs under 150 ms invoke / 180 ms to start in steady state and
+Next under 100 ms.

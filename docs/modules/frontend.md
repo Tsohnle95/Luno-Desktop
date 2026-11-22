@@ -11,7 +11,11 @@ policy.
 - Route-level views in `src/views/` and their unique responsibilities.
 - Shared components, artwork fetching/caching, and the 56 px virtual-list
   contract.
-- Frontend projections over backend snapshots and bounded caches.
+- Frontend projections over backend snapshots and bounded caches. Projection
+  state is applied synchronously per event, but React is notified at most once
+  per animation frame: notifying inside every Tauri event callback forced a
+  full Shell render before the next JS task (a command response or another
+  event handler), which added 100+ ms per selection on large libraries.
 - Home's listening-count display and one-time import of the former browser
   play-count journal; authoritative counts and playlist attribution remain
   backend-owned.
