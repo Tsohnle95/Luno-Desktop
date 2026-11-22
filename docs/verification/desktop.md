@@ -141,4 +141,5 @@ snapshot, track-start and first-position timings to
 `LUNO_TRANSPORT_PROBE=1`. Use it before release when touching transport, queue
 snapshots, event delivery, or preview/video scheduling: the acceptance bar is
 all 15 random songs under 150 ms invoke / 180 ms to start in steady state and
-Next under 100 ms.
+Next under 100 ms. The harness deliberately waits six seconds before measuring
+so speculative preview work would be running if it were not correctly scoped.

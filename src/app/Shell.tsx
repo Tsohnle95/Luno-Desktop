@@ -1173,6 +1173,11 @@ export function Shell({ views = {}, queue, player, bridge, backendProjection, ba
     // Discover mode owns the temporary queue while enabled; a prefetch session
     // must not race it for the asset store.
     if (discoverRequested || projection.discover?.enabled) return;
+    // Preview recommendation assets are only visible on Discover. Preparing
+    // them while the user browses All Music or plays a song launched yt-dlp and
+    // ffmpeg in the background on every track; a click landing during that work
+    // was measured at ~2 s. Fetch when the recommendations screen is on screen.
+    if (route !== "discover") return;
     if (!bridge || !available || songRecs.state !== "ready" || songRecs.seedKey !== discoverSeedKey || songRecs.items.length === 0 || !discoverSeed) return;
     const seedKey = discoverSeedKey;
     if (!seedKey) return;

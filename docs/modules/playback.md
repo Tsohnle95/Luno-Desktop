@@ -180,8 +180,10 @@ What it does not own: library snapshots and track identity
   the song page is visible **and** video mode is on. Enabling video mode while
   browsing does not start downloads; leaving the page cancels both the prefetch
   loop and the download in flight. Preview **audio** preparation is unchanged,
-  but its request is debounced for two seconds so flipping through songs never
-  races background yt-dlp/ffmpeg.
+  but its request is debounced for two seconds and only runs on the Discover
+  route (where recommendation previews are visible). Preparing them while
+  browsing All Music launched yt-dlp/ffmpeg on every track; a click landing
+  during that work was measured at ~2 s.
 - Whole-history play-statistics snapshots are not published during a skip
   burst: the durable save still runs, and the UI receives counts once the
   selection has been quiet for three seconds (or on a forced/ shutdown flush).
