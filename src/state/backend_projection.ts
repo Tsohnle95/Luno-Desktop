@@ -150,6 +150,16 @@ function compareEventIds(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+// Diagnostics for the transport harness: how long a React notification (the
+// Shell's synchronous render) blocks the main thread.
+let projectionRenderMax = 0;
+let projectionRenderLast = 0;
+let projectionRenderCount = 0;
+
+export function projectionRenderStats() {
+  return { max: projectionRenderMax, last: projectionRenderLast, count: projectionRenderCount };
+}
+
 export function createBackendProjection() {
   let state = initialBackendProjection();
   const listeners = new Set<() => void>();
@@ -166,7 +176,12 @@ export function createBackendProjection() {
     notifyScheduled = true;
     const flush = () => {
       notifyScheduled = false;
+      const started = performance.now();
       listeners.forEach((listener) => listener());
+      const elapsed = performance.now() - started;
+      projectionRenderLast = elapsed;
+      projectionRenderCount += 1;
+      if (elapsed > projectionRenderMax) projectionRenderMax = elapsed;
     };
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(flush);
     else queueMicrotask(flush);

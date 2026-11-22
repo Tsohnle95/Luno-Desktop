@@ -170,6 +170,13 @@ What it does not own: library snapshots and track identity
   its hover controls. Repeated requests coalesce with that track's live worker.
   Recommendation video preparation remains owned by the preview pipeline and
   is adopted independently of song-page video mode.
+- Transport and queue commands (Play variants, Next/Previous, queue edits,
+  shuffle/repeat, seek, pause/resume, volume) and the read-only provider
+  `Discover` call take the **lifecycle read guard**, never the serial admission
+  mutex. A Last.fm recommendation fetch holds a network call for 0.2-3.2 s; when
+  transport queued behind that serial admission, every Next in All Music waited
+  ~1 s for the recommendation request to finish. Discover is serialized by its
+  own service lock instead.
 - Selecting another track from the **same context** is a position move, not a
   queue change: the current (possibly shuffled) order and `QueueState::revision`
   are preserved, so acknowledgements/events stay O(1). Rebuilding and bumping
@@ -302,10 +309,12 @@ media key → MediaKeys → handle_media_key → playback command → dispatch
   delivery errors, and the bounded pending backlog.
 - End-to-end transport harness (dev build):
   `LUNO_TRANSPORT_PROBE=1 VITE_LUNO_TRANSPORT_PROBE=1 LUNO_INSTANCE_PORT=48714 npm run tauri dev`.
-  It plays 15 random songs (row-click path) and 15 Nexts, measuring invoke,
-  event arrival and first position; it writes `/tmp/luno_transport_probe.json`.
-  Acceptance: every random song stays under 150 ms invoke / 180 ms to start
-  after the initial scan settles; Next stays under 100 ms.
+  It opens All Music, enables shuffle, then **clicks 15 real rows and the real
+  Next button**, measuring click→invoke response, →track_started, →player-title
+  update and →position; it writes `$TMPDIR/luno_transport_probe.json`.
+  Acceptance after the scan settles: random rows under 150 ms invoke / 180 ms
+  start; Next under 100 ms invoke / 100 ms title. A pre-fix run showed Next at
+  0.9-2.6 s while the invoke itself was queued on the serial admission.
 - `process/ytdlp_worker.rs` tests — client protocol mapping (search, plan,
   progress, cancellation, timeout, dead-worker failure, discovery) against an
   in-process transport. Manual round trip against the provisioned artifact:

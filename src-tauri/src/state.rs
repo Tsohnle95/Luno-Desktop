@@ -7313,8 +7313,21 @@ impl AppState {
         // Provider lookup and serial library mutations may take seconds. These
         // independent controls use a lifecycle read guard instead of queuing
         // behind that work; shutdown takes its writer before closing output.
+        // Transport and queue controls own their playback/queue locks and must
+        // never wait for slow background work. A Last.fm Discover call used to
+        // hold the serial admission for 0.2-3.2 s while the recommendation
+        // fetch ran, so every Next clicked in that window queued behind the
+        // network request (measured ~1 s per click in the real UI). Discover
+        // itself is a read-only provider call serialized by its own service
+        // lock, so it takes the lifecycle read guard too.
         let responsive = matches!(&envelope.command,
-            Command::Pause | Command::Resume | Command::SetVolume { .. } | Command::CancelJob { .. });
+            Command::Pause | Command::Resume | Command::SetVolume { .. } | Command::CancelJob { .. }
+                | Command::Play { .. } | Command::PlayWithContext { .. }
+                | Command::PlayFromPlaylist { .. } | Command::Next | Command::Previous
+                | Command::PlayNext { .. } | Command::AddToQueue { .. }
+                | Command::RemoveFromQueue { .. } | Command::ReorderQueue { .. }
+                | Command::ClearQueue | Command::ToggleShuffle | Command::SetRepeat { .. }
+                | Command::Seek { .. } | Command::Discover { .. });
         let _responsive_admission = responsive.then(|| self.responsive_admission.read().unwrap_or_else(|e| e.into_inner()));
         let admission = (!responsive).then(|| self.admission.lock().unwrap_or_else(|e| e.into_inner()));
         if !matches!(&envelope.command, Command::Shutdown { .. }) && self.is_closing() {
@@ -10506,6 +10519,38 @@ mod transport_regression_tests {
 
     fn envelope(request_id: &str, command: Command) -> CommandEnvelope {
         CommandEnvelope { version: CONTRACT_VERSION, request_id: request_id.into(), command }
+    }
+
+    /// Regression for the 2026-11-21 report that EVERY Next in All Music took
+    /// 1-3 s after rebuilding: a background Discover fetch held the serial
+    /// admission mutex, and transport commands were classified as
+    /// non-responsive, so each click queued behind the network call. Transport
+    /// (and Discover itself) must run on the lifecycle read guard.
+    #[test]
+    fn transport_does_not_wait_for_the_serial_admission() {
+        let state = AppState::new(8);
+        let held = state.admission.lock().unwrap_or_else(|e| e.into_inner());
+        let runner = state.clone();
+        let (release, waiting) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for command in [
+                Command::Next,
+                Command::Previous,
+                Command::Pause,
+                Command::Resume,
+                Command::Seek { position_ms: 0 },
+                Command::ToggleShuffle,
+                Command::Discover { artist: "Artist".into(), title: "Title".into(), limit: 1 },
+            ] {
+                let _ = runner.dispatch(CommandEnvelope { version: CONTRACT_VERSION, request_id: format!("responsive-{command:?}"), command });
+            }
+            let _ = release.send(());
+        });
+        assert!(
+            waiting.recv_timeout(Duration::from_secs(2)).is_ok(),
+            "transport/Discover must not queue behind the serial admission"
+        );
+        drop(held);
     }
 
     /// Selecting another song from the SAME context must not re-ship the

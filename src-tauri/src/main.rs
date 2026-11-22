@@ -83,6 +83,8 @@ async fn backend_command(
     // command would freeze the whole window for their duration.
     let app_state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let dispatch_started = std::time::Instant::now();
+        let command_label = format!("{:?}", envelope.command).split([' ', '{', '(']).next().unwrap_or("?").to_string();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app_state.dispatch(envelope)))
             .unwrap_or_else(|panic| {
                 let message = panic
@@ -108,6 +110,12 @@ async fn backend_command(
         // setup) owns the webview sink; draining after every command made the
         // command response wait for each event emission (200-600 ms per Next
         // in the real app). Events reach the UI within the pump's 10 ms tick.
+        let dispatch_elapsed = dispatch_started.elapsed();
+        if dispatch_elapsed > std::time::Duration::from_millis(100) {
+            luno_desktop_lib::diagnostics::record(&format!(
+                "slow dispatch {command_label}: {dispatch_elapsed:?}"
+            ));
+        }
         result.map_err(error_json)
     })
     .await

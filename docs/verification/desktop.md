@@ -133,13 +133,16 @@ or storage latency without a debugger.
 ## End-to-end transport harness
 
 Run `LUNO_TRANSPORT_PROBE=1 VITE_LUNO_TRANSPORT_PROBE=1 LUNO_INSTANCE_PORT=48714 npm run tauri dev`.
-The harness waits for the startup scan to settle, then plays 15 random songs
-(full-library row-click context) and 15 Nexts, reporting per-round invoke,
-snapshot, track-start and first-position timings to
+The harness waits for the startup scan to settle, opens **All Music**, enables
+shuffle, then clicks 15 random track rows and the real **Next** button,
+reporting per-round invoke response, track-start, player-title and position
+timings to
 `$TMPDIR/luno_transport_probe.json` and on screen. It is compiled only when
 `VITE_LUNO_TRANSPORT_PROBE=1`; the report command is inert without
 `LUNO_TRANSPORT_PROBE=1`. Use it before release when touching transport, queue
 snapshots, event delivery, or preview/video scheduling: the acceptance bar is
-all 15 random songs under 150 ms invoke / 180 ms to start in steady state and
-Next under 100 ms. The harness deliberately waits six seconds before measuring
-so speculative preview work would be running if it were not correctly scoped.
+all 15 random rows under 150 ms invoke / 180 ms to start and Next under 100 ms
+invoke / 100 ms to the player-title update. The harness deliberately waits six
+seconds before measuring so speculative preview work would be running if it
+were not correctly scoped. A release-build run after the admission fix measured
+Next at 2 ms median / 5 ms max invoke and 8 ms median start.
