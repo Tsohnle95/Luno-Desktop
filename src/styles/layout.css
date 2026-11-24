@@ -240,6 +240,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .luno-action-toggle[aria-pressed="true"], .luno-action-toggle.is-active { color: var(--luno-accent); }
 .luno-action-toggle[aria-expanded="true"] { color: var(--luno-text); }
 .luno-action-toggle:disabled { opacity: 0.4; cursor: default; }
+.luno-filter-toggle {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px;
+  border: 1px solid var(--luno-border); border-radius: 999px; background: transparent;
+  color: var(--luno-text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease;
+}
+.luno-filter-toggle:hover { color: var(--luno-text); border-color: var(--luno-text-2); }
+.luno-filter-toggle[aria-pressed="true"] {
+  color: var(--luno-accent); border-color: var(--luno-accent);
+  background: rgba(var(--luno-accent-rgb), 0.14);
+}
+.luno-filter-toggle:focus-visible { outline: var(--luno-focus); outline-offset: 2px; }
 /* ---- Track table ---- */
 .luno-track-grid-template { display: grid; grid-template-columns: 16px 40px minmax(0, 4fr) minmax(0, 2fr) minmax(86px, 1.2fr) 24px 48px; gap: 14px; align-items: center; padding: 0 16px; }
 .luno-table-head {

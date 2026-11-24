@@ -93,6 +93,11 @@ export interface LibraryViewProps {
   query?: string | null;
   sort?: LibrarySort;
   onSortChange?: (sort: LibrarySort) => void;
+  /** Narrow the scope to favorited tracks. Controlled when provided; the shell
+   *  keeps it across navigation so "favorites only" survives opening a playlist
+   *  from Favorites. */
+  favoritesOnly?: boolean;
+  onFavoritesOnlyChange?: (next: boolean) => void;
   onPlay?: (track: Track, context: Track[], sourcePlaylistId?: string) => void;
   onShuffle?: (tracks: Track[]) => void;
   onFavoriteToggle?: (track: Track) => void;
@@ -184,13 +189,19 @@ function formatTotal(ms: number) {
  * song rows slide beneath it. The virtualization window therefore subtracts
  * the measured anchor height from the live scroll position.
  */
-export function LibraryView({ snapshot, playback, loading = false, error = null, selectedScope = "all", recentlyDownloadedTracks = [], collection, onScopeChange, query: externalQuery, sort: controlledSort, onSortChange, onPlay, onShuffle, onFavoriteToggle, onScan, onProbeDuration, onContextMenu, onArtwork, onOpenArtwork, backendAvailable = true }: LibraryViewProps) {
+export function LibraryView({ snapshot, playback, loading = false, error = null, selectedScope = "all", recentlyDownloadedTracks = [], collection, onScopeChange, query: externalQuery, sort: controlledSort, onSortChange, favoritesOnly: controlledFavoritesOnly, onFavoritesOnlyChange, onPlay, onShuffle, onFavoriteToggle, onScan, onProbeDuration, onContextMenu, onArtwork, onOpenArtwork, backendAvailable = true }: LibraryViewProps) {
   const query = externalQuery ?? "";
   const [internalSort, setInternalSort] = useState<LibrarySort>(() => defaultLibrarySort(selectedScope));
   const sort = controlledSort ?? internalSort;
   const setSort = (next: LibrarySort) => {
     if (controlledSort == null) setInternalSort(next);
     onSortChange?.(next);
+  };
+  const [internalFavoritesOnly, setInternalFavoritesOnly] = useState(false);
+  const favoritesOnly = controlledFavoritesOnly ?? internalFavoritesOnly;
+  const setFavoritesOnly = (next: boolean) => {
+    if (controlledFavoritesOnly == null) setInternalFavoritesOnly(next);
+    onFavoritesOnlyChange?.(next);
   };
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [probedDurations, setProbedDurations] = useState<Record<string, number | null | undefined>>({});
@@ -205,9 +216,19 @@ export function LibraryView({ snapshot, playback, loading = false, error = null,
   const [artworkMenuOpen, setArtworkMenuOpen] = useState(false);
   const artworkMenuRef = useRef<HTMLDivElement | null>(null);
   const needle = useMemo(() => normalizeFilterText(query), [query]);
+  const scopedTracks = useMemo(
+    () => collection?.tracks ?? scopeTracks(snapshot, selectedScope, recentlyDownloadedTracks),
+    [snapshot, selectedScope, recentlyDownloadedTracks, collection],
+  );
+  // Favorites filter is a VIEW, never a playlist mutation: the stored
+  // `ordered_track_ids` (and the virtual Favorites scope) stay untouched.
+  const favoriteScopedTracks = useMemo(
+    () => (favoritesOnly ? scopedTracks.filter((track) => track.favorite) : scopedTracks),
+    [scopedTracks, favoritesOnly],
+  );
   const filteredTracks = useMemo(() => {
-    return (collection?.tracks ?? scopeTracks(snapshot, selectedScope, recentlyDownloadedTracks)).filter((track) => normalizeFilterText(`${track.title} ${track.artist ?? ""} ${track.album ?? ""}`).includes(needle));
-  }, [snapshot, selectedScope, recentlyDownloadedTracks, collection, needle]);
+    return favoriteScopedTracks.filter((track) => normalizeFilterText(`${track.title} ${track.artist ?? ""} ${track.album ?? ""}`).includes(needle));
+  }, [favoriteScopedTracks, needle]);
   const durationSort = sort === "Duration" || sort === "Longest duration";
   // Apply each known result immediately. Holding an old title sort until every
   // unknown track is probed made the duration header look broken on large lists.
@@ -240,7 +261,8 @@ export function LibraryView({ snapshot, playback, loading = false, error = null,
   // active query matches nothing — a zero-match filter previously made the hero
   // read "0 songs" and the empty state claim "No songs in All Music", which
   // looked exactly like the library had been wiped.
-  const scopeSize = useMemo(() => (collection?.tracks ?? scopeTracks(snapshot, selectedScope, recentlyDownloadedTracks)).length, [snapshot, selectedScope, recentlyDownloadedTracks, collection]);
+  const scopeSize = scopedTracks.length;
+  const favoriteScopeSize = favoriteScopedTracks.length;
   const playlists = libraryPlaylists(snapshot);
   const playing = playback?.current_index == null ? null : playback.queue?.[playback.current_index] ?? null;
   const isAlbumScope = selectedScope.startsWith(ALBUM_SCOPE_PREFIX);
@@ -437,12 +459,13 @@ export function LibraryView({ snapshot, playback, loading = false, error = null,
             <div className="luno-hero-info">
               <p className="luno-hero-eyebrow">{eyebrow}</p>
               <h1>{scopeName}</h1>
-              <p className="luno-hero-meta"><strong>Luno</strong> • {scopeSize} song{scopeSize === 1 ? "" : "s"}{formatTotal(totalMs)}{query && tracks.length !== scopeSize ? ` • ${tracks.length} match${tracks.length === 1 ? "" : "es"}` : ""}</p>
+              <p className="luno-hero-meta"><strong>Luno</strong> • {scopeSize} song{scopeSize === 1 ? "" : "s"}{formatTotal(totalMs)}{favoritesOnly && favoriteScopeSize !== scopeSize ? ` • ${favoriteScopeSize} favorite${favoriteScopeSize === 1 ? "" : "s"}` : ""}{query && tracks.length !== favoriteScopeSize ? ` • ${tracks.length} match${tracks.length === 1 ? "" : "es"}` : ""}</p>
             </div>
           </div>
           <div className="luno-hero-actions">
             <button className="luno-fab" type="button" aria-label={`Play ${scopeName}`} disabled={!backendAvailable || tracks.length === 0} onClick={() => { const first = playback?.shuffle ? shuffledFirstTrack(tracks) : tracks[0]; if (first) play(first); }}><IconPlay size={18} /></button>
             <button className="luno-action-toggle" type="button" aria-label={playback?.shuffle ? "Disable shuffle" : "Enable shuffle"} aria-pressed={!!playback?.shuffle} disabled={!backendAvailable || !onShuffle} onClick={() => onShuffle?.(tracks)}><IconShuffle size={17} /></button>
+            {selectedScope !== "favorites" && <button className="luno-filter-toggle" type="button" aria-pressed={favoritesOnly} aria-label="Favorites only" title={favoritesOnly ? "Showing favorited songs only" : "Show only favorited songs"} onClick={() => setFavoritesOnly(!favoritesOnly)}><span aria-hidden="true">{favoritesOnly ? "★" : "☆"}</span>Favorites</button>}
           </div>
         </header>
       </div>
@@ -459,7 +482,8 @@ export function LibraryView({ snapshot, playback, loading = false, error = null,
       {loading ? <p role="status" className="luno-track-empty">Loading library...</p>
         : error ? <div role="alert" className="luno-track-empty">{error}<button type="button" disabled={!backendAvailable} onClick={onScan}>Retry</button></div>
           : !snapshot ? <p className="luno-track-empty">Library is not available.</p>
-            : tracks.length === 0 && scopeSize > 0 ? <p className="luno-track-empty">No matches for “{query}” in {scopeName}. Update the search at the top of the app to see other songs.</p>
+            : tracks.length === 0 && scopeSize > 0 && !query && favoritesOnly ? <p className="luno-track-empty">No favorited songs in {scopeName}.</p>
+              : tracks.length === 0 && scopeSize > 0 ? <p className="luno-track-empty">No matches for “{query}” in {scopeName}. Update the search at the top of the app to see other songs.</p>
               : tracks.length === 0 ? <p className="luno-track-empty">No songs in {scopeName}.</p>
               : <div style={{ height: tracks.length * 56, position: "relative" }}>
                 <div style={{ transform: `translateY(${startIndex * 56}px)` }}>{visible.map((track, index) => {

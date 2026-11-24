@@ -245,3 +245,54 @@ it("bounds popular Home previews while retaining every item in Show all collecti
   const songs = renderToStaticMarkup(<LibraryView snapshot={snapshot} selectedScope="home:popular-songs" collection={{ title: "Most popular songs", tracks: popularTracks }} />);
   expect(songs).toContain("25 songs");
 });
+
+describe("Favorites filter", () => {
+  const synthwave: LibrarySnapshot = {
+    version: 1,
+    generation: 3,
+    tracks: [track("s1", "Neon Drive", true), track("s2", "Nightcall"), track("s3", "Sunset", true)],
+    playlists: [{ id: "p-synth", name: "Synthwave", path: null, url: null, ordered_track_ids: ["s1", "s2", "s3"] }],
+  };
+  const filterToggle = (html: string) => {
+    const start = html.indexOf("luno-filter-toggle");
+    return start < 0 ? "" : html.slice(start, html.indexOf(">", start));
+  };
+
+  it("narrows a playlist to its favorited songs without touching the stored order", () => {
+    const html = renderToStaticMarkup(<LibraryView snapshot={synthwave} selectedScope="p-synth" favoritesOnly />);
+    expect(html).toContain("Neon Drive");
+    expect(html).toContain("Sunset");
+    expect(html).not.toContain("Nightcall");
+    expect(filterToggle(html)).toContain('aria-pressed="true"');
+    expect(html).toContain("3 songs");
+    expect(html).toContain("2 favorites");
+    // The filter is a view, not an edit: the playlist still maps every track.
+    expect(synthwave.playlists[0].ordered_track_ids).toEqual(["s1", "s2", "s3"]);
+  });
+
+  it("shows the whole playlist when the filter is off", () => {
+    const html = renderToStaticMarkup(<LibraryView snapshot={synthwave} selectedScope="p-synth" />);
+    expect(html).toContain("Nightcall");
+    expect(filterToggle(html)).toContain('aria-pressed="false"');
+    expect(html).not.toContain("2 favorites");
+  });
+
+  it("says the filter matched nothing instead of claiming the playlist is empty", () => {
+    const noFavorites: LibrarySnapshot = { ...synthwave, tracks: synthwave.tracks.map((item) => ({ ...item, favorite: false })) };
+    const html = renderToStaticMarkup(<LibraryView snapshot={noFavorites} selectedScope="p-synth" favoritesOnly />);
+    expect(html).toContain("No favorited songs in Synthwave.");
+    expect(html).not.toContain("No songs in Synthwave.");
+  });
+
+  it("hides the toggle on the Favorites scope, which is already favorites-only", () => {
+    const html = renderToStaticMarkup(<LibraryView snapshot={synthwave} selectedScope="favorites" />);
+    expect(html).not.toContain("luno-filter-toggle");
+    expect(html).toContain("Neon Drive");
+  });
+
+  it("composes with the top-bar search", () => {
+    const html = renderToStaticMarkup(<LibraryView snapshot={synthwave} selectedScope="p-synth" favoritesOnly query="night" />);
+    expect(html).toContain("No matches for");
+    expect(html).not.toContain("Neon Drive");
+  });
+});

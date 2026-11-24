@@ -87,6 +87,13 @@ envelope shapes (`docs/modules/contracts.md`).
   with the normal icon when no artwork tracks
   are available. The sidebar filter closes and clears when a pointer lands
   outside both the filter and its trigger.
+- Every library scope except the virtual Favorites scope carries a Favorites
+  filter toggle in the hero actions. It narrows playlist, album, All Music,
+  Unsorted, and collection rows — plus Play and shuffle — to
+  `track.favorite` without mutating `ordered_track_ids`, composes with the
+  top-bar search, and is held by the shell so it survives navigation. The hero
+  reports the retained favorite count, and an empty result explains "No
+  favorited songs in <scope>" instead of claiming the scope has no songs.
 - The home dashboard orders its sections as Made for you, Recently played,
   Most popular songs, Favorite songs, Most popular playlists, Favorite artists,
   and Recently
