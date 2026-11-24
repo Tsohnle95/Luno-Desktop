@@ -10,8 +10,8 @@ the `legacy-python-desktop-final` archive tag.
 
 ## Toolchain
 
-- Node 22 or newer: `.node-version` pins the minimum major and CI derives
-  its runtime from that file, so release receipts are produced on Node 22.
+- Node 26 or newer: `.node-version` pins the minimum major and CI derives
+  its runtime from that file, so release receipts are produced on Node 26.
   The launcher scripts (`scripts/dev-env.sh`) accept any newer major, so a
   current local Node builds without installing the pin; that build is
   exploratory relative to the CI receipt. Rust stable, pinned in

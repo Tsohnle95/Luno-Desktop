@@ -35,7 +35,7 @@ For Android, see [Luno Mobile](https://github.com/Tsohnle95/Luno-Mobile).
 
 ## Development
 
-Requires Node 22 or newer, Rust stable, and the macOS Xcode Command Line Tools.
+Requires Node 26 or newer, Rust stable, and the macOS Xcode Command Line Tools.
 See the [setup and verification guide](docs/verification/desktop.md) for
 toolchain details and the [release guide](docs/release/desktop.md) for
 managed media binaries required by production bundles.
