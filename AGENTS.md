@@ -32,8 +32,9 @@ npx tauri build                            # production bundle (macOS)
 ./scripts/verify-desktop-bundle.sh "src-tauri/target/release/bundle/macos/Luno Desktop.app"
 ```
 
-Supported toolchain: Node 22 (`.node-version`), Rust stable
-(`rust-toolchain.toml`). Validation under any other toolchain is
+Supported toolchain: Node 22 or newer (`.node-version` pins the minimum
+major; CI derives its runtime from that file), Rust stable
+(`rust-toolchain.toml`). Validation under a toolchain other than the pin is
 exploratory, not authoritative. macOS 13+ is the only release target;
 signing/notarization verify only in CI.
 

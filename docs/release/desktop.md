@@ -123,7 +123,7 @@ or notarized; an ad-hoc linker signature is not a trusted developer signature.
 The signed CI workflow and stable-release requirements above remain in force.
 Do not present this preview as a signed stable release or an Intel/universal app.
 
-Build with Node 22 and Rust stable using
+Build with Node 22 or newer (the `.node-version` floor) and Rust stable using
 `npm run tauri -- build --bundles app,dmg`. Verify the application inside the
 mounted DMG with `scripts/verify-desktop-bundle.sh`, check its application
 identifier and version, and compare its executable with the verified build.

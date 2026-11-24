@@ -122,7 +122,7 @@ cmd_launch() {
     # signals below instead of reporting success while the app is absent.
   else
     luno_require_node "$REPO" || {
-      alert "Node.js $(cat "$REPO/.node-version") is required. See the launcher log."
+      alert "Node.js $(cat "$REPO/.node-version") or newer is required. See the launcher log."
       return 1
     }
     if [ ! -x "$REPO/node_modules/.bin/tauri" ]; then

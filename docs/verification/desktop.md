@@ -10,8 +10,12 @@ the `legacy-python-desktop-final` archive tag.
 
 ## Toolchain
 
-- Node 22, pinned in `.node-version`; CI derives its runtime from that
-  file. Rust stable, pinned in `rust-toolchain.toml`.
+- Node 22 or newer: `.node-version` pins the minimum major and CI derives
+  its runtime from that file, so release receipts are produced on Node 22.
+  The launcher scripts (`scripts/dev-env.sh`) accept any newer major, so a
+  current local Node builds without installing the pin; that build is
+  exploratory relative to the CI receipt. Rust stable, pinned in
+  `rust-toolchain.toml`.
 - Dependencies resolve from lockfiles: `npm ci` (never plain `npm
   install` in CI or verification), `Cargo.lock` for Rust.
 - Validation under any other toolchain is exploratory, not authoritative.
