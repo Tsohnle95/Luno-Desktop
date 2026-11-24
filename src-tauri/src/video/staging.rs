@@ -18,7 +18,15 @@ pub enum StageError { Io(String), Cancelled, StaleGeneration, InvalidRoot, Inval
 impl From<io::Error> for StageError { fn from(e: io::Error) -> Self { Self::Io(e.to_string()) } }
 
 #[derive(Debug, Clone)]
-pub struct VideoStage { root: PathBuf, library_root: Option<PathBuf>, generation: u64 }
+pub struct VideoStage {
+    root: PathBuf,
+    library_root: Option<PathBuf>,
+    generation: u64,
+    /// Current-slot file adopted by the previous eviction pass. Kept alongside
+    /// the new one so a superseded staging worker that publishes a beat late
+    /// still streams an existing file instead of a just-evicted path.
+    previous_current: std::sync::Arc<std::sync::Mutex<Option<PathBuf>>>,
+}
 
 /// Track identity -> downloaded YouTube id mapping. In production the index is
 /// stored beside the music library so it survives app rebuilds and moves with
@@ -32,6 +40,17 @@ pub struct VideoStage { root: PathBuf, library_root: Option<PathBuf>, generation
 /// next play instead of being served the quick tier forever.
 const CACHE_INDEX_FILE: &str = "index.json";
 const LIBRARY_INDEX_FILE: &str = ".luno_video_index.json";
+
+/// Successor prefetches retained by [`VideoStage::evict_after_current`].
+/// Matches the video-mode prefetch window (`VIDEO_PREFETCH_DEPTH` in
+/// `state`): those are the only Next-slot files a queued track change can
+/// still adopt without a download.
+const MAX_PREFETCH_FILES: usize = 5;
+/// Byte budget for retained successor prefetches. Long-form uploads (mixes,
+/// live sets) are hours of ≤1080p — five of them dwarf a normal queue — so the
+/// window is trimmed oldest-first to this budget. The adopted Current file is
+/// never counted or evicted: it is what the user is watching.
+const MAX_PREFETCH_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Final-quality tier marker (≤1080p ladder or legacy full-ladder bytes).
 pub const INDEX_TIER_HIGH: &str = "high";
@@ -187,7 +206,12 @@ impl VideoStage {
             }
         }
         cleanup(&root)?;
-        Ok(Self { root, library_root: library_root.map(Path::to_path_buf), generation: 0 })
+        Ok(Self {
+            root,
+            library_root: library_root.map(Path::to_path_buf),
+            generation: 0,
+            previous_current: std::sync::Arc::new(std::sync::Mutex::new(None)),
+        })
     }
     pub fn root(&self) -> &Path { &self.root }
     /// Destination for an externally-produced MP4 (yt-dlp writes to a PATH,
@@ -229,6 +253,79 @@ impl VideoStage {
             let path = entry?.path();
             if preserve.contains(&path) || path == index { continue; }
             if path.is_file() { let _ = fs::remove_file(path); }
+        }
+        Ok(())
+    }
+    /// Bound the store to the files a live session can still need.
+    ///
+    /// Called after every Current-slot adoption (a track change made a new MP4
+    /// authoritative). Keeps:
+    /// - the adopted Current MP4,
+    /// - the Current MP4 adopted by the PREVIOUS pass (a superseded staging
+    ///   worker may publish a beat late; deleting its file under it would blank
+    ///   the stage),
+    /// - the newest [`MAX_PREFETCH_FILES`] Next-slot MP4s within
+    ///   [`MAX_PREFETCH_BYTES`] — the successor prefetch window,
+    /// - the cache index, when it lives in the store.
+    ///
+    /// Everything else the store wrote goes: earlier `current-*` files, expired
+    /// `next-*` prefetches, crashed-download partials, remux temps. [`cleanup`]
+    /// still wipes the whole store at startup; this keeps a long-lived session
+    /// from accumulating one full video per played track (14 GB observed after
+    /// three days of uptime). In-flight `.upgrading-*` temps are preserved —
+    /// the HD upgrade runs outside the stager lock — and files the store did
+    /// not write are never touched.
+    ///
+    /// Safe against concurrent writers: staging holds the stager lock across
+    /// its download AND adoption, so no `current-*` transfer is in flight here,
+    /// and prefetch only writes Next-slot files whose newest member always sits
+    /// inside the kept window.
+    pub fn evict_after_current(&self, current: &Path) -> Result<(), StageError> {
+        self.evict(current, MAX_PREFETCH_FILES, MAX_PREFETCH_BYTES)
+    }
+    fn evict(&self, current: &Path, max_files: usize, max_bytes: u64) -> Result<(), StageError> {
+        let previous = self
+            .previous_current
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .replace(current.to_path_buf());
+        let index = self.index_path();
+        let mut prefetched: Vec<(PathBuf, SystemTime, u64)> = Vec::new();
+        for entry in fs::read_dir(&self.root)? {
+            let path = entry?.path();
+            if !path.is_file() || path == index { continue; }
+            if path == current || previous.as_deref() == Some(path.as_path()) { continue; }
+            let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+            // The HD upgrade downloads to `.upgrading-<file>` OUTSIDE the
+            // stager lock (serialized only by heavy-work), so an in-flight
+            // merge can exist here. Never unlink its temp: the upgrade renames
+            // it over the staged file when it finishes.
+            if name.contains(".upgrading-") { continue; }
+            let staged_mp4 = (name.starts_with("current-") || name.starts_with("next-")) && name.ends_with(".mp4");
+            let write_temp = name.starts_with('.') && (name.ends_with(".part") || name.ends_with(".remuxing.mp4"));
+            if name.starts_with("next-") && name.ends_with(".mp4") {
+                let metadata = fs::metadata(&path).ok();
+                let modified = metadata.as_ref().and_then(|m| m.modified().ok()).unwrap_or(UNIX_EPOCH);
+                prefetched.push((path, modified, metadata.map(|m| m.len()).unwrap_or(0)));
+            } else if staged_mp4 || write_temp {
+                let _ = fs::remove_file(&path);
+            }
+            // Anything else is not ours (index files, foreign sidecars):
+            // leaving it alone keeps this sweep narrow to what the store wrote.
+        }
+        // Newest first: the window is defined by recency, not by name, so a
+        // prefetch for a track that was skipped ages out ahead of live ones.
+        prefetched.sort_by(|left, right| right.1.cmp(&left.1));
+        let mut kept_bytes = 0u64;
+        for (position, (path, _, length)) in prefetched.into_iter().enumerate() {
+            // The first (newest) successor is always kept so the queue handoff
+            // survives even when one long-form upload exceeds the whole budget.
+            let fits = kept_bytes == 0 || kept_bytes.saturating_add(length) <= max_bytes;
+            if position < max_files && fits {
+                kept_bytes = kept_bytes.saturating_add(length);
+            } else {
+                let _ = fs::remove_file(&path);
+            }
         }
         Ok(())
     }
@@ -321,6 +418,145 @@ mod staging_tests {
         let second = VideoStage::at(&root, None).unwrap();
         assert!(second.indexed_id("artisttitle").is_none());
         assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod staging_eviction_tests {
+    use super::*;
+
+    fn store(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("luno-evict-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        root
+    }
+
+    /// Write `bytes` bytes and pin the mtime. Higher `recency` = newer, so the
+    /// window ordering does not depend on filesystem timestamp resolution.
+    fn write(path: &Path, bytes: usize, recency: u64) {
+        fs::write(path, vec![b'x'; bytes]).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(UNIX_EPOCH + std::time::Duration::from_secs(1_000_000 + recency))
+            .unwrap();
+    }
+
+    #[test]
+    fn eviction_keeps_the_adopted_current_and_one_predecessor_and_drops_partials() {
+        let root = store("current");
+        let stager = VideoStage::at(&root, None).unwrap();
+        let first = stager.external_destination(Slot::Current, "first").unwrap();
+        let second = stager.external_destination(Slot::Current, "second").unwrap();
+        let third = stager.external_destination(Slot::Current, "third").unwrap();
+        let partial = root.join(".current-first.123.part");
+        write(&first, 8, 30);
+        write(&partial, 8, 5);
+
+        stager.evict_after_current(&first).unwrap();
+        assert!(first.is_file());
+        assert!(!partial.is_file(), "stale download partials must go");
+
+        // Track change: the successor becomes current while the previous file
+        // is still recent (a late publish may need it).
+        write(&second, 8, 20);
+        stager.evict_after_current(&second).unwrap();
+        assert!(first.is_file() && second.is_file(), "the predecessor survives one pass");
+
+        write(&third, 8, 10);
+        write(&root.join("current-abandoned.mp4"), 8, 5);
+        stager.evict_after_current(&third).unwrap();
+        assert!(!first.is_file(), "the predecessor from two passes ago must go");
+        assert!(!root.join("current-abandoned.mp4").is_file(), "unclaimed currents must go");
+        assert!(second.is_file() && third.is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn eviction_keeps_only_the_newest_prefetch_window() {
+        let root = store("window");
+        let stager = VideoStage::at(&root, None).unwrap();
+        let current = stager.external_destination(Slot::Current, "now").unwrap();
+        write(&current, 8, 100);
+        let prefetched: Vec<PathBuf> = (0..MAX_PREFETCH_FILES + 3)
+            .map(|index| {
+                let path = stager.external_destination(Slot::Next, &format!("s{index}")).unwrap();
+                write(&path, 8, 60 - index as u64);
+                path
+            })
+            .collect();
+
+        stager.evict_after_current(&current).unwrap();
+        for (index, path) in prefetched.iter().enumerate() {
+            assert_eq!(path.is_file(), index < MAX_PREFETCH_FILES, "successor {index}");
+        }
+        assert!(current.is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn eviction_trims_prefetches_to_the_byte_budget_oldest_first() {
+        let root = store("bytes");
+        let stager = VideoStage::at(&root, None).unwrap();
+        let current = stager.external_destination(Slot::Current, "now").unwrap();
+        write(&current, 8, 100);
+        let newest = stager.external_destination(Slot::Next, "newest").unwrap();
+        let older = stager.external_destination(Slot::Next, "older").unwrap();
+        write(&newest, 10, 20);
+        write(&older, 10, 10);
+
+        stager.evict(&current, MAX_PREFETCH_FILES, 15).unwrap();
+        assert!(newest.is_file(), "the immediate successor fits the budget");
+        assert!(!older.is_file(), "the older prefetch is over budget");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn eviction_never_drops_the_only_successor_even_past_the_byte_budget() {
+        let root = store("oversize");
+        let stager = VideoStage::at(&root, None).unwrap();
+        let current = stager.external_destination(Slot::Current, "now").unwrap();
+        let successor = stager.external_destination(Slot::Next, "huge").unwrap();
+        write(&current, 8, 100);
+        write(&successor, 100, 10);
+
+        stager.evict(&current, MAX_PREFETCH_FILES, 10).unwrap();
+        assert!(successor.is_file(), "the queue handoff must keep a file to promote");
+        assert!(current.is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn eviction_preserves_an_in_flight_upgrade_temp() {
+        let root = store("upgrade");
+        let stager = VideoStage::at(&root, None).unwrap();
+        let current = stager.external_destination(Slot::Current, "now").unwrap();
+        let upgrading = root.join(".upgrading-current-now.mp4");
+        write(&current, 8, 10);
+        write(&upgrading, 8, 20);
+
+        stager.evict_after_current(&current).unwrap();
+        assert!(upgrading.is_file(), "the upgrade renames this file over the staged one");
+        assert!(current.is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn eviction_preserves_an_index_stored_beside_the_videos() {
+        let root = store("index");
+        let stager = VideoStage::at(&root, None).unwrap();
+        stager.record_index("artisttitle", "abc");
+        let current = stager.external_destination(Slot::Current, "now").unwrap();
+        let stale = root.join("current-stale.mp4");
+        write(&current, 8, 5);
+        write(&stale, 8, 9);
+
+        stager.evict_after_current(&current).unwrap();
+        assert_eq!(stager.indexed_id("artisttitle").as_deref(), Some("abc"));
+        assert!(root.join(CACHE_INDEX_FILE).is_file());
+        assert!(!stale.is_file());
         let _ = fs::remove_dir_all(&root);
     }
 }

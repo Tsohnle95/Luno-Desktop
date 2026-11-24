@@ -136,6 +136,13 @@ What it does not own: library snapshots and track identity
   temporary items as its audio window. Video and audio failures remain
   independent, and selecting an item adopts its prefetched video instead of
   downloading it again.
+- The staged-video store is a bounded session cache, not a library: startup
+  wipes it (`VideoStage::at` → `cleanup`), and every Current-slot adoption runs
+  `evict_after_current`, which keeps the adopted MP4, the predecessor it
+  replaced, and the newest successor prefetches within five files / 2 GiB.
+  Earlier `current-*` files, expired `next-*` prefetches, and download partials
+  are unlinked, so a long-lived session settles around the playing video plus
+  its prefetch window instead of keeping one full video per played track.
 - App fullscreen is owned by an explicit shell state that collapses all grid
   chrome and lets the fixed video stage cover the complete viewport; Escape
   exits and controls appear through the existing hover layer.

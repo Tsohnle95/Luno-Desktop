@@ -663,6 +663,15 @@ pub fn ensure_playable_audio(ffmpeg_dir: &Path, path: &Path) -> Result<(), Strin
     Ok(())
 }
 
+/// Evict the session store around a just-adopted Current file. A failed sweep
+/// is logged, never fatal: over-retention costs disk, while failing the stage
+/// costs playback.
+fn evict_store_around(stager: &VideoStage, current: &Path) {
+    if let Err(error) = stager.evict_after_current(current) {
+        eprintln!("[luno-video] store eviction failed: {error:?}");
+    }
+}
+
 /// Adopt a pre-downloaded video for `key`: if video mode previously staged it
 /// into the Next slot, move it into the Current slot so this run needs no
 /// network. Returns true when a prefetch was promoted.
@@ -870,10 +879,12 @@ pub fn stage_track(
                     if let Some(reporter) = progress {
                         reporter.complete();
                     }
-                    eprintln!("[luno-video] staged -> {}", staged.path.clone().unwrap_or_else(|| cached_path.clone()).display());
+                    let staged_path = staged.path.unwrap_or(cached_path);
+                    evict_store_around(stager, &staged_path);
+                    eprintln!("[luno-video] staged -> {}", staged_path.display());
                     Ok(VideoOutcome::Staged {
                         source_url: crate::video::source::canonical_url(&id),
-                        staged_path: staged.path.unwrap_or(cached_path),
+                        staged_path,
                         // "quick"-tier entries owe their HD upgrade — it was
                         // interrupted (app restart / superseded by a skip).
                         // Re-run it instead of serving 480p as final forever.
@@ -986,10 +997,12 @@ pub fn stage_track(
                         if needs_upgrade { crate::video::staging::INDEX_TIER_QUICK } else { crate::video::staging::INDEX_TIER_HIGH },
                     );
                 }
-                eprintln!("[luno-video] staged -> {}", staged.path.clone().unwrap_or_else(|| destination.clone()).display());
+                let staged_path = staged.path.unwrap_or(destination);
+                evict_store_around(stager, &staged_path);
+                eprintln!("[luno-video] staged -> {}", staged_path.display());
                 Ok(VideoOutcome::Staged {
                     source_url: source.url.clone(),
-                    staged_path: staged.path.unwrap_or(destination),
+                    staged_path,
                     needs_upgrade,
                 })
             }
@@ -1218,6 +1231,10 @@ esac
         stager.record_index(key, id);
         let destination = stager.external_destination(Slot::Current, id).unwrap();
         fs::write(&destination, b"fake mp4 bytes").expect("cached file");
+        // A file left over from an earlier track must be swept when this one
+        // becomes current (the leak that let the store reach 14 GB).
+        let stale = stager.external_destination(Slot::Current, "previoustrack").unwrap();
+        fs::write(&stale, b"old mp4 bytes").expect("stale file");
         let mut stager = stager;
         let outcome = stage_track(
             Path::new("/nonexistent/yt-dlp"),
@@ -1229,6 +1246,7 @@ esac
             None,
         )
         .expect("index hit must stage");
+        assert!(!stale.exists(), "adoption must evict the previous track's video");
         match outcome {
             VideoOutcome::Staged { staged_path, needs_upgrade, .. } => {
                 assert_eq!(staged_path, destination);
