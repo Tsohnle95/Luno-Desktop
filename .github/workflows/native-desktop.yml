@@ -1,0 +1,57 @@
+name: Native Desktop
+
+# Cross-platform gate for the Rust engine and the Slint shell. The native app
+# has no Node/WebView dependency: these jobs are the authority for the
+# "macOS + Windows + Linux from one codebase" acceptance criterion.
+
+on:
+  push:
+    paths:
+      - "apps/**"
+      - "crates/**"
+      - "src-tauri/**"
+      - "contracts/**"
+      - ".github/workflows/native-desktop.yml"
+  pull_request:
+    paths:
+      - "apps/**"
+      - "crates/**"
+      - "src-tauri/**"
+      - "contracts/**"
+      - ".github/workflows/native-desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: Engine (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Engine tests
+        run: cargo test --manifest-path crates/luno-core/Cargo.toml
+
+  native:
+    name: Native shell (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux windowing dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libfontconfig1-dev libgl1-mesa-dev
+      - name: Native shell tests (headless)
+        run: cargo test --manifest-path apps/luno-native/Cargo.toml

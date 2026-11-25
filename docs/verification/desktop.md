@@ -34,7 +34,17 @@ npm run build
 ```
 
 `vitest.config.ts` is the authority on which frontend tests execute
-(`src/test/**` only). For a production package:
+(`src/test/**` only).
+
+The native migration adds a cross-platform gate
+(`.github/workflows/native-desktop.yml`): the engine
+(`cargo test --manifest-path crates/luno-core/Cargo.toml`) and the headless
+Slint shell (`cargo test --manifest-path apps/luno-native/Cargo.toml`) run on
+macOS, Ubuntu and Windows. The native shell has no Node/WebView dependency, so
+those runners are the authority for the Windows/Linux acceptance criterion;
+local cross-checks on macOS are limited to the host target.
+
+For a production package:
 
 ```bash
 npx tauri build
