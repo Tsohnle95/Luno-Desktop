@@ -333,7 +333,11 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   remain.
 - [~] P5.4 Per-OS identity/paths: platform data directories are implemented
   and tested; single-instance behavior remains.
-- [ ] P5.5 Accessibility checklist run per OS.
+- [~] P5.5 Accessibility: the Slint `accessibility` feature is enabled and the
+  custom rows (sidebar, track, queue) expose `accessible-role: list-item` with
+  labels/descriptions, so screen readers can read the app; the VoiceOver /
+  Narrator / Orca audit (focus order, activation, keyboard-only) is an owner
+  run.
 
 ### Phase 6 — Release, CI, deprecation
 
@@ -702,6 +706,10 @@ Format: `date | item | evidence`. Append only.
   `library_empty` tracks the snapshot. Evidence: with an empty HOME the binary
   prints `self-check ok: 0 tracks` + `library-empty: true`; normal run prints
   4,317 + false. 33 native tests.
+- 2026-11-24 | P5.5 a11y labels | custom rows carry `accessible-role:
+  list-item` with label/description (sidebar label + count, track title +
+  artist/album, queue title + artist). Screen-reader activation/focus order
+  still needs the owner audit. 33 native tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

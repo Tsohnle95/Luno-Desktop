@@ -92,6 +92,9 @@ component SidebarEntry inherits Rectangle {
     callback picked();
     callback menu-picked();
     height: 44px;
+    accessible-role: list-item;
+    accessible-label: root.label;
+    accessible-description: "\{root.count} tracks";
     background: selected ? #282828 : (hover.has-hover ? #1a1a1a : transparent);
     border-radius: 4px;
     hover := TouchArea {
@@ -132,6 +135,9 @@ component TrackEntry inherits Rectangle {
     callback open-artist();
     callback open-album();
     height: 56px;
+    accessible-role: list-item;
+    accessible-label: root.track.title;
+    accessible-description: root.track.artist + " — " + root.track.album;
     background: hover.has-hover ? #232323 : transparent;
     hover := TouchArea {
         clicked => { root.picked(); }
@@ -207,6 +213,9 @@ component QueueEntry inherits Rectangle {
     callback move-up();
     callback move-down();
     height: 46px;
+    accessible-role: list-item;
+    accessible-label: root.title;
+    accessible-description: root.artist;
     background: current ? #282828 : (hover.has-hover ? #1a1a1a : transparent);
     border-radius: 4px;
     hover := TouchArea {
