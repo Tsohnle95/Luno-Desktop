@@ -754,6 +754,15 @@ fn main() -> Result<(), slint::PlatformError> {
 
     {
         let state = state.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_sync_playlist(move |playlist_id| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.set_download_status("Syncing playlist…".into());
+            app::transport(&state, Command::SyncPlaylist { playlist_id: PlaylistId(playlist_id.to_string()) });
+        });
+    }
+    {
+        let state = state.clone();
         ui.on_cancel_job(move |id| {
             app::transport(&state, Command::CancelJob { job_id: JobId(id.to_string()) });
         });
@@ -1123,7 +1132,14 @@ fn main() -> Result<(), slint::PlatformError> {
                                     index: index as i32,
                                 })
                                 .collect();
-                            ui.set_url_input("https://example.test/a\nhttps://example.test/b".into());
+                            ui.set_csv_input("Track Name,Artist Name(s)\nSong,Artist\n".into());
+        assert_eq!(ui.get_csv_input().lines().count(), 2);
+        let synced = Rc::new(RefCell::new(None::<String>));
+        let recorded_sync = synced.clone();
+        ui.on_sync_playlist(move |id| *recorded_sync.borrow_mut() = Some(id.to_string()));
+        ui.invoke_sync_playlist("p".into());
+        assert_eq!(synced.borrow().as_deref(), Some("p"));
+        ui.set_url_input("https://example.test/a\nhttps://example.test/b".into());
         assert_eq!(ui.get_url_input().lines().count(), 2);
 
         ui.set_search_results(Rc::new(slint::VecModel::from(rows)).into());
@@ -1757,6 +1773,13 @@ mod tests {
         ui.invoke_pick_playlist("p".into(), "a".into(), "add".into());
         assert_eq!(added.borrow().as_ref(), Some(&("p".to_string(), "a/add".to_string())));
 
+        ui.set_csv_input("Track Name,Artist Name(s)\nSong,Artist\n".into());
+        assert_eq!(ui.get_csv_input().lines().count(), 2);
+        let synced = Rc::new(RefCell::new(None::<String>));
+        let recorded_sync = synced.clone();
+        ui.on_sync_playlist(move |id| *recorded_sync.borrow_mut() = Some(id.to_string()));
+        ui.invoke_sync_playlist("p".into());
+        assert_eq!(synced.borrow().as_deref(), Some("p"));
         ui.set_url_input("https://example.test/a\nhttps://example.test/b".into());
         assert_eq!(ui.get_url_input().lines().count(), 2);
 

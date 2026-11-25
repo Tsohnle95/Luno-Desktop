@@ -472,6 +472,9 @@ Format: `date | item | evidence`. Append only.
   a serialized job queue (single active job, friendly labels, per-URL
   sanitized filenames). 26 native tests (`url_download_filename` edge cases,
   URL input property).
+- 2026-11-24 | A5d CSV + sync trigger | CSV parser (headers, RFC-4180
+  quoting, Spotify-URI rejection) + queueing, and a "Sync playlist now" action
+  from the sidebar dialog. 27 native tests. Sync review UI remains (A5e).
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

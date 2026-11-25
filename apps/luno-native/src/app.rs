@@ -392,6 +392,104 @@ pub fn download_filename(artist: &str, title: &str) -> String {
     }
 }
 
+/// One row of an imported CSV (Exportify-style headers or plain rows).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CsvRow {
+    pub artist: Option<String>,
+    pub title: String,
+    pub url: Option<String>,
+}
+
+/// Parse a CSV into download rows. Header names are matched loosely
+/// (`track name`/`title`, `artist`, `uri`/`url`); rows without a title and
+/// without a URL are skipped.
+pub fn parse_csv(text: &str) -> Vec<CsvRow> {
+    let records: Vec<Vec<String>> = text.lines().filter(|line| !line.trim().is_empty()).map(|line| csv_fields(line)).collect();
+    let Some(header) = records.first() else { return Vec::new() };
+    let normalized: Vec<String> = header.iter().map(|cell| cell.trim().to_lowercase()).collect();
+    let column = |needles: &[&str]| normalized.iter().position(|cell| needles.iter().any(|needle| cell.contains(needle)));
+    let title_column = column(&["track name", "title", "song"]);
+    let artist_column = column(&["artist"]);
+    let url_column = column(&["uri", "url", "link"]);
+    let Some(title_column) = title_column else {
+        // No recognizable header: treat each row as `title[,artist]`.
+        return records
+            .iter()
+            .filter_map(|cells| {
+                let title = cells.first()?.trim();
+                (!title.is_empty()).then(|| CsvRow {
+                    title: title.to_string(),
+                    artist: cells.get(1).map(|artist| artist.trim().to_string()).filter(|artist| !artist.is_empty()),
+                    url: None,
+                })
+            })
+            .collect();
+    };
+    records
+        .iter()
+        .skip(1)
+        .filter_map(|cells| {
+            let title = cells.get(title_column)?.trim().to_string();
+            let artist = artist_column.and_then(|column| cells.get(column)).map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+            let url = url_column.and_then(|column| cells.get(column)).map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+            if title.is_empty() && url.is_none() {
+                return None;
+            }
+            Some(CsvRow { artist, title, url })
+        })
+        .collect()
+}
+
+/// Minimal RFC-4180 field splitter: quoted fields may contain commas and
+/// doubled quotes.
+fn csv_fields(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut field = String::new();
+    let mut quoted = false;
+    let mut chars = line.chars().peekable();
+    while let Some(character) = chars.next() {
+        match character {
+            '"' if quoted => {
+                if chars.peek() == Some(&'"') {
+                    field.push('"');
+                    chars.next();
+                } else {
+                    quoted = false;
+                }
+            }
+            '"' => quoted = true,
+            ',' if !quoted => {
+                fields.push(std::mem::take(&mut field));
+            }
+            other => field.push(other),
+        }
+    }
+    fields.push(field);
+    fields
+}
+
+/// Download source for a CSV row: a real media URL when the row carries one,
+/// otherwise a YouTube search for the artist/title. Spotify references are not
+/// downloadable sources.
+pub fn csv_source(row: &CsvRow) -> Option<String> {
+    if let Some(url) = row.url.as_deref() {
+        let url = url.trim();
+        if url.to_ascii_lowercase().starts_with("http") && !url.to_ascii_lowercase().contains("spotify.com") {
+            return Some(url.to_string());
+        }
+        if url.to_ascii_lowercase().starts_with("ytsearch") {
+            return Some(url.to_string());
+        }
+    }
+    let query = [row.artist.as_deref().unwrap_or(""), row.title.as_str()]
+        .iter()
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!query.is_empty()).then(|| format!("ytsearch1:{query}"))
+}
+
 /// Filename for a URL-batch download: the URL's last path segment (query and
 /// fragment stripped), sanitized like any other destination name. Falls back to
 /// a positional name when the URL has no usable segment.
@@ -831,6 +929,27 @@ mod tests {
         assert_eq!(rows_for_scope(&snapshot, "album:LP").len(), 2);
         assert_eq!(rows_for_scope(&snapshot, "unsorted").len(), 1);
         assert!(scopes(&snapshot).iter().any(|entry| entry.id == "album:LP" && entry.count == 2));
+    }
+
+    #[test]
+    fn csv_rows_parse_exportify_headers_and_common_shapes() {
+        let exportify = "Track URI,Track Name,Artist Name(s),Album Name\n\
+https://open.spotify.com/track/1,First Song,Artist One,LP\n\
+https://example.test/v,Second Song,\"Artist, Two\",LP\n";
+        let rows = parse_csv(exportify);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].title, "First Song");
+        assert_eq!(rows[1].artist.as_deref(), Some("Artist, Two"), "quoted commas survive");
+        assert_eq!(csv_source(&rows[0]).as_deref(), Some("ytsearch1:Artist One First Song"), "Spotify refs are not sources");
+        assert_eq!(csv_source(&rows[1]).as_deref(), Some("https://example.test/v"));
+
+        let headerless = "Alpha\nBeta,Artist B\n";
+        let rows = parse_csv(headerless);
+        assert_eq!(rows.len(), 2, "headerless rows are all data");
+        assert_eq!(rows[1].title, "Beta");
+        assert_eq!(rows[1].artist.as_deref(), Some("Artist B"));
+
+        assert!(parse_csv("").is_empty());
     }
 
     #[test]

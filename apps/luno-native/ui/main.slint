@@ -151,6 +151,7 @@ export component MainWindow inherits Window {
     in property <string> art-status: "";
     in-out property <string> download-query: "";
     in-out property <string> url-input: "";
+    in-out property <string> csv-input: "";
     in property <string> download-status: "";
     in property <string> discover-status: "";
     in property <string> preview-status: "";
@@ -214,6 +215,7 @@ export component MainWindow inherits Window {
     callback toggle-video-fullscreen();
     callback cancel-job(string);
     callback retry-job(string);
+    callback sync-playlist(string);
     callback clear-errors();
     callback scan-artwork();
     callback find-artwork(string);
@@ -576,6 +578,34 @@ export component MainWindow inherits Window {
                             TextEdit {
                                 text <=> root.url-input;
                                 font-size: 11px;
+                            }
+                        }
+                        Rectangle {
+                            height: 76px;
+                            border-radius: 6px;
+                            background: #181818;
+                            border-width: 1px;
+                            border-color: #3e3e3e;
+                            TextEdit {
+                                text <=> root.csv-input;
+                                font-size: 11px;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Button {
+                                text: "Import CSV → playlist";
+                                clicked => {
+                                    root.dialog = "csv";
+                                    root.dialog-title = "Import CSV";
+                                    root.dialog-detail = "";
+                                }
+                            }
+                            Text {
+                                text: "Exportify-style headers or title/artist rows.";
+                                color: #535353;
+                                font-size: 11px;
+                                vertical-alignment: center;
                             }
                         }
                         HorizontalLayout {
@@ -1173,7 +1203,11 @@ export component MainWindow inherits Window {
                             text: "Delete playlist";
                             clicked => { root.confirm-delete(root.dialog-target); root.dialog = ""; }
                         }
-                        if root.dialog == "add" || root.dialog == "save" || root.dialog == "download" || root.dialog == "urls" : ListView {
+                        if root.dialog == "delete" : Button {
+                            text: "Sync playlist now";
+                            clicked => { root.sync-playlist(root.dialog-target); root.dialog = ""; }
+                        }
+                        if root.dialog == "add" || root.dialog == "save" || root.dialog == "download" || root.dialog == "urls" || root.dialog == "csv" : ListView {
                             for playlist in root.playlists : Button {
                                 text: playlist.name;
                                 clicked => { root.pick-playlist(playlist.id, root.dialog-detail, root.dialog); root.dialog = ""; }
