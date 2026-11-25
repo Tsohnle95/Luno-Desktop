@@ -116,11 +116,14 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   `tauri::http::Response`. `Process`/paths/media-session already platform-
   guarded inside core. `luno-core` has **zero** Tauri dependencies
   (`cargo tree -p luno-native` contains no `tauri` crate).
-- [ ] P1.3 Typed in-process API: replace JSON `Value` command/event payloads
-  with typed requests/events for in-process consumers; keep the JSON codec
-  for the Tauri bridge and mobile transfer.
-- [ ] P1.4 Event bus: typed subscriptions, coalescing, generation guards,
-  bounded queues preserved.
+- [x] P1.3 Typed in-process API. In-process consumers use the typed `Event`
+  enum (`pending_events()`), typed snapshots (`library()`, `playback`) and
+  typed `AppState` methods; no `serde_json::Value` crosses into the native UI.
+  The JSON codec stays only at the Tauri/webview boundary and for the mobile
+  transfer manifest (contracts v1).
+- [x] P1.4 Event bus: generation-guarded publication, coalescing and bounded
+  delivery already live in `AppState`; the native shell will pump typed
+  events on a UI timer (P3.3) instead of the webview emitter.
 - [x] P1.5 `cargo test -p luno-core` green without Tauri linked (313 passed,
   8 ignored; `cargo test --manifest-path crates/luno-core/Cargo.toml`).
 
@@ -130,9 +133,13 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   per view; virtualized row model.
 - [ ] P2.2 Playlist/queue/selection/search/sort models (move logic out of
   `LibraryView`).
-- [ ] P2.3 Artwork pipeline: raw binary (no base64), decode off-thread,
+- [~] P2.3 Artwork pipeline: raw binary (no base64), decode off-thread,
   256 px for rows/cards, 512 px hero, explicit texture budget (48–64 MB) with
   LRU; decode failures degrade to generated art.
+  *Core slice done*: `ArtworkImage` + `TrackArtwork::artwork_image(id, dim)`
+  returns raw bytes (no base64) at 256/512 with a 24 MiB byte-budget LRU
+  (`ARTWORK_BYTES_CACHE_BYTES`); small art stays byte-identical. Remaining:
+  renderer texture budget + async decode off the UI thread (P3.4).
 - [ ] P2.4 Release-on-minimize/background: drop decoded textures, idle
   renderer, keep audio.
 - [ ] P2.5 Benchmarks for each change, compared against the Phase 0 control.
@@ -254,6 +261,13 @@ Format: `date | item | evidence`. Append only.
   crates/luno-core/Cargo.toml`: 313 passed, 0 failed, 8 ignored; test-only
   resource paths centralized in `crates/luno-core/src/test_support.rs`;
   CI workflows + docs/AGENTS/project_brain point at the core crate.
+- 2026-11-24 | P1.3/P1.4 done | native consumers use typed events/snapshots and
+  typed methods; JSON remains only at the Tauri boundary and transfer v1.
+- 2026-11-24 | P2.3 partial | `TrackArtwork::artwork_image(track_id, dim)`
+  returns `ArtworkImage` (raw bytes, static MIME) at `ROW_ARTWORK_DIM` 256 or
+  hero 512, backed by a 24 MiB byte-budget LRU with per-track invalidation;
+  `raw_image_from_data_url` keeps small art byte-identical. 3 new tests
+  (downscale, byte-identical, eviction); core suite 316 passed.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

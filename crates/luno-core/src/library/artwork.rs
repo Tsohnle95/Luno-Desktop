@@ -41,6 +41,101 @@ pub const MAX_ARTWORK_DIM: u32 = 512;
 #[cfg(target_os = "macos")]
 const DOWNSCALE_JPEG_QUALITY: u8 = 82;
 
+/// Row/card surfaces render at 40–56 px; serving 256 px keeps decoded
+/// bitmaps small while staying crisp on Retina. Hero/mosaic uses 512.
+pub const ROW_ARTWORK_DIM: u32 = 256;
+/// Raw (non-base64) artwork retained for in-process renderers. Base64 data
+/// URLs remain the webview transport only.
+pub const ARTWORK_BYTES_CACHE_BYTES: usize = 24 * 1024 * 1024;
+
+/// Display-ready artwork bytes with no base64 envelope: what a native renderer
+/// consumes directly. `mime` is static so callers never carry a String copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtworkImage {
+    pub mime: &'static str,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Default)]
+struct ArtworkBytesCache {
+    entries: HashMap<(String, u32), (usize, ArtworkImage)>,
+    order: VecDeque<(String, u32)>,
+    total_bytes: usize,
+    budget: usize,
+}
+
+impl ArtworkBytesCache {
+    fn new(budget: usize) -> Self {
+        Self { entries: HashMap::new(), order: VecDeque::new(), total_bytes: 0, budget }
+    }
+    fn get(&mut self, key: &(String, u32)) -> Option<ArtworkImage> {
+        let image = self.entries.get(key).map(|(_, image)| image.clone())?;
+        self.order.retain(|entry| entry != key);
+        self.order.push_back(key.clone());
+        Some(image)
+    }
+    fn insert(&mut self, key: (String, u32), image: ArtworkImage) {
+        let bytes = image.bytes.len();
+        if let Some((previous, _)) = self.entries.insert(key.clone(), (bytes, image)) {
+            self.total_bytes = self.total_bytes.saturating_sub(previous);
+        }
+        self.total_bytes += bytes;
+        self.order.retain(|entry| entry != &key);
+        self.order.push_back(key);
+        while self.total_bytes > self.budget {
+            let Some(evicted) = self.order.pop_front() else { break };
+            if let Some((size, _)) = self.entries.remove(&evicted) {
+                self.total_bytes = self.total_bytes.saturating_sub(size);
+            }
+        }
+    }
+    fn invalidate(&mut self, track_id: &str) {
+        let keys: Vec<_> = self.entries.keys().filter(|(id, _)| id == track_id).cloned().collect();
+        for key in keys {
+            if let Some((size, _)) = self.entries.remove(&key) {
+                self.total_bytes = self.total_bytes.saturating_sub(size);
+            }
+            self.order.retain(|entry| entry != &key);
+        }
+    }
+}
+
+/// Convert a served data URL into raw display bytes, downscaling to `dim`.
+/// Small art keeps its original bytes (no lossy round-trip).
+#[cfg(target_os = "macos")]
+fn raw_image_from_data_url(url: &str, dim: u32) -> Option<ArtworkImage> {
+    use base64::Engine;
+    let (meta, payload) = url.split_once(',')?;
+    let meta = meta.strip_prefix("data:")?;
+    let mime = meta.split(';').next()?;
+    if !mime.starts_with("image/") {
+        return None;
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(payload).ok()?;
+    if let Ok(decoded) = image::load_from_memory(&bytes) {
+        if decoded.width() > dim || decoded.height() > dim {
+            let small = decoded.thumbnail(dim, dim).to_rgb8();
+            let mut out = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, DOWNSCALE_JPEG_QUALITY)
+                .encode_image(&small)
+                .ok()?;
+            return Some(ArtworkImage { mime: "image/jpeg", bytes: out });
+        }
+    }
+    Some(ArtworkImage { mime: static_mime(mime), bytes })
+}
+
+#[cfg(target_os = "macos")]
+fn static_mime(mime: &str) -> &'static str {
+    match mime {
+        "image/jpeg" => "image/jpeg",
+        "image/png" => "image/png",
+        "image/webp" => "image/webp",
+        "image/gif" => "image/gif",
+        _ => "application/octet-stream",
+    }
+}
+
 #[derive(Default)]
 pub struct ArtworkCache {
     entries: HashMap<String, (usize, String)>,
@@ -471,6 +566,8 @@ pub struct TrackArtwork {
     pub resolve: Box<dyn Fn(&str) -> Option<std::path::PathBuf> + Send + Sync>,
     revision: AtomicU64,
     disk_cache: Mutex<ArtworkDiskCache>,
+    #[cfg(target_os = "macos")]
+    bytes_cache: Mutex<ArtworkBytesCache>,
 }
 
 #[derive(Default)]
@@ -488,6 +585,8 @@ impl TrackArtwork {
             resolve: Box::new(resolve),
             revision: AtomicU64::new(0),
             disk_cache: Mutex::new(ArtworkDiskCache::default()),
+            #[cfg(target_os = "macos")]
+            bytes_cache: Mutex::new(ArtworkBytesCache::new(ARTWORK_BYTES_CACHE_BYTES)),
         }
     }
 
@@ -625,9 +724,32 @@ impl TrackArtwork {
         Some(url)
     }
 
+    /// Raw display bytes for a track, sized for the requesting surface.
+    /// Native renderers use this instead of parsing a base64 data URL.
+    #[cfg(target_os = "macos")]
+    pub fn artwork_image(&self, track_id: &str, requested_dim: u32) -> Option<ArtworkImage> {
+        let dim = requested_dim.clamp(1, MAX_ARTWORK_DIM);
+        let key = (track_id.to_string(), dim);
+        if let Ok(mut cache) = self.bytes_cache.lock() {
+            if let Some(image) = cache.get(&key) {
+                return Some(image);
+            }
+        }
+        let url = self.artwork(track_id)?;
+        let image = raw_image_from_data_url(&url, dim)?;
+        if let Ok(mut cache) = self.bytes_cache.lock() {
+            cache.insert(key, image.clone());
+        }
+        Some(image)
+    }
+
     pub fn invalidate(&self, track_id: &str) {
         self.revision.fetch_add(1, Ordering::AcqRel);
         if let Ok(mut cache) = self.cache.lock() {
+            cache.invalidate(track_id);
+        }
+        #[cfg(target_os = "macos")]
+        if let Ok(mut cache) = self.bytes_cache.lock() {
             cache.invalidate(track_id);
         }
     }
@@ -680,6 +802,46 @@ mod artwork_tests {
             base64::engine::general_purpose::STANDARD.encode(&small),
             "display-sized art must not take a lossy round-trip"
         );
+    }
+
+    #[test]
+    fn raw_artwork_downscales_to_the_requested_surface() {
+        let big = jpeg_bytes(1600, 1200);
+        let url = picture_data_url("image/jpeg", &big).expect("served art");
+        let row = raw_image_from_data_url(&url, ROW_ARTWORK_DIM).expect("raw row art");
+        assert_eq!(row.mime, "image/jpeg");
+        let decoded = image::load_from_memory(&row.bytes).expect("raw bytes decode");
+        assert_eq!((decoded.width(), decoded.height()), (ROW_ARTWORK_DIM, ROW_ARTWORK_DIM * 3 / 4));
+        // Raw bytes beat the base64 envelope they were derived from.
+        assert!(row.bytes.len() < url.len());
+
+        let hero = raw_image_from_data_url(&url, MAX_ARTWORK_DIM).expect("raw hero art");
+        let decoded = image::load_from_memory(&hero.bytes).expect("hero decodes");
+        assert_eq!((decoded.width(), decoded.height()), (512, 384));
+    }
+
+    #[test]
+    fn raw_artwork_keeps_small_images_byte_identical() {
+        let small = jpeg_bytes(200, 100);
+        let url = picture_data_url("image/jpeg", &small).expect("served art");
+        let image = raw_image_from_data_url(&url, ROW_ARTWORK_DIM).expect("raw art");
+        assert_eq!(image.bytes, small, "display-sized art must not be re-encoded");
+        assert_eq!(image.mime, "image/jpeg");
+    }
+
+    #[test]
+    fn artwork_bytes_cache_evicts_oldest_beyond_its_budget() {
+        let mut cache = ArtworkBytesCache::new(10);
+        let image = |n: usize| ArtworkImage { mime: "image/jpeg", bytes: vec![0u8; n] };
+        cache.insert(("a".into(), ROW_ARTWORK_DIM), image(6));
+        cache.insert(("b".into(), ROW_ARTWORK_DIM), image(6));
+        assert!(cache.get(&("a".into(), ROW_ARTWORK_DIM)).is_none(), "oldest entry is evicted");
+        assert!(cache.get(&("b".into(), ROW_ARTWORK_DIM)).is_some());
+        assert!(cache.total_bytes <= 10, "budget holds: {}", cache.total_bytes);
+
+        cache.invalidate("b");
+        assert!(cache.entries.is_empty());
+        assert_eq!(cache.total_bytes, 0);
     }
 
     #[test]
