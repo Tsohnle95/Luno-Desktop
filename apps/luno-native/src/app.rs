@@ -18,26 +18,107 @@ pub struct RowData {
     pub album: String,
 }
 
+fn row_for(track: &luno_core::contracts::types::Track) -> RowData {
+    RowData {
+        id: track.id.0.clone(),
+        title: track.title.clone(),
+        artist: track.artist.clone().unwrap_or_default(),
+        album: track.album.clone().unwrap_or_default(),
+    }
+}
+
 pub fn track_rows(snapshot: &LibrarySnapshot) -> Vec<RowData> {
-    snapshot
-        .tracks
+    snapshot.tracks.iter().map(row_for).collect()
+}
+
+/// Sidebar entry: virtual scopes plus physical playlists (Unsorted excluded,
+/// matching the web shell's sidebar policy).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScopeEntry {
+    pub id: String,
+    pub name: String,
+    pub count: usize,
+}
+
+pub const ALL_SCOPE: &str = "all";
+pub const FAVORITES_SCOPE: &str = "favorites";
+
+pub fn scopes(snapshot: &LibrarySnapshot) -> Vec<ScopeEntry> {
+    let mut entries = vec![
+        ScopeEntry {
+            id: ALL_SCOPE.into(),
+            name: "All Music".into(),
+            count: snapshot.tracks.len(),
+        },
+        ScopeEntry {
+            id: FAVORITES_SCOPE.into(),
+            name: "Favorites".into(),
+            count: snapshot.tracks.iter().filter(|track| track.favorite).count(),
+        },
+    ];
+    let mut playlists: Vec<ScopeEntry> = snapshot
+        .playlists
         .iter()
-        .map(|track| RowData {
-            id: track.id.0.clone(),
-            title: track.title.clone(),
-            artist: track.artist.clone().unwrap_or_default(),
-            album: track.album.clone().unwrap_or_default(),
+        .filter(|playlist| !playlist.name.eq_ignore_ascii_case("unsorted"))
+        .map(|playlist| ScopeEntry {
+            id: playlist.id.0.clone(),
+            name: playlist.name.clone(),
+            count: playlist.ordered_track_ids.len(),
         })
+        .collect();
+    playlists.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
+    entries.extend(playlists);
+    entries
+}
+
+/// Rows for a scope id. Unknown ids (deleted playlist) yield an empty list
+/// rather than falling back to All Music.
+pub fn rows_for_scope(snapshot: &LibrarySnapshot, scope: &str) -> Vec<RowData> {
+    if scope == ALL_SCOPE {
+        return track_rows(snapshot);
+    }
+    if scope == FAVORITES_SCOPE {
+        return snapshot.tracks.iter().filter(|track| track.favorite).map(row_for).collect();
+    }
+    let Some(playlist) = snapshot.playlists.iter().find(|playlist| playlist.id.0 == scope) else {
+        return Vec::new();
+    };
+    let by_id: std::collections::HashMap<&str, &luno_core::contracts::types::Track> =
+        snapshot.tracks.iter().map(|track| (track.id.0.as_str(), track)).collect();
+    playlist
+        .ordered_track_ids
+        .iter()
+        .filter_map(|id| by_id.get(id.0.as_str()).copied())
+        .map(row_for)
         .collect()
 }
 
-/// Scan the given music root and wait for the first published generation.
-pub fn bootstrap(music_root: PathBuf) -> Result<Arc<AppState>, String> {
-    if !music_root.is_dir() {
-        return Err(format!("music root is not a directory: {}", music_root.display()));
+/// Load the user's live settings (`~/.luno_config.json`) so favorites,
+/// volume and the configured music root match the Tauri app, then scan.
+/// An explicit `music_root` (CLI/env) overrides the configured one.
+pub fn bootstrap(music_root: Option<PathBuf>) -> Result<Arc<AppState>, String> {
+    if let Some(root) = music_root.as_ref() {
+        if !root.is_dir() {
+            return Err(format!("music root is not a directory: {}", root.display()));
+        }
     }
     let state = AppState::new(8);
-    state.set_scan_roots(vec![music_root]);
+    if let Some(home) = std::env::var_os("HOME") {
+        let envelope = CommandEnvelope {
+            version: CONTRACT_VERSION,
+            request_id: "native-load-settings".into(),
+            command: Command::LoadSettings { home: PathBuf::from(home).display().to_string() },
+        };
+        if let Err(error) = state.dispatch(envelope) {
+            eprintln!("[luno-native] settings load skipped: {error:?}");
+        }
+    }
+    if let Some(root) = music_root {
+        state.set_scan_roots(vec![root]);
+    }
+    if state.scan_roots().is_empty() {
+        return Err("no music root configured: pass --music-root <path> or set one in Settings".into());
+    }
     state.scan_async().map_err(|error| format!("library scan could not start: {error:?}"))?;
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
@@ -114,8 +195,71 @@ mod tests {
     }
 
     #[test]
+    fn scopes_expose_virtual_and_playlist_entries_in_name_order() {
+        let snapshot = LibrarySnapshot {
+            version: CONTRACT_VERSION,
+            generation: Generation(2),
+            tracks: vec![
+                track("a", "Zed", Some("A"), None),
+                track("b", "Alpha", Some("B"), None),
+            ],
+            playlists: vec![
+                luno_core::contracts::types::Playlist {
+                    id: luno_core::contracts::types::PlaylistId("p-zed".into()),
+                    name: "Zed Mix".into(),
+                    path: Some("/music/Zed Mix".into()),
+                    url: None,
+                    ordered_track_ids: vec![TrackId("b".into())],
+                },
+                luno_core::contracts::types::Playlist {
+                    id: luno_core::contracts::types::PlaylistId("p-unsorted".into()),
+                    name: "Unsorted".into(),
+                    path: Some("/music/Unsorted".into()),
+                    url: None,
+                    ordered_track_ids: vec![TrackId("a".into())],
+                },
+                luno_core::contracts::types::Playlist {
+                    id: luno_core::contracts::types::PlaylistId("p-alpha".into()),
+                    name: "Alpha Mix".into(),
+                    path: Some("/music/Alpha Mix".into()),
+                    url: None,
+                    ordered_track_ids: vec![TrackId("a".into())],
+                },
+            ],
+        };
+        let entries = scopes(&snapshot);
+        let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
+        assert_eq!(ids, vec!["all", "favorites", "p-alpha", "p-zed"]);
+        assert_eq!(entries[0].count, 2);
+        assert_eq!(entries[2].count, 1);
+    }
+
+    #[test]
+    fn scope_rows_follow_favorites_and_playlist_order() {
+        let snapshot = LibrarySnapshot {
+            version: CONTRACT_VERSION,
+            generation: Generation(3),
+            tracks: vec![
+                track("a", "Zed", None, None),
+                track("b", "Alpha", None, None),
+            ],
+            playlists: vec![luno_core::contracts::types::Playlist {
+                id: luno_core::contracts::types::PlaylistId("p".into()),
+                name: "P".into(),
+                path: None,
+                url: None,
+                ordered_track_ids: vec![TrackId("b".into()), TrackId("a".into())],
+            }],
+        };
+        let playlist = rows_for_scope(&snapshot, "p");
+        assert_eq!(playlist.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), vec!["b", "a"]);
+        assert!(rows_for_scope(&snapshot, "favorites").is_empty());
+        assert!(rows_for_scope(&snapshot, "gone").is_empty());
+    }
+
+    #[test]
     fn missing_music_root_is_reported_not_panicked() {
-        let result = bootstrap(PathBuf::from("/definitely/not/a/library"));
+        let result = bootstrap(Some(PathBuf::from("/definitely/not/a/library")));
         let error = result.err().expect("non-directory root must fail");
         assert!(error.contains("not a directory"), "{error}");
     }

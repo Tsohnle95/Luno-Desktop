@@ -147,17 +147,20 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
 ### Phase 3 — Slint shell, vertical slice
 
 - [~] P3.1 Window chrome, routing, sidebar, virtualized library table (56 px).
-  *First slice*: dark window chrome, header, virtualized (Slint `ListView`)
-  track list bound to the real library, 48 px rows with title/artist/album,
-  row-click → play. Sidebar, routes and the 56 px contract still pending.
+  *Library surfaces done*: sidebar with All Music / Favorites / every physical
+  playlist (counts, selection highlight), 56 px virtualized rows with 40 px
+  artwork, scope switch rebuilds rows and the playback context. Routes to
+  Downloader/Discover/Settings are still pending (P4).
 - [~] P3.2 Transport bar, queue panel, seek/volume/favorite.
   *First slice*: play/pause toggle, next, previous, now-playing label.
   Queue panel, seek, volume and favorite controls pending.
 - [~] P3.3 Playback wiring through typed commands; now-playing updates.
-  Done: row click dispatches `PlayWithContext` over the full library order;
+  Done: row click dispatches `PlayWithContext` over the ACTIVE SCOPE order;
   transport dispatches `Pause`/`Resume`/`Next`/`Previous`; a 150 ms Slint
   timer drains typed `Event`s (`PlaybackSnapshot` → now-playing + playing
-  state) and acknowledges them. No JSON, no webview.
+  state) and acknowledges them. `bootstrap` now dispatches `LoadSettings`
+  against `$HOME/.luno_config.json`, so music root, favorites (13 tracks on
+  the owner's library) and volume match the Tauri app. No JSON, no webview.
 - [~] P3.4 Artwork grid/mosaic parity.
   *Row artwork done*: each list row resolves a 36 px tile through
   `pure callback artwork-for(id)` → core `track_artwork_image(id, 256)` →
@@ -167,8 +170,9 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   Engine-only baseline measured: `luno-native --self-check` on the owner's
   4,317-track library → 35.6 MB peak RSS, 0.12 s warm start (debug build).
   With the artwork probe (16/20 first rows decoded, 390 KB raw bytes) the
-  same headless run peaks at 45.9 MB. Full GUI benchmark still requires an
-  owner run.
+  same headless run peaks at 45.9 MB; loading live settings + favorites +
+  artwork bytes peaks at 53.6 MB (debug, no window). Full GUI benchmark
+  still requires an owner run.
 - [~] P3.6 Headless/screenshot UI tests (Slint testing harness) + model tests.
   *Foundation proven early (2026-11-24): `i-slint-backend-testing`
   `init_no_event_loop()` instantiates the component with no display and
@@ -299,6 +303,11 @@ Format: `date | item | evidence`. Append only.
   `track_artwork_image`, decoded to RGBA and cached in a 32 MiB texture LRU.
   Tests: JPEG decode + texture budget eviction; headless probe decodes 16/20
   first rows of the real library (390 KB raw bytes).
+- 2026-11-24 | P3.1/P3.3 update | sidebar scopes (All Music, Favorites,
+  63 playlists with counts) drive the list and the playback context; 56 px
+  rows with 40 px artwork. `bootstrap` loads `$HOME/.luno_config.json` via
+  `LoadSettings` (music root, volume, 13 favorites), so the native shell
+  matches the Tauri app's view. 7 native tests; headless peak 53.6 MB.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

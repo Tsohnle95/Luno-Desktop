@@ -1,5 +1,5 @@
-// Luno native shell — first vertical slice (library list + transport).
-// No webview: one process, typed models, 256 px artwork later in P3.4.
+// Luno native shell — library surfaces: sidebar scopes, track list, transport.
+// One process, typed models, raw 256 px artwork (no base64, no webview).
 
 import { Button, ListView } from "std-widgets.slint";
 
@@ -10,132 +10,202 @@ export struct TrackRow {
     album: string,
 }
 
+export struct ScopeRow {
+    id: string,
+    name: string,
+    count: int,
+}
+
+component SidebarEntry inherits Rectangle {
+    in property <string> label;
+    in property <int> count;
+    in property <bool> selected;
+    callback picked();
+    height: 44px;
+    background: selected ? #282828 : (hover.has-hover ? #1a1a1a : transparent);
+    border-radius: 4px;
+    hover := TouchArea { clicked => { root.picked(); } }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 8px;
+        Text {
+            text: root.label;
+            color: root.selected ? #ffffff : #b3b3b3;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: "\{root.count}";
+            color: #535353;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Luno";
-    preferred-width: 1000px;
-    preferred-height: 680px;
+    preferred-width: 1080px;
+    preferred-height: 720px;
     background: #121212;
 
     in property <[TrackRow]> tracks: [];
+    in property <[ScopeRow]> scopes: [];
+    in-out property <string> scope-id: "all";
+    in property <string> scope-name: "All Music";
     in property <string> now-playing: "—";
     in property <bool> playing: false;
     in property <string> status: "";
 
-    // Pure from Slint's perspective: reads the texture cache, never writes UI
-    // state. Lets each row resolve its cover during binding evaluation.
+    // Reads the texture cache only; never writes UI state (pure by contract).
     pure callback artwork-for(string) -> image;
     callback play-track(string);
+    callback select-scope(string);
     callback toggle-play();
     callback next-track();
     callback previous-track();
 
-    VerticalLayout {
+    HorizontalLayout {
         spacing: 0px;
 
-        // Header
+        // Sidebar
         Rectangle {
-            height: 64px;
-            background: #181818;
-            HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                spacing: 14px;
-                alignment: start;
+            width: 232px;
+            background: #000000;
+            VerticalLayout {
+                padding-top: 18px;
+                padding-bottom: 12px;
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 4px;
                 Text {
                     text: "Luno";
                     color: #1db954;
                     font-size: 22px;
                     font-weight: 900;
-                    vertical-alignment: center;
+                    padding-left: 8px;
+                    padding-bottom: 12px;
                 }
-                Text {
-                    text: root.status;
-                    color: #b3b3b3;
-                    font-size: 12px;
-                    vertical-alignment: center;
+                ListView {
+                    for scope in root.scopes : SidebarEntry {
+                        label: scope.name;
+                        count: scope.count;
+                        selected: scope.id == root.scope-id;
+                        picked => { root.select-scope(scope.id); }
+                    }
                 }
             }
         }
 
-        // Track list
-        ListView {
-            for row[i] in root.tracks : Rectangle {
-                height: 48px;
-                background: hover.has-hover ? #232323 : transparent;
-                hover := TouchArea {
-                    clicked => { root.play-track(row.id); }
+        // Main content + player
+        VerticalLayout {
+            spacing: 0px;
+
+            Rectangle {
+                height: 64px;
+                background: #181818;
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 14px;
+                    alignment: start;
+                    Text {
+                        text: root.scope-name;
+                        color: #ffffff;
+                        font-size: 18px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.status;
+                        color: #b3b3b3;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
                 }
+            }
+
+            ListView {
+                for row[i] in root.tracks : Rectangle {
+                    height: 56px;
+                    background: hover.has-hover ? #232323 : transparent;
+                    hover := TouchArea {
+                        clicked => { root.play-track(row.id); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        spacing: 12px;
+                        Text {
+                            text: "\{i + 1}";
+                            color: #535353;
+                            font-size: 12px;
+                            width: 28px;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            width: 40px;
+                            height: 40px;
+                            border-radius: 4px;
+                            background: #282828;
+                            Image {
+                                source: root.artwork-for(row.id);
+                                width: 40px;
+                                height: 40px;
+                                image-fit: cover;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: row.title;
+                                color: #ffffff;
+                                font-size: 14px;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: row.artist;
+                                color: #b3b3b3;
+                                font-size: 11px;
+                                overflow: elide;
+                            }
+                        }
+                        Text {
+                            text: row.album;
+                            color: #b3b3b3;
+                            font-size: 12px;
+                            width: 220px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 76px;
+                background: #181818;
                 HorizontalLayout {
                     padding-left: 20px;
                     padding-right: 20px;
                     spacing: 12px;
+                    alignment: start;
                     Text {
-                        text: "\{i + 1}";
-                        color: #535353;
-                        font-size: 12px;
-                        width: 28px;
+                        text: root.now-playing;
+                        color: #ffffff;
+                        font-size: 13px;
                         vertical-alignment: center;
-                    }
-                    Rectangle {
-                        width: 36px;
-                        height: 36px;
-                        border-radius: 4px;
-                        background: #282828;
-                        Image {
-                            source: root.artwork-for(row.id);
-                            width: 36px;
-                            height: 36px;
-                            image-fit: cover;
-                        }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 2px;
-                        Text {
-                            text: row.title;
-                            color: #ffffff;
-                            font-size: 14px;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: row.artist;
-                            color: #b3b3b3;
-                            font-size: 11px;
-                            overflow: elide;
-                        }
-                    }
-                    Text {
-                        text: row.album;
-                        color: #b3b3b3;
-                        font-size: 12px;
-                        width: 220px;
-                        vertical-alignment: center;
+                        horizontal-stretch: 1;
                         overflow: elide;
                     }
+                    Button { text: "◀◀"; clicked => { root.previous-track(); } }
+                    Button { text: root.playing ? "Pause" : "Play"; clicked => { root.toggle-play(); } }
+                    Button { text: "▶▶"; clicked => { root.next-track(); } }
                 }
-            }
-        }
-
-        // Player bar
-        Rectangle {
-            height: 76px;
-            background: #181818;
-            HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                spacing: 12px;
-                alignment: start;
-                Text {
-                    text: root.now-playing;
-                    color: #ffffff;
-                    font-size: 13px;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                }
-                Button { text: "◀◀"; clicked => { root.previous-track(); } }
-                Button { text: root.playing ? "Pause" : "Play"; clicked => { root.toggle-play(); } }
-                Button { text: "▶▶"; clicked => { root.next-track(); } }
             }
         }
     }
