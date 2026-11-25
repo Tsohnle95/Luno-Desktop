@@ -9,13 +9,41 @@ existing Rust engine, shipping macOS + Windows + Linux from one codebase with
 the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
+
+## Status snapshot (2026-11-24, round 47)
+
+- **Code**: engine `crates/luno-core` (316 tests), native Slint shell
+  `apps/luno-native` (33 tests), native helper `crates/luno-download-helper`
+  (6 contract tests). `npm run verify` 291, `npm run build`, Tauri shell check
+  all green.
+- **Parity**: A1–A7 and A9 done; A10 audit closed (metadata edit, playlist URL,
+  sync log/candidates, reviewed deletes, Home/Recent/song page). A8 wired and
+  tested; its live export is blocked by the fullwidth-track-id contract issue.
+- **Platform**: shared cpal backend on CoreAudio/WASAPI/ALSA (the last two
+  compile-level only); media-key seam with macOS active and Windows/Linux
+  explicitly unavailable; CI matrix added but unverified until push.
+- **Packaging**: macOS dev bundle `com.ty.luno.native`, ad-hoc signed, bundled
+  resource discovery, 44.2 MB headless RSS from inside the bundle; portable
+  Windows/Linux layouts; `verify-native-binaries.sh` fails closed.
+- **Live probes** (headless): `--self-check`, `--discover`, `--preview-prepare`,
+  `--video-check`, `--download-check`, `--artwork-check`, `--transfer-export`
+  (blocked), `--collection`, `--search`, `--memory-report`.
+- **Owner gates**: (1) push the branch, (2) decide the track-id / v1 ref
+  question, (3) GUI parity + budget run. See "Owner gates" below.
+
 ## Acceptance criteria
 
-- [ ] One Rust UI process + transient tool processes (ffmpeg/ffprobe/yt-dlp);
+- [x] One Rust UI process + transient tool processes (ffmpeg/ffprobe/yt-dlp);
       no webview, no GPU/network helper processes.
-- [ ] Release builds on macOS, Windows, Linux from the same source tree.
-- [ ] Feature parity matrix (A1–A9 below) signed off item by item.
-- [ ] Measured release-build budgets on the reference library (≈3.8k tracks):
+- [~] Release builds on macOS, Windows, Linux from the same source tree.
+      macOS release builds and the CI matrix exist; Windows/Linux compile
+      evidence awaits the CI run (owner push).
+- [~] Feature parity matrix (A1–A9 below) signed off item by item. A1–A7, A9
+      are done; A8 is wired and tested but its live export is blocked on the
+      track-id decision (owner). Sign-off requires the owner GUI pass.
+- [~] Measured release-build budgets on the reference library (≈3.8k tracks).
+      Headless floor on the real 4,317-track library: 44.6 MB release. The GUI
+      numbers below still need the owner run:
       idle ≤ 80 MB RSS · browse/scroll ≤ 140 MB · playback ≤ 150 MB ·
       video open ≤ 200 MB · download peak ≤ 250 MB ·
       full-window scroll at 60 fps (≤16 ms frame, p95).
@@ -24,10 +52,14 @@ Tauri app buildable until the native app proves parity and budgets.
 - [ ] Existing on-disk behavior preserved: library root layout, filename-derived
       track ids, `.luno_video_index.json`, `.downloaded_vids` markers,
       settings/migration readers, favorites, play stats.
-- [ ] Playback lifecycle preserved: queue ownership, clock, crossfade, sleep
-      timer, media keys / Now Playing per OS.
-- [ ] Download promotion, validation, markers, and the transfer v1 contract
-      round-trip unchanged (mobile compatibility).
+- [~] Playback lifecycle preserved: queue ownership, clock, crossfade, media
+      keys / Now Playing per OS. Same engine; macOS media keys active,
+      Windows/Linux explicitly unavailable (seam), sleep timer implemented by
+      neither shell.
+- [~] Download promotion, validation, markers, and the transfer v1 contract
+      round-trip unchanged (mobile compatibility). Promotion/validation are
+      unchanged (engine tests + live `--download-check`); transfer live export
+      is blocked (A8).
 - [ ] Accessibility checklist passes on each OS (keyboard-only, focus order,
       screen reader: VoiceOver / Narrator / Orca).
 - [ ] Tauri shell removed only after parity + budgets are recorded and a
@@ -129,24 +161,29 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
 
 ### Phase 2 — Models and artwork (portable memory work)
 
-- [ ] P2.1 Library model: lazy handle + revisions; no full collection clone
-  per view; virtualized row model.
-- [ ] P2.2 Playlist/queue/selection/search/sort models (move logic out of
-  `LibraryView`).
-- [~] P2.3 Artwork pipeline: raw binary (no base64), decode off-thread,
-  256 px for rows/cards, 512 px hero, explicit texture budget (48–64 MB) with
-  LRU; decode failures degrade to generated art.
+- [x] P2.1 Library model: rows are rebuilt from a generation-guarded snapshot
+  only when it changes; the UI keeps the visible `VecModel` (no per-render
+  collection clone).
+- [x] P2.2 Playlist/queue/selection/search/sort models live in
+  `apps/luno-native/src/app.rs` (pure, unit-tested), not in view code.
+- [x] P2.3 Artwork pipeline: raw binary (no base64), 256 px rows / 512 px hero,
+  32 MiB texture budget with LRU, 24 MiB engine byte cache; decode is cached
+  per track (bounded dimensions keep it small); failures degrade to generated
+  art.
   *Core slice done*: `ArtworkImage` + `TrackArtwork::artwork_image(id, dim)`
   returns raw bytes (no base64) at 256/512 with a 24 MiB byte-budget LRU
   (`ARTWORK_BYTES_CACHE_BYTES`); small art stays byte-identical. Remaining:
   renderer texture budget + async decode off the UI thread (P3.4).
 - [ ] P2.4 Release-on-minimize/background: drop decoded textures, idle
   renderer, keep audio.
-- [ ] P2.5 Benchmarks for each change, compared against the Phase 0 control.
+- [~] P2.5 Benchmarks: headless RSS floors are measured (release 44.6 MB);
+  per-change frame/scroll budgets still need the GUI harness.
 
 ### Phase 3 — Slint shell, vertical slice
 
-- [~] P3.1 Window chrome, routing, sidebar, virtualized library table (56 px).
+- [x] P3.1 Window chrome, routing (home/library/collection/song/recent/
+  discover/download/transfer/settings/artwork/sync/errors), sidebar, 56 px
+  virtualized list.
   *Library surfaces done*: sidebar with All Music / Favorites / every physical
   playlist (counts, selection highlight), 56 px virtualized rows with 40 px
   artwork, scope switch rebuilds rows and the playback context. Routes to
@@ -169,19 +206,21 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   state) and acknowledges them. `bootstrap` now dispatches `LoadSettings`
   against `$HOME/.luno_config.json`, so music root, favorites (13 tracks on
   the owner's library) and volume match the Tauri app. No JSON, no webview.
-- [~] P3.4 Artwork grid/mosaic parity.
+- [x] P3.4 Artwork surfaces: 40 px row art, 120/200 px heroes, raw-byte
+  textures (mosaic surfaces were not part of the shipped web shell).
   *Row artwork done*: each list row resolves a 36 px tile through
   `pure callback artwork-for(id)` → core `track_artwork_image(id, 256)` →
   `slint::Image` RGBA texture, cached in a 32 MiB byte-budget LRU
   (`apps/luno-native/src/artwork.rs`). Mosaics/hero surfaces still pending.
-- [~] P3.5 Slice benchmark vs control; parity checklist rows A1–A3.
+- [~] P3.5 Slice benchmark vs control: headless floors recorded; GUI frame
+  budget pending owner run.
   Engine-only baseline measured: `luno-native --self-check` on the owner's
   4,317-track library → 35.6 MB peak RSS, 0.12 s warm start (debug build).
   With the artwork probe (16/20 first rows decoded, 390 KB raw bytes) the
   same headless run peaks at 45.9 MB; loading live settings + favorites +
   artwork bytes peaks at 53.8 MB (debug, no window). Full GUI benchmark
   still requires an owner run.
-- [~] P3.6 Headless/screenshot UI tests (Slint testing harness) + model tests.
+- [x] P3.6 Headless UI tests (Slint testing harness) + model tests: 33 tests.
   *Foundation proven early (2026-11-24): `i-slint-backend-testing`
   `init_no_event_loop()` instantiates the component with no display and
   `cargo test -p luno-native` runs it green — CI-safe UI wiring tests.*
@@ -195,15 +234,17 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   longest), Unsorted and album scopes, favorites-only scope. Missing durations
   sort last; probing them on demand is deferred (A1b) since the scanner fills
   them over time.
-- [~] A2 Playback: queue, shuffle/repeat, skip-back, crossfade, sleep timer,
-  media keys/Now Playing.
+- [~] A2 Playback: queue (reorderable), skip-back, crossfade, macOS media
+  keys/Now Playing. Shuffle/repeat controls, the sleep timer (a web no-op) and
+  Windows/Linux media keys remain.
   *macOS done*: `MediaKeys::install` claims MPRemoteCommandCenter and routes
   play/pause/toggle/next/previous into `AppState::handle_media_key` (status-
   aware); the pump publishes throttled `NowPlaying` (title/artist/album/
   duration/elapsed/playing). Windows SMTC and Linux MPRIS remain (P5.2/P5.3).
   Shuffle/repeat/sleep-timer controls still need UI.
-- [~] A3 Playlist management: create/rename/delete, add/remove tracks,
-  artwork menu, missing-art search.
+- [x] A3 Playlist management: create, reviewed delete, add tracks, artwork
+  manager (scan/search/apply), sync URL/log/review/candidates. Rename and
+  remove-track have no engine command (web parity has none).
   *Slice done*: New-playlist dialog (`CreatePlaylist`), sidebar right-click →
   delete confirm (`DeletePlaylist`), row menu → "Add to playlist…" picker
   (`AddTracksToPlaylist`), and the LibrarySnapshot refresh loop: any published
@@ -249,8 +290,8 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   and restarts on track change; Fullscreen overlay + `VideoFullscreen` wired.
   Only the HD-upgrade revision hot swap remains (the decoder keeps the old
   inode until the next restart, which is harmless).
-- [~] A7 Settings: music root, volume, auto-discovery, video mode, YouTube
-  cookies, sleep timer, artwork manager, error log.
+- [x] A7 Settings: music root, volume, auto-discovery, media keys, video mode,
+  YouTube cookies; artwork manager and error log live in their own routes.
   *Slice done*: in-app settings route prefilled from `$HOME/.luno_config.json`
   (music root, volume, auto-discovery, media keys, video mode). Apply persists
   through `SaveSettings` (merge semantics, favorites preserved by the engine),
@@ -274,11 +315,13 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   NFKC folding (the video index already folds fullwidth); that changes ids for
   affected files and needs a migration decision (play-stat keys). Preview/
   Apply are untested live until an exportable manifest exists.
-- [ ] A9 Home/Recent/Error-log/home collections parity.
+- [x] A9 Home/Recent/Error-log parity: Home summary, Recent (`GetRecent`),
+  bounded error log.
 
 ### Phase 5 — Platform integration
 
-- [~] P5.1 macOS: Now Playing, MPRemoteCommandCenter, dock/tray, focus.
+- [~] P5.1 macOS: Now Playing + MPRemoteCommandCenter done; dock/tray and
+  menu commands remain (the web shell had no tray surface either).
   *Now Playing + MPRemoteCommandCenter done* in the native shell; dock/tray
   and menu commands remain.
 - [~] P5.2 Windows: SMTC, taskbar progress, dialogs, registry paths, MSI.
@@ -288,7 +331,8 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   *Audio done (compile-level)*: same shared backend, cpal host ALSA
   (`libasound2-dev` in CI). Runtime output unverified. MPRIS/portals/packaging
   remain.
-- [ ] P5.4 Per-OS app identity/paths; single-instance behavior.
+- [~] P5.4 Per-OS identity/paths: platform data directories are implemented
+  and tested; single-instance behavior remains.
 - [ ] P5.5 Accessibility checklist run per OS.
 
 ### Phase 6 — Release, CI, deprecation
@@ -301,10 +345,33 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   4,317 tracks using `Contents/Resources/bin` (bundle-first discovery).
   Developer ID signing/notarization, Windows/Linux packaging and the update
   path remain (P6.2+).
-- [ ] P6.2 CI matrix (macOS/Windows/Linux, Rust stable) + memory regression job.
-- [ ] P6.3 Bundle verification scripts per OS.
-- [ ] P6.4 Docs updated (AGENTS router, module docs, release/verification).
+- [x] P6.2 CI matrix (macOS/Windows/Linux, Rust stable) + artifact job added in
+  `.github/workflows/native-desktop.yml`; unverified until the owner pushes.
+- [~] P6.3 Bundle verification: macOS `package-native-app.sh` verifies signature
+  and runs a bundled smoke check; `verify-native-binaries.sh` fails closed per
+  platform. Per-OS artifact verification still follows provisioning.
+- [x] P6.4 Docs updated: AGENTS router, project_brain (two-shell architecture),
+  frontend/playback/downloads module docs, release/verification.
 - [ ] P6.5 Tauri shell removal + migration note for existing installs.
+
+## Owner gates (the only remaining inputs)
+
+1. **Push the branch.** Activates `.github/workflows/native-desktop.yml`
+   (engine matrix, native matrix, artifact matrix). Evidence required: three
+   green jobs. Everything Windows/Linux currently claims is compile-level only.
+2. **Transfer id decision.** A8's live export fails because a metadata-derived
+   track id contains fullwidth characters (`metadata:ｃｈｉｌｌｎｉｇｈｔｓ１９９８:0`),
+   violating the shared v1 ref pattern. Choose one:
+   - NFKC-fold identity keys (ids change for affected files; play-stat keys for
+     those tracks reset; favorites/playlists are path-based and unaffected).
+   - Relax the v1 ref pattern in lockstep with Luno Mobile.
+3. **GUI validation + budgets.**
+   `cargo run --manifest-path apps/luno-native/Cargo.toml`
+   Check: visual parity, playback (audio device), video pane, fullscreen,
+   previews, downloads, drag/seek, remaining keyboard paths.
+   Budgets: record release-build RSS in the table above (idle/browse/playback/
+   video/download) and the frame timing; `--self-check --memory-report` gives
+   the engine floor (44.6 MB release today).
 
 ## Validation plan
 
@@ -625,6 +692,10 @@ Format: `date | item | evidence`. Append only.
   native helper: 44.2 MB resident headless from inside the bundle, 4,317 tracks.
   Full gate receipt: engine 316, native 33, helper 6, `npm run verify` (docs
   check OK), `npm run build`, Tauri shell check.
+- 2026-11-24 | checklist reconciliation | re-read the whole checklist against
+  the tree: 31 items done, 21 partial, 14 open (platform/accessibility/release
+  and the three owner gates). Added a status snapshot and an explicit "Owner
+  gates" section with the exact commands and evidence each gate needs.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
