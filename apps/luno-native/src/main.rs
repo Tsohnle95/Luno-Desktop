@@ -1219,6 +1219,104 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    // Sync candidates: ask the engine for alternate sources and pick one.
+    {
+        let state = state.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_find_sync_candidates(move |playlist_id, video_id| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.set_sync_status("Searching for alternate sources…".into());
+            let state = state.clone();
+            let playlist_id = playlist_id.to_string();
+            let video_id = video_id.to_string();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-sync-candidates".into(),
+                    command: Command::PlaylistSyncCandidates {
+                        playlist_id: PlaylistId(playlist_id.clone()),
+                        video_id: video_id.clone(),
+                    },
+                };
+                #[derive(serde::Deserialize)]
+                struct Candidate {
+                    video_id: String,
+                    title: String,
+                    #[serde(default)]
+                    channel: Option<String>,
+                    #[serde(default)]
+                    duration: Option<String>,
+                }
+                let outcome: Result<Vec<Candidate>, String> = state
+                    .dispatch(envelope)
+                    .map_err(|error| error.message.clone())
+                    .and_then(|value| {
+                        serde_json::from_value(value.get("entries").cloned().unwrap_or(serde_json::json!([])))
+                            .map_err(|error| format!("bad candidate payload: {error}"))
+                    });
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(candidates) => {
+                            let rows: Vec<SyncCandidateRow> = candidates
+                                .iter()
+                                .map(|candidate| SyncCandidateRow {
+                                    playlist: playlist_id.as_str().into(),
+                                    video: video_id.as_str().into(),
+                                    source: candidate.video_id.as_str().into(),
+                                    label: format!(
+                                        "{}{}{}",
+                                        candidate.title,
+                                        candidate.channel.as_deref().map(|channel| format!(" · {channel}")).unwrap_or_default(),
+                                        candidate.duration.as_deref().map(|duration| format!(" · {duration}")).unwrap_or_default()
+                                    )
+                                    .as_str()
+                                    .into(),
+                                })
+                                .collect();
+                            let count = rows.len();
+                            ui.set_sync_candidates(Rc::new(slint::VecModel::from(rows)).into());
+                            ui.set_dialog("sync-candidates".into());
+                            ui.set_sync_status(format!("{count} alternate sources").as_str().into());
+                        }
+                        Err(message) => ui.set_sync_status(message.as_str().into()),
+                    }
+                });
+            });
+        });
+    }
+    {
+        let state = state.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_select_sync_source(move |playlist_id, video_id, source| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.set_dialog("".into());
+            ui.set_sync_status("Applying the alternate source…".into());
+            let state = state.clone();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-sync-select-source".into(),
+                    command: Command::PlaylistSyncSelectSource {
+                        playlist_id: PlaylistId(playlist_id.to_string()),
+                        video_id: video_id.to_string(),
+                        source_video_id: source.to_string(),
+                    },
+                };
+                let outcome = state.dispatch(envelope).map_err(|error| error.message.clone());
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(_) => ui.set_sync_status("Alternate source selected".into()),
+                        Err(message) => ui.set_sync_status(message.as_str().into()),
+                    }
+                });
+            });
+        });
+    }
+
     // Recently played: engine history resolved against the current library.
     {
         let state = state.clone();
@@ -2704,6 +2802,29 @@ mod tests {
         ui.invoke_clear_recent();
         assert_eq!(recent_refreshed.get(), 1);
         assert_eq!(recent_cleared.get(), 1);
+
+        ui.set_sync_candidates(Rc::new(slint::VecModel::from(vec![SyncCandidateRow {
+            playlist: "p1".into(),
+            video: "v1".into(),
+            source: "alt".into(),
+            label: "Alt version · Channel · 3:00".into(),
+        }])).into());
+        assert_eq!(ui.get_sync_candidates().row_count(), 1);
+        let source_selected = Rc::new(RefCell::new(None::<(String, String, String)>));
+        let recorded_source = source_selected.clone();
+        ui.on_select_sync_source(move |playlist, video, source| {
+            *recorded_source.borrow_mut() = Some((playlist.to_string(), video.to_string(), source.to_string()));
+        });
+        ui.invoke_select_sync_source("p1".into(), "v1".into(), "alt".into());
+        assert_eq!(
+            source_selected.borrow().as_ref(),
+            Some(&("p1".to_string(), "v1".to_string(), "alt".to_string()))
+        );
+        let candidates_requested = Rc::new(RefCell::new(None::<(String, String)>));
+        let recorded_candidates = candidates_requested.clone();
+        ui.on_find_sync_candidates(move |playlist, video| *recorded_candidates.borrow_mut() = Some((playlist.to_string(), video.to_string())));
+        ui.invoke_find_sync_candidates("p1".into(), "v1".into());
+        assert_eq!(candidates_requested.borrow().as_ref(), Some(&("p1".to_string(), "v1".to_string())));
 
         ui.set_sync_log(Rc::new(slint::VecModel::from(vec!["Song · downloaded".into()])).into());
         assert_eq!(ui.get_sync_log().row_count(), 1);

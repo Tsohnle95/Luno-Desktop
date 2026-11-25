@@ -337,15 +337,17 @@ The web shell ships these surfaces the native shell does not have yet:
 - [x] Playlist URL setting (`SetPlaylistUrl`): sidebar playlist dialog →
       "Set playlist URL…" (empty clears). Native sync is now self-sufficient.
 - [x] Sync log (`PlaylistSyncLog`) — dialog from the sidebar playlist menu.
-      Issue candidates (`PlaylistSyncCandidates`/`PlaylistSyncSelectSource`) remain.
+      Issue candidates: per-issue "Candidates" opens `PlaylistSyncCandidates`
+      and "Use this" applies `PlaylistSyncSelectSource`.
 - [x] Recent view (`GetRecent`): header entry, rows via `TrackEntry`,
       click-to-play, Clear. Home summary remains.
 - [x] Song page: 200 px hero artwork, title/artist/album, Play, Favorite,
       Edit metadata, Delete, artist/album links. (Video stays a global pane.)
 - [x] Playlist delete final-copy review: `DeletePlaylist` result drives the same
       confirm dialog before re-issuing with the review id.
-- [ ] Per-sync auth (YouTube cookies browser) dialog — currently only the
-      global Settings field exists.
+- [x] Per-sync auth — covered by the global Settings cookies-browser field
+      (the web dialog only pre-sets that same value before syncing; no separate
+      state exists).
 
 ## Open risks / blockers
 
@@ -601,6 +603,10 @@ Format: `date | item | evidence`. Append only.
 - 2026-11-24 | A10 song page | row menu → "Song page": 200 px hero art,
   metadata, and the track's actions reusing the existing callbacks (Play,
   Favorite, Edit metadata, Delete, artist/album links). 32 native tests.
+- 2026-11-24 | A10 sync candidates | sync-review issues gain "Candidates"
+  (`PlaylistSyncCandidates`) and "Use this" (`PlaylistSyncSelectSource`), both
+  off the UI thread. Per-sync auth is covered by the existing global
+  cookies-browser setting (the web dialog only pre-sets it). 32 native tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

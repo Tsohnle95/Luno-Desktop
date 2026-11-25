@@ -30,6 +30,13 @@ export struct SyncPlaylistRow {
     unresolved: int,
 }
 
+export struct SyncCandidateRow {
+    playlist: string,
+    video: string,
+    source: string,
+    label: string,
+}
+
 export struct SyncIssueRow {
     playlist: string,
     video: string,
@@ -263,6 +270,7 @@ export component MainWindow inherits Window {
     in property <[ArtRow]> missing-art: [];
     in property <[SyncPlaylistRow]> sync-playlists: [];
     in property <[SyncIssueRow]> sync-issues: [];
+    in property <[SyncCandidateRow]> sync-candidates: [];
     in property <string> sync-status: "";
     in property <[ArtCandidateRow]> art-candidates: [];
     in property <string> art-status: "";
@@ -343,6 +351,8 @@ export component MainWindow inherits Window {
     callback submit-edit-track();
     callback confirm-delete-playlist();
     callback open-sync-log(string);
+    callback find-sync-candidates(string, string);
+    callback select-sync-source(string, string, string);
     callback refresh-recent();
     callback clear-recent();
     callback open-song(string);
@@ -959,6 +969,10 @@ export component MainWindow inherits Window {
                                         Text { text: issue.title; color: #ffffff; font-size: 12px; overflow: elide; }
                                         Text { text: issue.detail; color: #b3b3b3; font-size: 10px; overflow: elide; }
                                     }
+                                    Button {
+                                        text: "Candidates";
+                                        clicked => { root.find-sync-candidates(issue.playlist, issue.video); }
+                                    }
                                     if issue.can-resolve : Button {
                                         text: "Use local copy";
                                         clicked => { root.resolve-sync-issue(issue.playlist, issue.video); }
@@ -1519,6 +1533,29 @@ export component MainWindow inherits Window {
                         if root.dialog == "delete-playlist" : Button {
                             text: "Delete playlist anyway";
                             clicked => { root.confirm-delete-playlist(); }
+                        }
+                        if root.dialog == "sync-candidates" : Text {
+                            text: "Pick a replacement source";
+                            color: #b3b3b3;
+                            font-size: 12px;
+                        }
+                        if root.dialog == "sync-candidates" : ListView {
+                            height: 200px;
+                            for candidate in root.sync-candidates : Rectangle {
+                                height: 34px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: candidate.label; color: #ffffff; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                    Button {
+                                        text: "Use this";
+                                        clicked => { root.select-sync-source(candidate.playlist, candidate.video, candidate.source); }
+                                    }
+                                }
+                            }
+                        }
+                        if root.dialog == "sync-candidates" : Button {
+                            text: "Cancel";
+                            clicked => { root.dialog = ""; }
                         }
                         if root.dialog == "sync-log" : Text {
                             text: "Sync log";
