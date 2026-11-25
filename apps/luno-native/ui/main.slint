@@ -17,6 +17,19 @@ export struct ScopeRow {
     count: int,
 }
 
+export struct SearchRow {
+    title: string,
+    artist: string,
+    duration: string,
+    index: int,
+}
+
+export struct JobRow {
+    label: string,
+    state: string,
+    progress: float,
+}
+
 export struct RecRow {
     artist: string,
     title: string,
@@ -110,6 +123,10 @@ export component MainWindow inherits Window {
     in property <[ScopeRow]> scopes: [];
     in property <[QueueRow]> queue-rows: [];
     in property <[RecRow]> recommendations: [];
+    in property <[SearchRow]> search-results: [];
+    in property <[JobRow]> jobs: [];
+    in-out property <string> download-query: "";
+    in property <string> download-status: "";
     in property <string> discover-status: "";
     in-out property <bool> queue-visible: false;
     in-out property <string> scope-id: "all";
@@ -155,6 +172,7 @@ export component MainWindow inherits Window {
     callback confirm-delete(string);
     callback pick-playlist(string, string, string);
     callback refresh-discover();
+    callback search-downloads(string);
     callback search(string);
     callback apply-settings();
     callback close-settings();
@@ -268,6 +286,10 @@ export component MainWindow inherits Window {
                         Button {
                             text: "Discover";
                             clicked => { root.route = "discover"; root.refresh-discover(); }
+                        }
+                        Button {
+                            text: "Downloads";
+                            clicked => { root.route = "download"; }
                         }
                         Button {
                             text: "Settings";
@@ -412,6 +434,106 @@ export component MainWindow inherits Window {
                                             root.dialog = "save";
                                             root.dialog-title = rec.title;
                                             root.dialog-detail = rec.key;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Downloader pane
+                if root.route == "download" : Rectangle {
+                    background: #121212;
+                    VerticalLayout {
+                        padding-left: 28px;
+                        padding-right: 28px;
+                        padding-top: 20px;
+                        spacing: 10px;
+                        Text {
+                            text: "Downloads";
+                            color: #ffffff;
+                            font-size: 20px;
+                            font-weight: 700;
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                text <=> root.download-query;
+                                placeholder-text: "Search a song or paste a link";
+                                edited(text) => { root.download-query = text; }
+                            }
+                            Button {
+                                text: "Search";
+                                clicked => { root.search-downloads(root.download-query); }
+                            }
+                            Text {
+                                text: root.download-status;
+                                color: #b3b3b3;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                        }
+                        ListView {
+                            for result in root.search-results : Rectangle {
+                                height: 52px;
+                                background: result-hover.has-hover ? #232323 : transparent;
+                                result-hover := TouchArea { }
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 12px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 2px;
+                                        Text { text: result.title; color: #ffffff; font-size: 13px; overflow: elide; }
+                                        Text { text: result.artist; color: #b3b3b3; font-size: 11px; overflow: elide; }
+                                    }
+                                    Text {
+                                        text: result.duration;
+                                        color: #535353;
+                                        font-size: 11px;
+                                        width: 60px;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
+                                    Button {
+                                        text: "Download";
+                                        clicked => {
+                                            root.dialog = "download";
+                                            root.dialog-title = result.title;
+                                            root.dialog-detail = "\{result.index}";
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text {
+                            text: "Jobs";
+                            color: #b3b3b3;
+                            font-size: 12px;
+                            font-weight: 700;
+                        }
+                        ListView {
+                            for job in root.jobs : Rectangle {
+                                height: 40px;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    Text { text: job.label; color: #ffffff; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                    Text { text: job.state; color: #b3b3b3; font-size: 11px; vertical-alignment: center; }
+                                    Rectangle {
+                                        width: 160px;
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        background: #3e3e3e;
+                                        Rectangle {
+                                            width: parent.width * job.progress;
+                                            height: 6px;
+                                            border-radius: 3px;
+                                            background: #1db954;
                                         }
                                     }
                                 }
@@ -714,7 +836,7 @@ export component MainWindow inherits Window {
                             text: "Delete playlist";
                             clicked => { root.confirm-delete(root.dialog-target); root.dialog = ""; }
                         }
-                        if root.dialog == "add" || root.dialog == "save" : ListView {
+                        if root.dialog == "add" || root.dialog == "save" || root.dialog == "download" : ListView {
                             for playlist in root.playlists : Button {
                                 text: playlist.name;
                                 clicked => { root.pick-playlist(playlist.id, root.dialog-detail, root.dialog); root.dialog = ""; }

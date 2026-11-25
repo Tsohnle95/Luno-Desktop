@@ -261,6 +261,9 @@ pub fn bootstrap(music_root: Option<PathBuf>) -> Result<Arc<AppState>, String> {
         }
     }
     let state = AppState::new(8);
+    if let Some(dir) = managed_bin_dir() {
+        state.set_bundle_helper(Some(dir.join("luno-download-helper")));
+    }
     if let Some(dir) = app_data_dir() {
         if let Some(key) = load_discovery_key(&dir) {
             state.set_discovery_key(Some(key));
@@ -329,6 +332,47 @@ pub fn app_data_dir() -> Option<PathBuf> {
     #[cfg(not(target_os = "macos"))]
     {
         Some(home.join(".luno"))
+    }
+}
+
+/// Managed media binaries (luno-download-helper, yt-dlp, ffmpeg/ffprobe).
+/// Dev builds read `src-tauri/resources/bin`; a packaged app reads the
+/// bundle's `Resources/bin`. `LUNO_BIN_DIR` overrides both.
+pub fn managed_bin_dir() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(explicit) = std::env::var_os("LUNO_BIN_DIR") {
+        candidates.push(PathBuf::from(explicit));
+    }
+    candidates.push(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/resources/bin"));
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(macos) = executable.parent() {
+            candidates.push(macos.join("../Resources/bin"));
+        }
+    }
+    candidates
+        .into_iter()
+        .find(|dir| dir.join("luno-download-helper").is_file())
+}
+
+/// Download destination basename. Path separators and control characters are
+/// replaced so a provider-supplied title can never escape the playlist folder.
+pub fn download_filename(artist: &str, title: &str) -> String {
+    let clean = |value: &str| -> String {
+        value
+            .trim()
+            .chars()
+            .map(|character| if character.is_control() || matches!(character, '/' | '\\' | ':') { '-' } else { character })
+            .collect::<String>()
+            .trim()
+            .to_string()
+    };
+    let artist = clean(artist);
+    let title = clean(title);
+    match (artist.is_empty(), title.is_empty()) {
+        (true, true) => "download.m4a".into(),
+        (true, false) => format!("{title}.m4a"),
+        (false, true) => format!("{artist}.m4a"),
+        (false, false) => format!("{artist} - {title}.m4a"),
     }
 }
 
@@ -640,6 +684,16 @@ mod tests {
         assert_eq!(rows_for_scope(&snapshot, "album:LP").len(), 2);
         assert_eq!(rows_for_scope(&snapshot, "unsorted").len(), 1);
         assert!(scopes(&snapshot).iter().any(|entry| entry.id == "album:LP" && entry.count == 2));
+    }
+
+    #[test]
+    fn download_filenames_cannot_escape_the_destination() {
+        assert_eq!(download_filename("Artist", "Song"), "Artist - Song.m4a");
+        assert_eq!(download_filename("", "Song"), "Song.m4a");
+        assert_eq!(download_filename("AC/DC", "T.N.T."), "AC-DC - T.N.T..m4a");
+        assert_eq!(download_filename("..", "../../escape"), ".. - ..-..-escape.m4a");
+        assert!(!download_filename("A", "B\nC").contains('\n'), "control characters are stripped");
+        assert_eq!(download_filename("", ""), "download.m4a");
     }
 
     #[test]

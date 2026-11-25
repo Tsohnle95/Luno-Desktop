@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use luno_core::contracts::events::{Command, CommandEnvelope, Event};
 use slint::Model;
-use luno_core::contracts::types::{LibrarySnapshot, PlaybackStatus, PlaylistId, SettingsInput, TrackId, CONTRACT_VERSION};
+use luno_core::contracts::types::{JobId, LibrarySnapshot, PlaybackStatus, PlaylistId, SearchResult, SettingsInput, TrackId, CONTRACT_VERSION};
 
 slint::include_modules!();
 
@@ -118,6 +118,19 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             println!("artwork: {decoded}/{sample} first rows decoded ({bytes_total} raw bytes)");
         }
+        // Optional live check of the downloader search (managed helper + network).
+        if let Some(query) = std::env::args().position(|arg| arg == "--search").and_then(|index| std::env::args().nth(index + 1)) {
+            let envelope = CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "self-check-search".into(),
+                command: Command::SearchDownloader { query: query.clone(), try_soundcloud: false, limit: 3 },
+            };
+            match state.dispatch(envelope) {
+                Ok(value) => println!("search: {} results for {query:?}", value.as_array().map(Vec::len).unwrap_or(0)),
+                Err(error) => println!("search failed: {}", error.message),
+            }
+        }
+
         // Optional live check of the Discover path (Last.fm key + network).
         if std::env::args().any(|arg| arg == "--discover") {
             let args: Vec<String> = std::env::args().collect();
@@ -181,6 +194,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let queue_ids: Rc<RefCell<Vec<TrackId>>> = Rc::new(RefCell::new(Vec::new()));
     let last_current: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
     let model_handle: Rc<RefCell<Option<Rc<slint::VecModel<TrackRow>>>>> = Rc::new(RefCell::new(None));
+    let search_results: std::sync::Arc<std::sync::Mutex<Vec<SearchResult>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let context = Rc::new(RefCell::new(Vec::new()));
     ui.set_sort_label(sort.get().label().into());
     *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), &current_scope.borrow(), &search.borrow(), sort.get(), &model_handle);
@@ -302,10 +317,55 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let state = state.clone();
+        let snapshot = snapshot.clone();
+        let search_results = search_results.clone();
         ui.on_pick_playlist(move |playlist_id, detail, mode| {
             let playlist_id = PlaylistId(playlist_id.to_string());
             match mode.as_str() {
                 "save" => app::transport(&state, Command::Save { key: TrackId(detail.to_string()), playlist_id }),
+                "download" => {
+                    let index: usize = detail.parse().unwrap_or(usize::MAX);
+                    let result = {
+                        let results = search_results.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                        results.get(index).cloned()
+                    };
+                    let Some(result) = result else {
+                        eprintln!("[luno-native] download result {detail} is gone");
+                        return;
+                    };
+                    let directory = snapshot
+                        .borrow()
+                        .playlists
+                        .iter()
+                        .find(|playlist| playlist.id.0 == playlist_id.0)
+                        .and_then(|playlist| playlist.path.clone());
+                    let Some(directory) = directory else {
+                        eprintln!("[luno-native] playlist {} has no folder", playlist_id.0);
+                        return;
+                    };
+                    let Some(bin_dir) = app::managed_bin_dir() else {
+                        eprintln!("[luno-native] managed media binaries are missing");
+                        return;
+                    };
+                    let artist = result.artist.clone().unwrap_or_default();
+                    let filename = app::download_filename(&artist, &result.title);
+                    let destination = std::path::Path::new(&directory).join(filename);
+                    let job_id = JobId(format!("native-dl-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|elapsed| elapsed.as_millis()).unwrap_or(0)));
+                    let source = result.url.clone().or_else(|| Some(result.query.clone())).unwrap_or_default();
+                    let envelope = CommandEnvelope {
+                        version: CONTRACT_VERSION,
+                        request_id: "native-start-download".into(),
+                        command: Command::StartDownload {
+                            job_id,
+                            destination: destination.display().to_string(),
+                            helper: bin_dir.join("luno-download-helper").display().to_string(),
+                            source,
+                        },
+                    };
+                    if let Err(error) = state.dispatch(envelope) {
+                        eprintln!("[luno-native] download start failed: {}", error.message);
+                    }
+                }
                 _ => app::transport(
                     &state,
                     Command::AddTracksToPlaylist { track_ids: vec![TrackId(detail.to_string())], playlist_id },
@@ -420,6 +480,65 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    // Downloader: search results stay in Rust (the UI passes indexes), jobs
+    // render from `JobUpdated` events.
+    let jobs_model = Rc::new(slint::VecModel::<JobRow>::from(Vec::new()));
+    let jobs: Rc<RefCell<Vec<(String, JobRow)>>> = Rc::new(RefCell::new(Vec::new()));
+    ui.set_jobs(jobs_model.clone().into());
+    {
+        let state = state.clone();
+        let search_results = search_results.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_search_downloads(move |query| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let query = query.trim().to_string();
+            if query.is_empty() {
+                ui.set_download_status("Enter a search or a link".into());
+                return;
+            }
+            ui.set_download_status("Searching…".into());
+            let state = state.clone();
+            let search_results = search_results.clone();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-downloader-search".into(),
+                    command: Command::SearchDownloader { query, try_soundcloud: false, limit: 20 },
+                };
+                // Parse on the worker thread; only Send data crosses to the UI.
+                let outcome: Result<Vec<SearchResult>, String> = state
+                    .dispatch(envelope)
+                    .map_err(|error| error.message.clone())
+                    .and_then(|value| serde_json::from_value(value).map_err(|error| format!("bad search payload: {error}")));
+                if let Ok(items) = &outcome {
+                    *search_results.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = items.clone();
+                }
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(items) => {
+                            let count = items.len();
+                            let rows: Vec<SearchRow> = items
+                                .iter()
+                                .enumerate()
+                                .map(|(index, item)| SearchRow {
+                                    title: item.title.clone().into(),
+                                    artist: item.artist.clone().unwrap_or_default().into(),
+                                    duration: item.duration.clone().unwrap_or_default().into(),
+                                    index: index as i32,
+                                })
+                                .collect();
+                            ui.set_search_results(Rc::new(slint::VecModel::from(rows)).into());
+                            ui.set_download_status(format!("{count} results").as_str().into());
+                        }
+                        Err(message) => ui.set_download_status(message.as_str().into()),
+                    }
+                });
+            });
+        });
+    }
+
     // Discover: fetch recommendations for the audible track off the UI thread,
     // then publish them back on the Slint event loop.
     let current_track: Rc<RefCell<Option<TrackId>>> = Rc::new(RefCell::new(None));
@@ -493,6 +612,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let queue_model = queue_model.clone();
         let last_current = last_current.clone();
         let current_track = current_track.clone();
+        let jobs = jobs.clone();
+        let jobs_model = jobs_model.clone();
         let media_state: Rc<RefCell<Option<(String, bool, u64)>>> = Rc::new(RefCell::new(None));
         let duration_ms = duration_ms.clone();
         let snapshot = snapshot.clone();
@@ -567,6 +688,23 @@ fn main() -> Result<(), slint::PlatformError> {
                                     })
                                     .collect::<Vec<_>>(),
                             );
+                        }
+                    }
+                    Event::JobUpdated { job } => {
+                        let row = JobRow {
+                            label: job.id.0.clone().into(),
+                            state: format!("{:?}", job.state).into(),
+                            progress: job.progress.unwrap_or(0.0),
+                        };
+                        let mut rows = jobs.borrow_mut();
+                        match rows.iter_mut().find(|(id, _)| id == &job.id.0) {
+                            Some((_, existing)) => *existing = row,
+                            None => rows.push((job.id.0.clone(), row)),
+                        }
+                        jobs_model.set_vec(rows.iter().map(|(_, row)| row.clone()).collect::<Vec<_>>());
+                        drop(rows);
+                        if matches!(job.state, luno_core::contracts::types::JobState::Succeeded) {
+                            ui.set_download_status("Download complete".into());
                         }
                     }
                     Event::SaveState { state: save } => {
@@ -769,6 +907,25 @@ mod tests {
         ui.on_pick_playlist(move |playlist, detail, mode| *recorded_add.borrow_mut() = Some((playlist.to_string(), format!("{detail}/{mode}"))));
         ui.invoke_pick_playlist("p".into(), "a".into(), "add".into());
         assert_eq!(added.borrow().as_ref(), Some(&("p".to_string(), "a/add".to_string())));
+
+        ui.set_search_results(Rc::new(slint::VecModel::from(vec![
+            SearchRow { title: "Song".into(), artist: "Artist".into(), duration: "3:28".into(), index: 0 },
+            SearchRow { title: "Other".into(), artist: "Artist".into(), duration: "4:01".into(), index: 1 },
+        ])).into());
+        assert_eq!(ui.get_search_results().row_count(), 2);
+        ui.set_jobs(Rc::new(slint::VecModel::from(vec![JobRow {
+            label: "native-dl-1".into(),
+            state: "Running".into(),
+            progress: 0.4,
+        }])).into());
+        assert_eq!(ui.get_jobs().row_count(), 1);
+        let searched = Rc::new(RefCell::new(None::<String>));
+        let recorded_search = searched.clone();
+        ui.on_search_downloads(move |query| *recorded_search.borrow_mut() = Some(query.to_string()));
+        ui.invoke_search_downloads("bonobo".into());
+        assert_eq!(searched.borrow().as_deref(), Some("bonobo"));
+        ui.invoke_pick_playlist("p".into(), "1".into(), "download".into());
+        assert_eq!(added.borrow().as_ref(), Some(&("p".to_string(), "1/download".to_string())));
 
         ui.set_recommendations(Rc::new(slint::VecModel::from(vec![RecRow {
             artist: "RecArtist".into(),

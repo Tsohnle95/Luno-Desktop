@@ -218,8 +218,14 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   title/artist/score, and Save opens the playlist picker → `Command::Save`
   (durable download path). `SaveState` events surface Saved/Failed status.
   Previews (tap/next audio) and Discover mode remain (A4b).
-- [ ] A5 Downloader: single/CSV/URL queue/playlist sync, progress, retries,
+- [~] A5 Downloader: single/CSV/URL queue/playlist sync, progress, retries,
   errors, markers, duplicate handling, transfer of results.
+  *Slice done*: Downloads route with search (`SearchDownloader`, off-thread),
+  result list, per-result Download → playlist picker (mode `download`) →
+  `StartDownload` with the managed helper and a sanitized filename;
+  `JobUpdated` events render state + progress, and completion triggers the
+  engine rescan (library refreshes through the snapshot loop).
+  CSV/URL queue/playlist sync + retries/cancel UI remain (A5b).
 - [ ] A6 Video: song-page video, two-tier staging, fullscreen, PiP if kept,
   long-upload policy, bounded store.
 - [~] A7 Settings: music root, volume, auto-discovery, video mode, YouTube
@@ -384,6 +390,11 @@ Format: `date | item | evidence`. Append only.
   playlist picker. Live evidence from the native binary: 4 recommendations
   for Bonobo — Kong (and 0 for an obscure first track, matching Last.fm's
   data). 18 native tests (payload parsing, preview-key parity, callbacks).
+- 2026-11-24 | A5 slice | Downloads route: managed-binary discovery (dev +
+  bundle paths), search, download-to-playlist through the durable helper,
+  live job rows from `JobUpdated`. Live evidence from the native binary:
+  `search: 3 results for "Bonobo Kong"`. 19 native tests (filename
+  sanitization, search/job models, download-mode picker).
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
