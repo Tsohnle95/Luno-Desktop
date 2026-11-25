@@ -139,6 +139,24 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
 
+        // Optional live check of the artwork manager (scan + provider search,
+        // no file writes).
+        if std::env::args().any(|arg| arg == "--artwork-check") {
+            let ids: Vec<String> = snapshot.tracks.iter().take(200).map(|track| track.id.0.clone()).collect();
+            match state.missing_artwork_tracks(&ids) {
+                Ok(missing) => {
+                    println!("artwork: {}/{} sampled tracks missing art", missing.len(), ids.len());
+                    if let Some(first) = missing.first() {
+                        match state.search_artwork_candidates(first, "musicbrainz") {
+                            Ok(candidates) => println!("artwork: {} candidates for {first}", candidates.len()),
+                            Err(error) => println!("artwork search failed: {error}"),
+                        }
+                    }
+                }
+                Err(error) => println!("artwork scan failed: {error}"),
+            }
+        }
+
         // Optional live check of the video pipeline: stage the first track's
         // video (no audio playback) and decode one frame from the result.
         if std::env::args().any(|arg| arg == "--video-check") {
@@ -318,9 +336,112 @@ fn main() -> Result<(), slint::PlatformError> {
     let queue_ids: Rc<RefCell<Vec<TrackId>>> = Rc::new(RefCell::new(Vec::new()));
     let last_current: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
     let model_handle: Rc<RefCell<Option<Rc<slint::VecModel<TrackRow>>>>> = Rc::new(RefCell::new(None));
+    let context: Rc<RefCell<Vec<TrackId>>> = Rc::new(RefCell::new(Vec::new()));
     let recommendations: std::sync::Arc<std::sync::Mutex<Vec<app::Recommendation>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let current_track: Rc<RefCell<Option<TrackId>>> = Rc::new(RefCell::new(None));
+    // Artwork manager: scan the active scope for missing covers, search a
+    // provider, and apply a candidate (writes embedded art to the file).
+    let missing_art_model = Rc::new(slint::VecModel::<ArtRow>::from(Vec::new()));
+    let art_candidate_model = Rc::new(slint::VecModel::<ArtCandidateRow>::from(Vec::new()));
+    ui.set_missing_art(missing_art_model.clone().into());
+    ui.set_art_candidates(art_candidate_model.clone().into());
+    {
+        let state = state.clone();
+        let metadata = metadata.clone();
+        let context = context.clone();
+        let missing_art_model = missing_art_model.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_scan_artwork(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let ids: Vec<String> = context.borrow().iter().map(|track| track.0.clone()).collect();
+            if ids.is_empty() {
+                ui.set_art_status("No tracks in the current scope".into());
+                return;
+            }
+            ui.set_art_status("Scanning for missing artwork…".into());
+            let state = state.clone();
+            let meta = metadata.borrow().clone();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let outcome = state.missing_artwork_tracks(&ids);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(missing) => {
+                            let rows: Vec<ArtRow> = missing
+                                .iter()
+                                .map(|id| {
+                                    let meta = meta.get(id).cloned().unwrap_or_default();
+                                    ArtRow { id: id.as_str().into(), title: meta.title.into(), artist: meta.artist.into() }
+                                })
+                                .collect();
+                            let count = rows.len();
+                            ui.set_missing_art(Rc::new(slint::VecModel::from(rows)).into());
+                            ui.set_art_status(format!("{count} tracks without artwork").as_str().into());
+                        }
+                        Err(error) => ui.set_art_status(error.as_str().into()),
+                    }
+                });
+            });
+        });
+    }
+    {
+        let state = state.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_find_artwork(move |track_id| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.set_art_status("Searching MusicBrainz…".into());
+            let state = state.clone();
+            let track_id = track_id.to_string();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let outcome = state.search_artwork_candidates(&track_id, "musicbrainz");
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(candidates) => {
+                            let count = candidates.len();
+                            let rows: Vec<ArtCandidateRow> = candidates
+                                .iter()
+                                .map(|candidate| ArtCandidateRow {
+                                    id: candidate.candidate_id.as_str().into(),
+                                    track: track_id.as_str().into(),
+                                    label: app::candidate_label(candidate).as_str().into(),
+                                })
+                                .collect();
+                            ui.set_art_candidates(Rc::new(slint::VecModel::from(rows)).into());
+                            ui.set_art_status(format!("{count} candidates").as_str().into());
+                        }
+                        Err(error) => ui.set_art_status(error.as_str().into()),
+                    }
+                });
+            });
+        });
+    }
+    {
+        let state = state.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_apply_artwork(move |track_id, candidate_id| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.set_art_status("Applying artwork…".into());
+            let state = state.clone();
+            let track_id = track_id.to_string();
+            let candidate_id = candidate_id.to_string();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let outcome = state.apply_artwork_candidate(&track_id, &candidate_id);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(()) => ui.set_art_status("Artwork applied".into()),
+                        Err(error) => ui.set_art_status(error.as_str().into()),
+                    }
+                });
+            });
+        });
+    }
+
     let errors_model = Rc::new(slint::VecModel::<ErrorRow>::from(Vec::new()));
     let error_entries: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     ui.set_errors(errors_model.clone().into());
@@ -336,7 +457,6 @@ fn main() -> Result<(), slint::PlatformError> {
         std::sync::Arc::new(std::sync::Mutex::new(HashMap::new()));
     let search_results: std::sync::Arc<std::sync::Mutex<Vec<SearchResult>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let context = Rc::new(RefCell::new(Vec::new()));
     ui.set_sort_label(sort.get().label().into());
     *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), &current_scope.borrow(), &search.borrow(), sort.get(), &model_handle);
 
@@ -1570,6 +1690,34 @@ mod tests {
             retryable: false,
         }])).into());
         assert_eq!(ui.get_jobs().row_count(), 1);
+        ui.set_missing_art(Rc::new(slint::VecModel::from(vec![ArtRow {
+            id: "a".into(),
+            title: "Alpha".into(),
+            artist: "Artist".into(),
+        }])).into());
+        ui.set_art_candidates(Rc::new(slint::VecModel::from(vec![ArtCandidateRow {
+            id: "c1".into(),
+            track: "a".into(),
+            label: "LP · Artist · 90%".into(),
+        }])).into());
+        assert_eq!(ui.get_missing_art().row_count(), 1);
+        assert_eq!(ui.get_art_candidates().row_count(), 1);
+        let art_scan = Rc::new(Cell::new(0u32));
+        let recorded_scan = art_scan.clone();
+        ui.on_scan_artwork(move || recorded_scan.set(recorded_scan.get() + 1));
+        ui.invoke_scan_artwork();
+        let found = Rc::new(RefCell::new(None::<String>));
+        let recorded_find = found.clone();
+        ui.on_find_artwork(move |id| *recorded_find.borrow_mut() = Some(id.to_string()));
+        ui.invoke_find_artwork("a".into());
+        let applied = Rc::new(RefCell::new(None::<(String, String)>));
+        let recorded_apply = applied.clone();
+        ui.on_apply_artwork(move |track, candidate| *recorded_apply.borrow_mut() = Some((track.to_string(), candidate.to_string())));
+        ui.invoke_apply_artwork("a".into(), "c1".into());
+        assert_eq!(art_scan.get(), 1);
+        assert_eq!(found.borrow().as_deref(), Some("a"));
+        assert_eq!(applied.borrow().as_ref(), Some(&("a".to_string(), "c1".to_string())));
+
         ui.set_errors(Rc::new(slint::VecModel::from(vec![ErrorRow { message: "Unavailable: test".into() }])).into());
         assert_eq!(ui.get_errors().row_count(), 1);
         let cleared = Rc::new(Cell::new(0u32));

@@ -447,6 +447,22 @@ pub fn should_resync(estimated_ms: u64, audible_ms: u64) -> bool {
     estimated_ms.abs_diff(audible_ms) > 2_000
 }
 
+/// Compact candidate label for the artwork manager: release · artist · year,
+/// with the match score appended.
+pub fn candidate_label(candidate: &luno_core::library::artwork_search::ArtworkCandidate) -> String {
+    let mut parts = Vec::new();
+    for value in [Some(candidate.release.as_str()), Some(candidate.artist.as_str())].into_iter().flatten() {
+        let value = value.trim();
+        if !value.is_empty() {
+            parts.push(value.to_string());
+        }
+    }
+    if let Some(year) = candidate.year.as_deref().map(str::trim).filter(|year| !year.is_empty()) {
+        parts.push(year.to_string());
+    }
+    format!("{} · {}%", parts.join(" · "), candidate.score)
+}
+
 /// Human-readable job detail: current item and the finalizing phase, so a
 /// 95–97% job cannot look stalled.
 pub fn job_detail(job: &luno_core::contracts::types::DownloadJob) -> String {
@@ -804,6 +820,24 @@ mod tests {
         assert_eq!(download_filename("..", "../../escape"), ".. - ..-..-escape.m4a");
         assert!(!download_filename("A", "B\nC").contains('\n'), "control characters are stripped");
         assert_eq!(download_filename("", ""), "download.m4a");
+    }
+
+    #[test]
+    fn artwork_candidate_labels_are_compact_and_skip_blanks() {
+        use luno_core::library::artwork_search::ArtworkCandidate;
+        let candidate = ArtworkCandidate {
+            candidate_id: "c1".into(),
+            source: "musicbrainz".into(),
+            release: "LP".into(),
+            artist: " Artist ".into(),
+            year: Some("1999".into()),
+            score: 90,
+            exact_match: true,
+            artwork_data_url: "data:image/jpeg;base64,x".into(),
+        };
+        assert_eq!(candidate_label(&candidate), "LP · Artist · 1999 · 90%");
+        let blank = ArtworkCandidate { release: " ".into(), artist: String::new(), year: None, score: 40, ..candidate };
+        assert_eq!(candidate_label(&blank), " · 40%");
     }
 
     #[test]

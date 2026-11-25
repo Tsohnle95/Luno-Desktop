@@ -250,9 +250,12 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   through `SaveSettings` (merge semantics, favorites preserved by the engine),
   then live-applies `RegisterRoot` + rescan, `SetVolume`, `SetVideoMode`; the
   media-keys toggle is live-applied by `save_settings`.
-  A7b partial: YouTube cookies-browser preference (empty = unchanged, `none`
-  clears) and an in-memory error log (bounded 200 entries, engine `Error`
-  events, Clear). Sleep timer and the artwork manager remain (A7c).
+  A7b/c done: YouTube cookies-browser preference (empty = unchanged, `none`
+  clears), in-memory error log (bounded 200, Clear), and the artwork manager
+  (scan the active scope for missing covers → MusicBrainz candidate search →
+  apply embedded art). **Sleep timer is not a parity item**: the web shell
+  persists `sleep_timer` in settings but implements no timer; recorded as a
+  future product feature, not migration work.
 - [~] A8 Transfer: export/import v1, drag/drop destination, round-trip with
   Luno Mobile contract fixtures.
   *UI done*: Transfer route (manifest editor, destination, Export/Preview/
@@ -457,6 +460,11 @@ Format: `date | item | evidence`. Append only.
 - 2026-11-24 | A7b partial | cookies-browser setting plumbed through
   `SaveSettings` (`cookie_browser_choice` semantics tested) and an error-log
   route fed by `Event::Error` (cap 200, Clear). 24 native tests.
+- 2026-11-24 | A7c artwork manager | Artwork route: scan the active scope
+  (`missing_artwork_tracks`), search MusicBrainz (`search_artwork_candidates`),
+  apply a candidate (`apply_artwork_candidate`); all off-thread with status.
+  Live scan evidence: 0/200 sampled tracks missing embedded art (library is
+  well-tagged, so the provider path is covered by core tests). 25 native tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
