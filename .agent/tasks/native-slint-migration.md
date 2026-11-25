@@ -716,8 +716,35 @@ Format: `date | item | evidence`. Append only.
 
 ## Completion
 
-- [ ] Acceptance criteria satisfied
-- [ ] Cumulative validation passed
-- [ ] Canonical durable truth updated
-- [ ] Future work transferred to backlog/issues
-- [ ] Final Git state reviewed
+- [ ] Acceptance criteria satisfied — **blocked on owner gates** (push, transfer
+      decision, GUI parity + budgets). Everything automatable is green.
+- [x] Cumulative validation passed — engine 316, native 33, helper 6,
+      `npm run verify` 291 + docs check, `npm run build`, Tauri shell check,
+      bundled macOS app smoke + memory report.
+- [x] Canonical durable truth updated — `AGENTS.md` (two shells, router,
+      commands), `project_brain.md` (engine/shell split, native shell section),
+      `docs/modules/frontend.md`, `docs/modules/playback.md` (media-key seam),
+      `docs/modules/downloads-discovery.md` (native helper), `docs/release/`,
+      `docs/verification/`, `docs/decisions/native-shell-cutover.md`.
+- [x] Future work transferred — the remaining platform/release items and the
+      three owner gates are recorded in this file ("Owner gates").
+- [x] Final Git state reviewed — clean tree; 54 commits since the plan commit;
+      115 files changed (+18.1k/−0.3k) for the native shell, engine split,
+      helper port, packaging, CI and docs.
+
+### Handoff (2026-11-24)
+
+Migration status: **code-complete for parity; pre-cutover.** The native shell
+covers every audited web surface, the engine is UI-independent, and the
+automated gates are green. Remaining work needs hardware, credentials, or a
+product decision:
+
+1. Push → CI matrix (`native-desktop.yml`) proves Windows/Linux compilation,
+   artifact builds, and the helper tests on all three runners.
+2. Transfer decision → NFKC-fold ids or relax the v1 ref pattern with Mobile;
+   then `--transfer-export` and a live transfer round-trip can be validated.
+3. GUI runs → visual parity, media-key/Now Playing behaviour, and release-build
+   budgets (the 44.6 MB headless floor is the baseline).
+4. Platform/release → SMTC/MPRIS implementations, per-platform pinned binaries
+   and worker builds, MSI/deb/AppImage, Developer ID signing/notarization,
+   auto-update, then the `com.ty.luno` cutover per the decision record.
