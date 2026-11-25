@@ -5,7 +5,8 @@
 # Luno Desktop
 
 A macOS music player for your local library, playlists, and music discovery.
-Built with React, TypeScript, Tauri 2, and Rust.
+Built with a Rust engine and, during the shell migration, two front ends: the
+shipped React + Tauri 2 shell and the native Slint shell that replaces it.
 
 [![Desktop CI](https://github.com/Tsohnle95/Luno-Desktop/actions/workflows/desktop-tauri-foundation.yml/badge.svg?branch=main)](https://github.com/Tsohnle95/Luno-Desktop/actions/workflows/desktop-tauri-foundation.yml)
 
@@ -42,7 +43,8 @@ managed media binaries required by production bundles.
 
 ```bash
 npm ci
-npm run tauri -- dev
+npm run tauri -- dev                       # shipped React/Tauri shell
+cargo run --manifest-path apps/luno-native/Cargo.toml   # native Slint shell
 ```
 
 `npm run dev` starts the frontend alone; use the Tauri command above for
@@ -52,7 +54,9 @@ the desktop runtime and native playback.
 
 ```bash
 npm run verify
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path crates/luno-core/Cargo.toml
+cargo test --manifest-path apps/luno-native/Cargo.toml
+cargo test --manifest-path crates/luno-download-helper/Cargo.toml
 npm run build
 ```
 
@@ -62,9 +66,15 @@ the release owner's Apple credentials.
 
 ## Architecture
 
+- `crates/luno-core/` — Rust engine: scanning, persistence, playback, queue,
+  downloads, discovery, previews, artwork, video, transfer (Tauri-free).
 - `src/` — React UI, typed bridge, state projections, and frontend tests.
-- `src-tauri/` — Rust commands, persistence, migration, scanning, playback,
-  downloads, discovery, artwork, video, and release runtime.
+- `src-tauri/` — Tauri 2 shell over the engine (shipped today, retired at the
+  cutover).
+- `apps/luno-native/` — native Slint shell over the same engine (migration
+  target; [cutover plan](docs/decisions/native-shell-cutover.md)).
+- `crates/luno-download-helper/` — native replacement for the POSIX download
+  helper, used by the native bundle.
 - `contracts/library-export/v1/` — path-free shared library-transfer schema and
   fixtures.
 - `release/`, `release-input/`, `scripts/` — reviewed binary provisioning,
