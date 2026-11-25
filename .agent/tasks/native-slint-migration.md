@@ -79,28 +79,37 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
 - [ ] P0.1 **License decision (release gate).** Slint is GPLv3-or-commercial;
   the repo has no LICENSE file. Dev spikes are fine; distribution requires
   GPL-compatible source release OR a commercial license. Owner decision.
-- [~] P0.2 **Pin toolkit + renderers.** `slint = "1.19.1"` (verified on
-  crates.io). Production renderer: femtovg (GL). Software renderer kept only
-  as a benchmark variant. Alternative candidate if Slint fails the gate:
-  egui 0.37 (MIT/Apache, no license gate).
+- [x] P0.2 **Pin toolkit + renderers.** `slint = "1.19.1"` (verified on
+  crates.io). Default feature set already bundles `renderer-femtovg` AND
+  `renderer-software`; femtovg is the runtime default, software selectable via
+  `SLINT_BACKEND=winit-software` for the benchmark. Alternative if Slint fails
+  the gate: egui 0.37 (MIT/Apache, no license gate).
 - [ ] P0.3 **Accessibility spike.** Verify AccessKit coverage in Slint on
   macOS/Windows/Linux (focus, roles, screen-reader output) against the
   checklist in `docs/verification/desktop.md` (new native section).
-- [ ] P0.4 **Baseline benchmark harness.** `scripts/bench-memory.sh` measuring
+- [~] P0.4 **Baseline benchmark harness.** `scripts/bench-memory.sh` measuring
   RSS, peak RSS, CPU and frame time for: idle, library scroll, playback,
   video open, download. Record current Tauri numbers as the control
   (owner-provided: ~421 MB total across 5 processes).
 - [ ] P0.5 **Budgets + reference library** frozen in this file (see Acceptance).
-- [ ] P0.6 **Spike app** compiles and opens a window with `AppState` wired
+- [~] P0.6 **Spike app** compiles and opens a window with `AppState` wired
   (library snapshot + play/pause) on macOS; renderer feature sets recorded.
+  *Compile+link proven* (`apps/luno-native`, see progress log); the window has
+  not been opened yet — launching a GUI from the agent shell is deferred to an
+  owner run.
 - [ ] P0.7 **Go/no-go review** against budgets with the spike measurements.
 
 ### Phase 1 — Core extraction (UI-independent)
 
 - [ ] P1.1 Workspace layout: `crates/luno-core`, `crates/luno-ui-slint`,
   `apps/luno-native`; `src-tauri` depends on `luno-core`.
-- [ ] P1.2 Remove Tauri types from core (`tauri::Manager`, app paths, window
+- [~] P1.2 Remove Tauri types from core (`tauri::Manager`, app paths, window
   events) behind `Platform` (paths, dialogs, media session, single-instance).
+  *Scoped by inventory (2026-11-24): only 7 `tauri` references outside
+  `src/main.rs` — six in `video/stream.rs` (protocol response builder) and one
+  doc comment in `process/ytdlp_worker.rs`. `AppState::new` already takes no
+  Tauri types, so extraction is crate layout + `stream.rs` behind a trait, not
+  a logic rewrite.*
 - [ ] P1.3 Typed in-process API: replace JSON `Value` command/event payloads
   with typed requests/events for in-process consumers; keep the JSON codec
   for the Tauri bridge and mobile transfer.
@@ -207,8 +216,18 @@ Format: `date | item | evidence`. Append only.
 - 2026-11-24 | task created | baseline: Tauri ~421 MB across 5 processes
   (owner screenshot); Slint 1.19.1 on crates.io; no LICENSE file in repo;
   toolchain Node 26 / Rust stable; engine 313 lib tests green.
-- 2026-11-24 | P0.2 partial | `slint = "1.19.1"` pinned; renderer split chosen
-  (femtovg production, software benchmark).
+- 2026-11-24 | P0.2 done | Slint 1.19.1 default features verified to include
+  `renderer-femtovg` (default) + `renderer-software` (benchmark); pinned in
+  `apps/luno-native/Cargo.toml`.
+- 2026-11-24 | P0.6 partial | `apps/luno-native` compiles and links the engine
+  (`luno_desktop_lib::state::AppState::new`, `library()` snapshot) with **no
+  Tauri runtime and no webview**; window launcher left for an owner run.
+- 2026-11-24 | P1.2 scoped | engine inventory: 7 Tauri references outside
+  `src/main.rs` (six `tauri::http::Response` uses in `video/stream.rs`, one doc
+  comment); `AppState::new` is Tauri-free — the core is already portable.
+- 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
+  + CPU + optional `footprint`); cannot be self-tested inside the agent
+  sandbox because `ps` process enumeration is denied there — owner run needed.
 
 ## Completion
 

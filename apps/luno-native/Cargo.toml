@@ -1,0 +1,15 @@
+[package]
+name = "luno-native"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Luno native desktop shell (Rust core + Slint) — migration spike"
+
+[dependencies]
+# Pinned per .agent/tasks/native-slint-migration.md (P0.2).
+# Production renderer: femtovg (default feature set).
+slint = "1.19.1"
+
+# Spike: prove the engine links and runs without a Tauri runtime.
+# P1 replaces this with `luno-core` (Tauri-free crate).
+luno-desktop = { path = "../../src-tauri" }
