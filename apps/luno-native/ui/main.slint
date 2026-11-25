@@ -21,6 +21,9 @@ export component MainWindow inherits Window {
     in property <bool> playing: false;
     in property <string> status: "";
 
+    // Pure from Slint's perspective: reads the texture cache, never writes UI
+    // state. Lets each row resolve its cover during binding evaluation.
+    pure callback artwork-for(string) -> image;
     callback play-track(string);
     callback toggle-play();
     callback next-track();
@@ -72,6 +75,18 @@ export component MainWindow inherits Window {
                         font-size: 12px;
                         width: 28px;
                         vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 4px;
+                        background: #282828;
+                        Image {
+                            source: root.artwork-for(row.id);
+                            width: 36px;
+                            height: 36px;
+                            image-fit: cover;
+                        }
                     }
                     VerticalLayout {
                         alignment: center;

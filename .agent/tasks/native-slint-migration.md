@@ -158,11 +158,17 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   transport dispatches `Pause`/`Resume`/`Next`/`Previous`; a 150 ms Slint
   timer drains typed `Event`s (`PlaybackSnapshot` → now-playing + playing
   state) and acknowledges them. No JSON, no webview.
-- [ ] P3.4 Artwork grid/mosaic parity.
+- [~] P3.4 Artwork grid/mosaic parity.
+  *Row artwork done*: each list row resolves a 36 px tile through
+  `pure callback artwork-for(id)` → core `track_artwork_image(id, 256)` →
+  `slint::Image` RGBA texture, cached in a 32 MiB byte-budget LRU
+  (`apps/luno-native/src/artwork.rs`). Mosaics/hero surfaces still pending.
 - [~] P3.5 Slice benchmark vs control; parity checklist rows A1–A3.
   Engine-only baseline measured: `luno-native --self-check` on the owner's
   4,317-track library → 35.6 MB peak RSS, 0.12 s warm start (debug build).
-  Full GUI benchmark still requires an owner run.
+  With the artwork probe (16/20 first rows decoded, 390 KB raw bytes) the
+  same headless run peaks at 45.9 MB. Full GUI benchmark still requires an
+  owner run.
 - [~] P3.6 Headless/screenshot UI tests (Slint testing harness) + model tests.
   *Foundation proven early (2026-11-24): `i-slint-backend-testing`
   `init_no_event_loop()` instantiates the component with no display and
@@ -288,6 +294,11 @@ Format: `date | item | evidence`. Append only.
 - 2026-11-24 | P3.5 partial | engine-only peak RSS 35.6 MB and 0.12 s warm
   start for 4,317 tracks (debug binary, no UI): the engine is not the memory
   problem; the webview was.
+- 2026-11-24 | P3.4 partial | row artwork: `pure callback artwork-for(id)` in
+  `ui/main.slint` resolves a 36 px tile from core raw bytes (256 px) via
+  `track_artwork_image`, decoded to RGBA and cached in a 32 MiB texture LRU.
+  Tests: JPEG decode + texture budget eviction; headless probe decodes 16/20
+  first rows of the real library (390 KB raw bytes).
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

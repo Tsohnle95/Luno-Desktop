@@ -5,7 +5,9 @@
 //! Artwork surfaces follow in P3.4.
 
 mod app;
+mod artwork;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -59,6 +61,22 @@ fn main() -> Result<(), slint::PlatformError> {
         println!("self-check ok: {} tracks from {}", rows.len(), music_root.display());
         if let Some(first) = rows.first() {
             println!("first row: {} — {}", first.title, first.artist);
+        }
+        // Prove the raw-artwork path end to end (core extraction → decode)
+        // without a window.
+        #[cfg(target_os = "macos")]
+        {
+            let sample = rows.len().min(20);
+            let mut decoded = 0;
+            let mut bytes_total = 0usize;
+            for row in rows.iter().take(sample) {
+                let Some(raw) = state.track_artwork_image(&row.id, luno_core::library::artwork::ROW_ARTWORK_DIM) else { continue };
+                bytes_total += raw.bytes.len();
+                if artwork::decode(&raw.bytes).is_some() {
+                    decoded += 1;
+                }
+            }
+            println!("artwork: {decoded}/{sample} first rows decoded ({bytes_total} raw bytes)");
         }
         return Ok(());
     }
@@ -117,6 +135,14 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.on_previous_track(move || app::transport(&state, Command::Previous));
     }
 
+    // Row artwork: raw 256 px bytes from the core, decoded once into a
+    // budgeted texture cache (no base64, no webview decoder).
+    {
+        let state = state.clone();
+        let textures = Rc::new(RefCell::new(artwork::ArtworkTextures::new(artwork::TEXTURE_BUDGET_BYTES)));
+        ui.on_artwork_for(move |id| textures.borrow_mut().for_track(&state, id.as_str()));
+    }
+
     // Typed-event pump: no JSON, no webview bridge.
     {
         let state = state.clone();
@@ -160,6 +186,10 @@ mod tests {
         ];
         ui.set_tracks(Rc::new(slint::VecModel::from(rows)).into());
         assert_eq!(ui.get_tracks().row_count(), 2);
+
+        ui.on_artwork_for(|_| slint::Image::default());
+        let empty = ui.invoke_artwork_for("missing".into());
+        assert_eq!((empty.size().width, empty.size().height), (0, 0));
 
         let played = Rc::new(RefCell::new(None::<String>));
         let recorded = played.clone();

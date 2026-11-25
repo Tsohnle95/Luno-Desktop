@@ -3856,6 +3856,17 @@ impl AppState {
         Ok(self.artwork.artwork(track_id))
     }
 
+    /// Raw display artwork (no base64) for in-process renderers. macOS-only
+    /// until the embedded-art extractor covers the other platforms (P2.3/P5).
+    #[cfg(target_os = "macos")]
+    pub fn track_artwork_image(
+        &self,
+        track_id: &str,
+        dim: u32,
+    ) -> Option<crate::library::artwork::ArtworkImage> {
+        self.artwork.artwork_image(track_id, dim)
+    }
+
     pub fn set_artwork_cache_directory(&self, path: PathBuf) -> Result<(), String> {
         self.artwork.set_cache_directory(path)
     }

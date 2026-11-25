@@ -16,6 +16,8 @@ slint = { version = "1.19.1", features = ["accessibility"] }
 # Spike: prove the engine links and runs without a Tauri runtime.
 # P1 replaces this with `luno-core` (Tauri-free crate).
 luno-core = { path = "../../crates/luno-core" }
+# JPEG/PNG decode for the 256 px artwork textures.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [dev-dependencies]
 # Headless platform so UI wiring is testable without a display (CI-safe).
