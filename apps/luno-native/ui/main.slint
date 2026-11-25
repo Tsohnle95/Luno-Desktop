@@ -307,6 +307,9 @@ export component MainWindow inherits Window {
     in property <string> collection-subtitle: "";
     in property <[TrackRow]> collection-rows: [];
     in property <[TrackRow]> recent-rows: [];
+    in property <[TrackRow]> home-recent: [];
+    in property <[TrackRow]> home-favorites: [];
+    in property <string> home-summary: "";
     in property <TrackRow> song: { id: "", title: "", artist: "", album: "", favorite: false };
     in property <string> collection-art-id: "";
     // "" | "create" | "delete" | "add"
@@ -355,6 +358,7 @@ export component MainWindow inherits Window {
     callback select-sync-source(string, string, string);
     callback refresh-recent();
     callback clear-recent();
+    callback refresh-home();
     callback open-song(string);
     callback submit-name(string);
     callback confirm-delete(string);
@@ -527,6 +531,58 @@ export component MainWindow inherits Window {
                 }
 
                 // Track list
+                // Home: counts, recent and favorites.
+                if root.route == "home" : Rectangle {
+                    background: #121212;
+                    VerticalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        padding-top: 18px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { text: "Home"; color: #ffffff; font-size: 22px; font-weight: 700; }
+                            Text { text: root.home-summary; color: #b3b3b3; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                            Button { text: "Library"; clicked => { root.route = "library"; } }
+                        }
+                        Text { text: "Recently played"; color: #b3b3b3; font-size: 12px; font-weight: 700; }
+                        ListView {
+                            height: 240px;
+                            for row[i] in root.home-recent : TrackEntry {
+                                index: i;
+                                track: row;
+                                art: root.artwork-for(row.id);
+                                picked => { root.play-track(row.id); }
+                                menu => {
+                                    root.menu-track = row.id;
+                                    root.menu-title = row.title;
+                                    root.menu-artist = row.artist;
+                                    root.menu-album = row.album;
+                                }
+                                open-artist => { root.open-collection("artist", row.artist); }
+                                open-album => { root.open-collection("album", row.album); }
+                            }
+                        }
+                        Text { text: "Favorites"; color: #b3b3b3; font-size: 12px; font-weight: 700; }
+                        ListView {
+                            for row[i] in root.home-favorites : TrackEntry {
+                                index: i;
+                                track: row;
+                                art: root.artwork-for(row.id);
+                                picked => { root.play-track(row.id); }
+                                menu => {
+                                    root.menu-track = row.id;
+                                    root.menu-title = row.title;
+                                    root.menu-artist = row.artist;
+                                    root.menu-album = row.album;
+                                }
+                                open-artist => { root.open-collection("artist", row.artist); }
+                                open-album => { root.open-collection("album", row.album); }
+                            }
+                        }
+                    }
+                }
+
                 // Song page: hero artwork, metadata and the track's actions.
                 if root.route == "song" : Rectangle {
                     background: #121212;

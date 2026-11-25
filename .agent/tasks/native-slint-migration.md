@@ -340,7 +340,9 @@ The web shell ships these surfaces the native shell does not have yet:
       Issue candidates: per-issue "Candidates" opens `PlaylistSyncCandidates`
       and "Use this" applies `PlaylistSyncSelectSource`.
 - [x] Recent view (`GetRecent`): header entry, rows via `TrackEntry`,
-      click-to-play, Clear. Home summary remains.
+      click-to-play, Clear.
+- [x] Home summary: counts + recently played + favorites, shared row map and
+      `TrackEntry`; header entry.
 - [x] Song page: 200 px hero artwork, title/artist/album, Play, Favorite,
       Edit metadata, Delete, artist/album links. (Video stays a global pane.)
 - [x] Playlist delete final-copy review: `DeletePlaylist` result drives the same
@@ -607,6 +609,10 @@ Format: `date | item | evidence`. Append only.
   (`PlaylistSyncCandidates`) and "Use this" (`PlaylistSyncSelectSource`), both
   off the UI thread. Per-sync auth is covered by the existing global
   cookies-browser setting (the web dialog only pre-sets it). 32 native tests.
+- 2026-11-24 | A10 home | Home pane: library/playlist/favorite counts,
+  recently played (top 10) and favorites, using the shared row map and
+  TrackEntry; header entry. A10 parity audit is now fully closed. 32 native
+  tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

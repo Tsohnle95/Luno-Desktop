@@ -1219,6 +1219,40 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    // Home summary: counts, recently played and favorites from the snapshot.
+    {
+        let state = state.clone();
+        let snapshot = snapshot.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_refresh_home(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let rows = library_rows_by_id(&snapshot.borrow());
+            let favorites: Vec<TrackRow> = rows.values().filter(|row| row.favorite).take(20).cloned().collect();
+            let summary = format!(
+                "{} tracks · {} playlists · {} favorites",
+                rows.len(),
+                snapshot.borrow().playlists.len(),
+                rows.values().filter(|row| row.favorite).count()
+            );
+            ui.set_home_summary(summary.as_str().into());
+            ui.set_home_favorites(Rc::new(slint::VecModel::from(favorites)).into());
+            let outcome: Result<Vec<String>, String> = state.dispatch(CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "native-home-recent".into(),
+                command: Command::GetRecent,
+            }).map_err(|error| error.message.clone())
+              .and_then(|value| {
+                  serde_json::from_value::<Vec<serde_json::Value>>(value)
+                      .map_err(|error| format!("bad recent payload: {error}"))
+                      .map(|entries| entries.iter().filter_map(|entry| entry.as_str().map(str::to_owned)).collect())
+              });
+            if let Ok(ids) = outcome {
+                let rows: Vec<TrackRow> = ids.iter().take(10).filter_map(|id| rows.get(id).cloned()).collect();
+                ui.set_home_recent(Rc::new(slint::VecModel::from(rows)).into());
+            }
+        });
+    }
+
     // Sync candidates: ask the engine for alternate sources and pick one.
     {
         let state = state.clone();
@@ -1334,19 +1368,7 @@ fn main() -> Result<(), slint::PlatformError> {
                       .map_err(|error| format!("bad recent payload: {error}"))
                       .map(|entries| entries.iter().filter_map(|entry| entry.as_str().map(str::to_owned)).collect())
               });
-            let rows_by_id: std::collections::HashMap<String, TrackRow> = app::track_rows(&snapshot.borrow())
-                .into_iter()
-                .map(|row| {
-                    let id = row.id.clone();
-                    (id, TrackRow {
-                        id: row.id.as_str().into(),
-                        title: row.title.as_str().into(),
-                        artist: row.artist.as_str().into(),
-                        album: row.album.as_str().into(),
-                        favorite: row.favorite,
-                    })
-                })
-                .collect();
+            let rows_by_id = library_rows_by_id(&snapshot.borrow());
             match outcome {
                 Ok(ids) => {
                     let rows: Vec<TrackRow> = ids.iter().filter_map(|id| rows_by_id.get(id).cloned()).collect();
@@ -2365,6 +2387,25 @@ struct SyncLogRow {
     reason: Option<String>,
 }
 
+fn library_rows_by_id(snapshot: &LibrarySnapshot) -> std::collections::HashMap<String, TrackRow> {
+    app::track_rows(snapshot)
+        .into_iter()
+        .map(|row| {
+            let id = row.id.clone();
+            (
+                id,
+                TrackRow {
+                    id: row.id.as_str().into(),
+                    title: row.title.as_str().into(),
+                    artist: row.artist.as_str().into(),
+                    album: row.album.as_str().into(),
+                    favorite: row.favorite,
+                },
+            )
+        })
+        .collect()
+}
+
 fn queued_job_id() -> String {
     format!(
         "native-dl-{}",
@@ -2783,6 +2824,14 @@ mod tests {
         assert_eq!(opened_song.borrow().as_deref(), Some("s1"));
         ui.set_song(TrackRow { id: "s1".into(), title: "Song".into(), artist: "Artist".into(), album: "Album".into(), favorite: true });
         assert_eq!(ui.get_song().title, "Song");
+
+        ui.set_home_summary("10 tracks · 2 playlists · 3 favorites".into());
+        assert_eq!(ui.get_home_summary(), "10 tracks · 2 playlists · 3 favorites");
+        let home_refreshed = Rc::new(Cell::new(0u32));
+        let recorded_home = home_refreshed.clone();
+        ui.on_refresh_home(move || recorded_home.set(recorded_home.get() + 1));
+        ui.invoke_refresh_home();
+        assert_eq!(home_refreshed.get(), 1);
 
         ui.set_recent_rows(Rc::new(slint::VecModel::from(vec![TrackRow {
             id: "r1".into(),
