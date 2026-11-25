@@ -22,6 +22,8 @@ fi
 
 echo "Building the native shell (release)…"
 cargo build --release --manifest-path "$REPO/apps/luno-native/Cargo.toml"
+echo "Building the native download helper (release)…"
+cargo build --release --manifest-path "$REPO/crates/luno-download-helper/Cargo.toml"
 test -x "$BINARY"
 
 echo "Assembling $APP"
@@ -29,9 +31,11 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
 cp "$BINARY" "$APP/Contents/MacOS/Luno Native"
 cp "$REPO/src-tauri/icons/icon.icns" "$APP/Contents/Resources/AppIcon.icns"
-for name in ffmpeg ffprobe yt-dlp luno-download-helper; do
+for name in ffmpeg ffprobe yt-dlp; do
   cp -p "$REPO/src-tauri/resources/bin/$name" "$APP/Contents/Resources/bin/$name"
 done
+# The native helper replaces the POSIX shell script (Windows/Linux parity).
+cp "$REPO/crates/luno-download-helper/target/release/luno-download-helper" "$APP/Contents/Resources/bin/luno-download-helper"
 cp -R "$REPO/src-tauri/resources/bin/luno-ytdlp-worker" "$APP/Contents/Resources/bin/"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 

@@ -37,6 +37,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Engine tests
         run: cargo test --manifest-path crates/luno-core/Cargo.toml
+      - name: Download helper contract tests
+        run: cargo test --manifest-path crates/luno-download-helper/Cargo.toml
 
   native:
     name: Native shell (${{ matrix.os }})

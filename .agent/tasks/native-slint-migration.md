@@ -524,6 +524,13 @@ Format: `date | item | evidence`. Append only.
   bin dir against the platform manifest (sha256, exec bit, onedir entry point);
   portable packaging now verifies before copying. Evidence: macOS verifies
   (incl. the onedir worker), windows/linux refuse with the reason.
+- 2026-11-24 | native download helper | `crates/luno-download-helper` ports the
+  POSIX shell helper (identical yt-dlp argument vector, preview byte counters,
+  staging + single-output move, inherited stdout, symlink refusal). 6 contract
+  tests against a stub yt-dlp; the macOS bundle now ships the Rust binary.
+  Live parity run: `exit=0`, M4A with aac audio + mjpeg artwork, 2
+  `LUNO_PROGRESS=` lines parsed. The shell script stays for legacy Tauri
+  bundles. Remaining Windows gap narrows to pinned yt-dlp/ffmpeg/worker builds.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

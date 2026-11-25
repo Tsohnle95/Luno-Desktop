@@ -5,6 +5,19 @@ preview sessions, the bundled FFmpeg/yt-dlp toolchain, process
 supervision, and the background task registry. It owns everything that
 fetches from outside the local library.
 
+## Download helper
+
+The helper the engine invokes is a Rust binary
+(`crates/luno-download-helper`) that mirrors the original POSIX shell
+script's contract: it builds the reviewed yt-dlp argument vector, keeps the
+download inside `<destination>/.luno-download-staging/<name>.<pid>/`, moves the
+single produced file into place, and inherits stdout so the engine still parses
+`LUNO_PROGRESS=` / `LUNO_BYTES=` lines. The script remains in
+`src-tauri/resources/bin/` for legacy Tauri bundles; the native bundle ships
+the binary. `crates/luno-download-helper/tests/contract.rs` pins the argument
+vector, preview mode, staging cleanup, exit codes and the symlink refusal
+against a stub yt-dlp.
+
 ## What this owns
 
 - Download jobs: search, staging, validation, atomic promotion, retry,

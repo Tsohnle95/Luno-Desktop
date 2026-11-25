@@ -1,0 +1,10 @@
+[package]
+name = "luno-download-helper"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Native replacement for the POSIX shell download helper (Windows/Linux parity)"
+
+[[bin]]
+name = "luno-download-helper"
+path = "src/main.rs"
