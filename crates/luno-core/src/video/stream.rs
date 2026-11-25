@@ -142,55 +142,79 @@ pub fn plan_response(method: &str, range_header: Option<&str>, total_len: u64) -
     clamped_window(start, requested_end, total_len)
 }
 
+/// Neutral response produced by the core. The Tauri shell maps it into
+/// `tauri::http::Response`; a native UI can serve files directly and never
+/// touches this type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamResponse {
+    pub status: u16,
+    pub headers: Vec<(&'static str, String)>,
+    pub body: Vec<u8>,
+}
+
+impl StreamResponse {
+    fn empty(status: u16) -> Self {
+        Self { status, headers: Vec::new(), body: Vec::new() }
+    }
+    pub fn status(&self) -> u16 {
+        self.status
+    }
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+    pub fn body(&self) -> &[u8] {
+        &self.body
+    }
+}
+
 /// Full handler for one scheme request: containment → metadata → plan →
-/// headers + bounded body read. Lives in the lib (not `main.rs`) so the
-/// whole path is covered by deterministic file-backed tests; main.rs only
-/// spawns this onto the async runtime and hands the response to wry.
+/// headers + bounded body read. Lives in the core (not the shell) so the
+/// whole path is covered by deterministic file-backed tests.
 pub fn response_for(
     video_root: &Path,
     method: &str,
     request_path: &str,
     range_header: Option<&str>,
-) -> tauri::http::Response<Vec<u8>> {
+) -> StreamResponse {
     use std::io::{Read, Seek, SeekFrom};
 
-    let empty = |status: u16| {
-        tauri::http::Response::builder().status(status).body(Vec::new()).unwrap()
-    };
-
     // Containment FIRST: canonicalize + starts_with(video store), mp4 only.
-    let Some(path) = resolve_stored_video(video_root, request_path) else { return empty(404) };
-    let Ok(metadata) = std::fs::metadata(&path) else { return empty(404) };
+    let Some(path) = resolve_stored_video(video_root, request_path) else { return StreamResponse::empty(404) };
+    let Ok(metadata) = std::fs::metadata(&path) else { return StreamResponse::empty(404) };
     let total_len = metadata.len();
 
     match plan_response(method, range_header, total_len) {
-        BodyPlan::Head { total_len } => tauri::http::Response::builder()
-            .status(200)
-            .header("Content-Type", "video/mp4")
-            .header("Accept-Ranges", "bytes")
-            .header("Content-Length", total_len.to_string())
-            .body(Vec::new())
-            .unwrap(),
-        BodyPlan::NotSatisfiable { total_len } => tauri::http::Response::builder()
-            .status(416)
-            .header("Content-Range", format!("bytes */{total_len}"))
-            .body(Vec::new())
-            .unwrap(),
-        BodyPlan::Window { status, start, end, .. } => {
-            let Ok(mut file) = std::fs::File::open(&path) else { return empty(404) };
-            if file.seek(SeekFrom::Start(start)).is_err() { return empty(404) }
+        BodyPlan::Head { total_len } => StreamResponse {
+            status: 200,
+            headers: vec![
+                ("Content-Type", "video/mp4".into()),
+                ("Accept-Ranges", "bytes".into()),
+                ("Content-Length", total_len.to_string()),
+            ],
+            body: Vec::new(),
+        },
+        BodyPlan::NotSatisfiable { total_len } => StreamResponse {
+            status: 416,
+            headers: vec![("Content-Range", format!("bytes */{total_len}"))],
+            body: Vec::new(),
+        },
+        BodyPlan::Window { status, start, end, total_len } => {
+            let Ok(mut file) = std::fs::File::open(&path) else { return StreamResponse::empty(404) };
+            if file.seek(SeekFrom::Start(start)).is_err() { return StreamResponse::empty(404) }
             let mut buffer = vec![0u8; (end - start + 1) as usize];
-            if file.read_exact(&mut buffer).is_err() { return empty(404) }
-            match tauri::http::Response::builder()
-                .status(status)
-                .header("Content-Type", "video/mp4")
-                .header("Accept-Ranges", "bytes")
-                .header("Content-Range", format!("bytes {start}-{end}/{total_len}"))
-                .header("Content-Length", buffer.len().to_string())
-                .body(buffer)
-            {
-                Ok(response) => response,
-                Err(_) => empty(500),
+            if file.read_exact(&mut buffer).is_err() { return StreamResponse::empty(404) }
+            StreamResponse {
+                status,
+                headers: vec![
+                    ("Content-Type", "video/mp4".into()),
+                    ("Accept-Ranges", "bytes".into()),
+                    ("Content-Range", format!("bytes {start}-{end}/{total_len}")),
+                    ("Content-Length", buffer.len().to_string()),
+                ],
+                body: buffer,
             }
         }
     }
@@ -302,31 +326,31 @@ mod stream_tests {
         // No Range header → small 206 prefix window with Content-Range…
         let response = get(None);
         assert_eq!(response.status(), 206);
-        assert_eq!(response.headers()["Content-Range"].to_str().unwrap(), format!("bytes 0-{}/100", CHUNK_LEN.min(100) - 1));
-        assert_eq!(response.headers()["Accept-Ranges"], "bytes");
+        assert_eq!(response.header("Content-Range").unwrap(), format!("bytes 0-{}/100", CHUNK_LEN.min(100) - 1));
+        assert_eq!(response.header("Accept-Ranges").unwrap(), "bytes");
         // …and the body bytes are the real file prefix.
-        assert_eq!(*response.body(), body[..(CHUNK_LEN.min(100) as usize)]);
+        assert_eq!(response.body(), &body[..(CHUNK_LEN.min(100) as usize)]);
 
         // Bounded middle window returns exactly those file bytes.
         let response = get(Some("bytes=10-19"));
         assert_eq!(response.status(), 206);
-        assert_eq!(response.headers()["Content-Range"].to_str().unwrap(), "bytes 10-19/100");
-        assert_eq!(*response.body(), body[10..20]);
+        assert_eq!(response.header("Content-Range").unwrap(), "bytes 10-19/100");
+        assert_eq!(response.body(), &body[10..20]);
 
         // Suffix window tails the file.
         let response = get(Some("bytes=-7"));
-        assert_eq!(*response.body(), body[93..]);
+        assert_eq!(response.body(), &body[93..]);
 
         // HEAD advertises the size with no body.
         let response = response_for(&root, "HEAD", &url, None);
         assert_eq!(response.status(), 200);
-        assert_eq!(response.headers()["Content-Length"].to_str().unwrap(), "100");
+        assert_eq!(response.header("Content-Length").unwrap(), "100");
         assert!(response.body().is_empty());
 
         // Start past EOF → 416 advertising the length.
         let response = get(Some("bytes=500-"));
         assert_eq!(response.status(), 416);
-        assert_eq!(response.headers()["Content-Range"].to_str().unwrap(), "bytes */100");
+        assert_eq!(response.header("Content-Range").unwrap(), "bytes */100");
 
         // Anything outside the store is a plain 404 — never served.
         let outside = std::env::temp_dir().join(format!("luno-stream-e2e-out-{}.mp4", std::process::id()));

@@ -2443,8 +2443,7 @@ exit 1
             CommandEnvelope { version: CONTRACT_VERSION, request_id: request_id.into(), command: cmd }
         }
         let state = AppState::new(8);
-        let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-        let bin = std::path::PathBuf::from(&manifest_dir).join("resources").join("bin");
+        let bin = crate::test_support::resources_bin();
         let video_root = std::env::temp_dir().join(format!("luno-video-mode-e2e-{}", std::process::id()));
         state.set_video_runtime(video_root.clone(), Some(bin.join("yt-dlp")), Some(bin.clone()));
 
@@ -2500,8 +2499,7 @@ exit 1
             CommandEnvelope { version: CONTRACT_VERSION, request_id: request_id.into(), command: cmd }
         }
         let state = AppState::new(4);
-        let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-        let bin = std::path::PathBuf::from(&manifest_dir).join("resources").join("bin");
+        let bin = crate::test_support::resources_bin();
         assert!(bin.join("yt-dlp").is_file(), "bundled yt-dlp missing");
         let video_root = std::env::temp_dir().join(format!("luno-video-e2e-{}", std::process::id()));
         state.set_video_runtime(video_root.clone(), Some(bin.join("yt-dlp")), Some(bin.clone()));

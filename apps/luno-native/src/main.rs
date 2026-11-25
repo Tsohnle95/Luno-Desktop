@@ -31,7 +31,7 @@ slint::slint! {
 
 fn main() -> Result<(), slint::PlatformError> {
     // Engine is Tauri-free: it links into this process with no webview.
-    let state = luno_desktop_lib::state::AppState::new(2);
+    let state = luno_core::state::AppState::new(2);
     let library = state.library();
     let status = format!(
         "engine online: {} tracks · {} playlists",

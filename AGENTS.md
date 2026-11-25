@@ -26,7 +26,7 @@ npm ci
 npm run typecheck
 npm test                                   # vitest: src/test/**
 npm run verify                             # typecheck + tests + docs check
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path crates/luno-core/Cargo.toml
 npm run build                              # tsc + vite build
 npx tauri build                            # production bundle (macOS)
 ./scripts/verify-desktop-bundle.sh "src-tauri/target/release/bundle/macos/Luno Desktop.app"
@@ -42,26 +42,26 @@ signing/notarization verify only in CI.
 
 | Area | Implementation | Responsibility |
 |---|---|---|
-| Bridge + contracts | `src/shared/contracts.ts`, `src/app/bridge.ts`, `src-tauri/src/contracts/`, `src-tauri/src/state.rs`, `src-tauri/src/main.rs` | Typed commands/events, AppState dispatch, transfer v1 codec |
+| Bridge + contracts | `src/shared/contracts.ts`, `src/app/bridge.ts`, `crates/luno-core/src/contracts/`, `crates/luno-core/src/state.rs`, `src-tauri/src/main.rs` | Typed commands/events, AppState dispatch, transfer v1 codec |
 | Frontend | `src/app/`, `src/views/`, `src/components/`, `src/state/` | Shell/routes, views, projections, bounded caches |
-| Library + persistence | `src-tauri/src/library/`, `src-tauri/src/persistence/`, `src-tauri/src/migration/`, `src-tauri/src/domain/` | Scanning, identity keys, mutations, artwork, compat readers |
-| Playback + video | `src-tauri/src/playback/`, `src-tauri/src/video/`, `src-tauri/src/media_keys.rs`, `src-tauri/src/platform/` | Queue policy, clock, audio backend, video pipeline, media keys |
-| Downloads + discovery | `src-tauri/src/download/`, `src-tauri/src/discovery/`, `src-tauri/src/preview/`, `src-tauri/src/process/`, `src-tauri/src/runtime/` | Downloader, recommendations, previews, managed binaries, tasks |
-| Transfer contract | `contracts/library-export/v1/`, `src-tauri/src/transfer/` | Path-free v1 export manifest shared with Luno Mobile |
+| Library + persistence | `crates/luno-core/src/library/`, `crates/luno-core/src/persistence/`, `crates/luno-core/src/migration/`, `crates/luno-core/src/domain/` | Scanning, identity keys, mutations, artwork, compat readers |
+| Playback + video | `crates/luno-core/src/playback/`, `crates/luno-core/src/video/`, `crates/luno-core/src/media_keys.rs`, `crates/luno-core/src/platform/` | Queue policy, clock, audio backend, video pipeline, media keys |
+| Downloads + discovery | `crates/luno-core/src/download/`, `crates/luno-core/src/discovery/`, `crates/luno-core/src/preview/`, `crates/luno-core/src/process/`, `crates/luno-core/src/runtime/` | Downloader, recommendations, previews, managed binaries, tasks |
+| Transfer contract | `contracts/library-export/v1/`, `crates/luno-core/src/transfer/` | Path-free v1 export manifest shared with Luno Mobile |
 | Release | `release/`, `release-input/`, `scripts/`, `src-tauri/tauri.conf.json` | Pinned binaries, provisioning, bundle verification |
 
 ## Task / symptom router
 
 | Symptom or task | Read first | Likely implementation | Likely tests |
 |---|---|---|---|
-| IPC/bridge error, invalid envelope, event delivery | `docs/modules/contracts.md` | `src-tauri/src/contracts/`, `src/app/bridge.ts` | `src/test/bridge.test.ts` |
-| Empty/stale library, scan, duplicates, missing artwork | `docs/modules/library.md` | `src-tauri/src/library/`, `src-tauri/src/state.rs` | `src-tauri/src/gate2_tests.rs`, `src/test/artwork_eviction.test.ts` |
-| Playback, queue, shuffle/repeat, skip-back, media keys | `docs/modules/playback.md` | `src-tauri/src/playback/`, `src-tauri/src/state.rs` | `src-tauri/src/gate3_tests.rs`, `src/test/gate3_smoke.test.ts` |
-| Download fails, helper, promotion, M4A output | `docs/modules/downloads-discovery.md` | `src-tauri/src/download/`, `src-tauri/src/process/` | `src-tauri/src/gate4_tests.rs`, `src/test/gate4_smoke.test.ts` |
-| Discovery, previews, saving recommendations | `docs/modules/downloads-discovery.md` | `src-tauri/src/discovery/`, `src-tauri/src/preview/` | `src-tauri/src/gate5_tests.rs`, `src/test/gate5_smoke.test.ts` |
-| Video never loads / stale video state | `docs/modules/playback.md` | `src-tauri/src/video/`, `src-tauri/src/state.rs` | `src-tauri/src/state.rs` video tests, `src/test/views/video_stage.test.tsx` |
-| Transfer export/import, cross-repo round trip | `docs/modules/contracts.md` | `src-tauri/src/transfer/`, `contracts/library-export/v1/` | `src-tauri/src/gate4_tests.rs` |
-| Settings, first-run migration, keychain, user data | `docs/modules/library.md` | `src-tauri/src/migration/`, `src-tauri/src/persistence/` | `src-tauri/src/gate2_tests.rs` |
+| IPC/bridge error, invalid envelope, event delivery | `docs/modules/contracts.md` | `crates/luno-core/src/contracts/`, `src/app/bridge.ts` | `src/test/bridge.test.ts` |
+| Empty/stale library, scan, duplicates, missing artwork | `docs/modules/library.md` | `crates/luno-core/src/library/`, `crates/luno-core/src/state.rs` | `crates/luno-core/src/gate2_tests.rs`, `src/test/artwork_eviction.test.ts` |
+| Playback, queue, shuffle/repeat, skip-back, media keys | `docs/modules/playback.md` | `crates/luno-core/src/playback/`, `crates/luno-core/src/state.rs` | `crates/luno-core/src/gate3_tests.rs`, `src/test/gate3_smoke.test.ts` |
+| Download fails, helper, promotion, M4A output | `docs/modules/downloads-discovery.md` | `crates/luno-core/src/download/`, `crates/luno-core/src/process/` | `crates/luno-core/src/gate4_tests.rs`, `src/test/gate4_smoke.test.ts` |
+| Discovery, previews, saving recommendations | `docs/modules/downloads-discovery.md` | `crates/luno-core/src/discovery/`, `crates/luno-core/src/preview/` | `crates/luno-core/src/gate5_tests.rs`, `src/test/gate5_smoke.test.ts` |
+| Video never loads / stale video state | `docs/modules/playback.md` | `crates/luno-core/src/video/`, `crates/luno-core/src/state.rs` | `crates/luno-core/src/state.rs` video tests, `src/test/views/video_stage.test.tsx` |
+| Transfer export/import, cross-repo round trip | `docs/modules/contracts.md` | `crates/luno-core/src/transfer/`, `contracts/library-export/v1/` | `crates/luno-core/src/gate4_tests.rs` |
+| Settings, first-run migration, keychain, user data | `docs/modules/library.md` | `crates/luno-core/src/migration/`, `crates/luno-core/src/persistence/` | `crates/luno-core/src/gate2_tests.rs` |
 | Shell, routes, views, virtual list, styling | `docs/modules/frontend.md` | `src/app/Shell.tsx`, `src/views/`, `src/state/` | `src/test/views/`, `src/test/dialogs.test.tsx` |
 | Release, bundle, signing, binary provisioning | `docs/release/desktop.md` | `scripts/`, `release/desktop-binaries.json` | `scripts/verify-desktop-bundle.sh` |
 | Setup, CI, verification, toolchain | `docs/verification/desktop.md` | `.github/workflows/`, `package.json` | canonical gate below |
@@ -97,7 +97,7 @@ continue from known-good state.
 ## Architecture summary
 
 The React frontend renders snapshots and sends typed commands; it never
-recreates backend policy. `AppState` in `src-tauri/src/state.rs` owns session state and
+recreates backend policy. `AppState` in `crates/luno-core/src/state.rs` owns session state and
 dispatches every command through a blocking-worker boundary so the
 Tauri/UI thread stays responsive; results return as versioned event
 envelopes over `backend-event`. Library scans derive stable media keys
@@ -116,8 +116,8 @@ Luno Mobile. Details: `project_brain.md`.
   mutations with `.after(0, callback)`.
 - Preserve the 56 px virtual-list row height and scroll-region clamping.
 - Preserve Tauri/Rust playback lifecycle and existing migration readers.
-  `legacy` in `src-tauri/src/migration/` and
-  `src-tauri/src/persistence/legacy.rs` means
+  `legacy` in `crates/luno-core/src/migration/` and
+  `crates/luno-core/src/persistence/legacy.rs` means
   user-data compatibility, not dead code.
 - Never change `com.ty.luno`, the transfer v1 shape, or pinned managed
   binaries without a reviewed release-grade change and migration design.
@@ -130,7 +130,7 @@ Luno Mobile. Details: `project_brain.md`.
    playback) gets the narrowest direct validation, or is explicitly
    reported as unverified — never inferred from unrelated tests.
 3. Canonical gate passes under the supported toolchain:
-   `npm run verify`, `cargo test --manifest-path src-tauri/Cargo.toml`,
+   `npm run verify`, `cargo test --manifest-path crates/luno-core/Cargo.toml`,
    `npm run build`. A timeout, skip, or truncated run without a receipt is
    inconclusive, not a pass.
 4. Diff scope reviewed; no unrelated product changes.

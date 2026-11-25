@@ -23,22 +23,22 @@ What it does not own: library snapshots and promotion targets
 
 ## Entry points
 
-- `src-tauri/src/download/` — `coordinator.rs` (`DownloadCoordinator`),
+- `crates/luno-core/src/download/` — `coordinator.rs` (`DownloadCoordinator`),
   `workflows.rs`, `promotion.rs` (`promote_output`, `CollisionPolicy`,
   audio-signature validation), `search.rs`, `sync.rs`, `csv.rs`,
   `markers.rs`.
-- `src-tauri/src/discovery/` — `service.rs` (`DiscoveryService`,
+- `crates/luno-core/src/discovery/` — `service.rs` (`DiscoveryService`,
   validated recommendation metadata), `artwork.rs`.
-- `src-tauri/src/preview/` — `session.rs` (`PreviewSession`),
+- `crates/luno-core/src/preview/` — `session.rs` (`PreviewSession`),
   `discover_mode.rs`, `assets.rs` (`PreviewAssetStore`), `save.rs`
   (manual promotion primitive used by the gate-5 smoke harness; the
   recommendation save path does NOT promote previews).
-- `src-tauri/src/process/` — `supervisor.rs` (`Supervisor`,
+- `crates/luno-core/src/process/` — `supervisor.rs` (`Supervisor`,
   `ProcessRegistry`), `executables.rs` (managed-binary discovery by kind).
-- `src-tauri/src/runtime/` — `task_registry.rs` (`TaskRegistry`,
+- `crates/luno-core/src/runtime/` — `task_registry.rs` (`TaskRegistry`,
   `TaskSpec`, cancellation tokens), `preview_worker.rs`
   (`prepare_preview`), `shutdown.rs`, `gate5_smoke.rs`.
-- `src-tauri/src/state.rs` — job registry, `start_download` containment,
+- `crates/luno-core/src/state.rs` — job registry, `start_download` containment,
   discovery-key state, preview/video toolchain holders.
 - `src/views/DownloaderView.tsx`, `src/views/DiscoverView.tsx`,
   `src/components/DownloadTabs.tsx`, `src/components/Recommendations.tsx`.
@@ -326,9 +326,9 @@ durable download (artwork + tags + loudness embedded by the helper)
 
 ## Tests
 
-- `src-tauri/src/gate4_tests.rs` — downloader, promotion, transfer codec,
+- `crates/luno-core/src/gate4_tests.rs` — downloader, promotion, transfer codec,
   settings/transfer; `gate4_real_dl_test.rs` — real-download path.
-- `src-tauri/src/gate5_tests.rs`, `runtime/gate5_smoke.rs` — discovery,
+- `crates/luno-core/src/gate5_tests.rs`, `runtime/gate5_smoke.rs` — discovery,
   preview, video readiness smoke.
 - `src/test/gate4_smoke.test.ts`, `src/test/gate5_smoke.test.ts`,
   `src/test/views/downloader.test.tsx`.

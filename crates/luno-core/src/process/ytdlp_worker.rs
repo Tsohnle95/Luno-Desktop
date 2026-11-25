@@ -556,7 +556,7 @@ mod tests {
     fn provisioned_worker_round_trip() {
         let path = std::env::var_os("LUNO_YTDLP_WORKER")
             .map(PathBuf::from)
-            .or_else(|| YtdlpWorker::discover(Some(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/bin"))))
+            .or_else(|| YtdlpWorker::discover(Some(&crate::test_support::resources_bin())))
             .expect("worker artifact is not provisioned");
         let worker = YtdlpWorker::spawn(&path).expect("worker should start");
         let cancel = AtomicBool::new(false);

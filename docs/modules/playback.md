@@ -21,25 +21,25 @@ What it does not own: library snapshots and track identity
 
 ## Entry points
 
-- `src-tauri/src/playback/queue.rs` — `QueueState`: authoritative order,
+- `crates/luno-core/src/playback/queue.rs` — `QueueState`: authoritative order,
   shuffle, repeat, index.
-- `src-tauri/src/playback/statistics.rs` — listening counts persisted under
+- `crates/luno-core/src/playback/statistics.rs` — listening counts persisted under
   the stable runtime home with atomic replacement.
-- `src-tauri/src/playback/clock.rs` — `PlaybackClock`.
-- `src-tauri/src/playback/backend.rs` — `AudioBackend` trait (+
+- `crates/luno-core/src/playback/clock.rs` — `PlaybackClock`.
+- `crates/luno-core/src/playback/backend.rs` — `AudioBackend` trait (+
   `FakeBackend` under test); `backend_adapter.rs` (`CpalSymphoniaBackend`,
   macOS production path).
-- `src-tauri/src/playback/recovery.rs` — `FailureRecovery`, auto-skip on
+- `crates/luno-core/src/playback/recovery.rs` — `FailureRecovery`, auto-skip on
   undecodable fixtures.
-- `src-tauri/src/playback/crossfade.rs`, `sleep_timer.rs`.
-- `src-tauri/src/video/` — `staging.rs` (`VideoStage`, index cache),
+- `crates/luno-core/src/playback/crossfade.rs`, `sleep_timer.rs`.
+- `crates/luno-core/src/video/` — `staging.rs` (`VideoStage`, index cache),
   `runtime.rs`, `player.rs`, `source.rs`, `stream.rs`
   (`STREAM_SCHEME`, ≤2 MB ranged responses), `player.rs`.
-- `src-tauri/src/state.rs` — `set_playing`, `video_stage_track`,
+- `crates/luno-core/src/state.rs` — `set_playing`, `video_stage_track`,
   `kick_video_pipeline`, `prefetch_plan`, ownership guards
   (`completion_may_publish`), pressure gate
   (`VIDEO_STAGE_PRESSURE_LIMIT`, `VIDEO_PREFETCH_DEPTH`).
-- `src-tauri/src/media_keys.rs`, `src-tauri/src/platform/media_session.rs`
+- `crates/luno-core/src/media_keys.rs`, `crates/luno-core/src/platform/media_session.rs`
   — MPRemoteCommandCenter claim, Settings ▸ Playback honors.
 - `src/components/VideoStage.tsx`, `src/components/PlayerBar.tsx`,
   `src/components/Queue.tsx` — frontend consumers.
@@ -303,12 +303,12 @@ media key → MediaKeys → handle_media_key → playback command → dispatch
 
 ## Tests
 
-- `src-tauri/src/gate3_tests.rs` — playback/queue semantics.
+- `crates/luno-core/src/gate3_tests.rs` — playback/queue semantics.
 - `state.rs` unit tests — toggling shuffle on and off preserves the active
   playback position in each published snapshot.
 - `playback/backend_adapter.rs` — blocked-decoder replacement/pause, stream
   retention, isolated samples, and volume continuity. Explicit live-device
-  timing check: `cargo test --manifest-path src-tauri/Cargo.toml
+  timing check: `cargo test --manifest-path crates/luno-core/Cargo.toml
   native_output_transport_latency -- --ignored --nocapture` (muted output).
 - `state.rs` unit tests — shuffle walk-back, staging pileup/pressure,
   pause-staging, corpse restage, resume kick, prefetch plan, stale-context

@@ -37,10 +37,13 @@ Python/Android brain is preserved at
 │   ├── views/                   # route-level desktop views
 │   ├── shared/                  # shared TypeScript contracts
 │   └── test/                    # Vitest component, bridge, and smoke tests
-├── src-tauri/
-│   ├── src/                     # Rust command boundary and domain runtime
+├── crates/luno-core/            # Rust engine: library, playback, downloads,
+│   └── src/                     # discovery, video, transfer (Tauri-free)
+├── src-tauri/                   # Tauri 2 shell for the React frontend
+│   ├── src/main.rs              # command/event bridge and webview protocol
 │   ├── resources/bin/           # managed helper and provisioned binaries
 │   └── tauri.conf.json          # product, identifier, bundle resources
+├── apps/luno-native/            # native Slint shell (migration in progress)
 ├── contracts/library-export/v1/ # language-neutral transfer schema and fixtures
 ├── release/                     # pinned binary manifest and notices
 ├── release-input/               # reviewed local binary input for provisioning
@@ -55,7 +58,10 @@ Python/Android brain is preserved at
 
 ## Runtime boundaries and data flow
 
-`src-tauri/src/main.rs` creates the Tauri command boundary and `AppState` owns
+`crates/luno-core/src/state.rs` owns `AppState` (session state, library roots,
+event publication, playback queue, task registry, settings, migration,
+download jobs, discovery, preview, artwork, video) and
+`src-tauri/src/main.rs` creates the Tauri command boundary over it.
 the session state, configured library roots, event publication, playback queue,
 task registry, settings, migration status, download jobs, discovery, preview,
 artwork, and video state. Synchronous work is dispatched through the existing
@@ -95,8 +101,8 @@ Luno Mobile and must remain identical in both repositories.
 
 ## Persistence and migration
 
-Keep `src-tauri/src/migration/first_run.rs`, `keychain.rs`,
-`legacy_readers.rs`, and `src-tauri/src/persistence/legacy.rs` active. Their
+Keep `crates/luno-core/src/migration/first_run.rs`, `keychain.rs`,
+`legacy_readers.rs`, and `crates/luno-core/src/persistence/legacy.rs` active. Their
 legacy naming describes compatibility with existing Luno user data, not the
 archived Python runtime. Do not remove or rename them as part of cleanup.
 
@@ -112,7 +118,7 @@ npm ci
 npm run typecheck
 npm test
 npm run build
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path crates/luno-core/Cargo.toml
 npx tauri build
 ```
 

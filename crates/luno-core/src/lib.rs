@@ -92,6 +92,9 @@ pub mod video {
 }
 
 #[cfg(test)]
+pub mod test_support;
+
+#[cfg(test)]
 mod gate2_tests;
 #[cfg(test)]
 mod gate3_tests;

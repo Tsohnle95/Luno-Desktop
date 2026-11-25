@@ -564,12 +564,12 @@ fn settings_load_returns_typed_values_for_frontend_editing() {
 
 #[test]
 fn transfer_codec_rejects_unsafe_fields_and_preserves_order() {
-    let valid = include_str!("../../contracts/library-export/v1/valid.json");
+    let valid = include_str!("../../../contracts/library-export/v1/valid.json");
     let decoded = decode(valid).unwrap();
     assert_eq!(decoded.playlists[0].track_refs, vec!["src:one".to_string()]);
     assert!(encode(&decoded).unwrap().contains("luno.library.export"));
     let unsafe_fixture =
-        include_str!("../../contracts/library-export/v1/invalid-unknown-field.json");
+        include_str!("../../../contracts/library-export/v1/invalid-unknown-field.json");
     assert!(decode(unsafe_fixture).is_err());
     let mut unsafe_manifest = manifest();
     unsafe_manifest.playlists[0].name = "../escape".into();

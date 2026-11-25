@@ -61,7 +61,7 @@ once per session and answers jobs in ~0.1-1 s (measured warm `--version`:
 - Bundle verification: `scripts/verify-desktop-bundle.sh` fails when the
   manifest pins a worker and the bundle lacks a working, version-matching
   entry.
-- Runtime: `src-tauri/src/process/ytdlp_worker.rs` starts one worker lazily on
+- Runtime: `crates/luno-core/src/process/ytdlp_worker.rs` starts one worker lazily on
   the first video search/download and stops it on shutdown. If the artifact is
   absent, unreadable, or dies, video staging falls back to the one-file CLI;
   the worker is never downloaded at runtime.

@@ -75,7 +75,7 @@ done
 
 # 5. Contract version parity across the TS/Rust duality.
 TSV=$(grep -o 'CONTRACT_VERSION = [0-9]*' src/shared/contracts.ts | grep -o '[0-9]*')
-RSV=$(grep -o 'CONTRACT_VERSION: u16 = [0-9]*' src-tauri/src/contracts/types.rs | grep -o '[0-9]*$')
+RSV=$(grep -o 'CONTRACT_VERSION: u16 = [0-9]*' crates/luno-core/src/contracts/types.rs | grep -o '[0-9]*$')
 [ -n "$TSV" ] && [ "$TSV" = "$RSV" ] || fail "CONTRACT_VERSION drift: TS=$TSV Rust=$RSV"
 
 # 6. No unstable hard-coded source line references (file.rs:123) in docs.

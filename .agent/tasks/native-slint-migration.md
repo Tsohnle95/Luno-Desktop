@@ -76,17 +76,23 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
 
 ### Phase 0 — Decisions, spike, baseline (gate: recorded here)
 
-- [ ] P0.1 **License decision (release gate).** Slint is GPLv3-or-commercial;
-  the repo has no LICENSE file. Dev spikes are fine; distribution requires
-  GPL-compatible source release OR a commercial license. Owner decision.
+- [x] P0.1 **License decision (release gate).** Slint is tri-licensed:
+  GPL-3.0-only, Slint Royalty-free 2.0, or commercial. **Royalty-free 2.0**
+  permits closed-source desktop apps provided the `AboutSlint` widget is
+  reachable from an About screen (or the Made-with-Slint badge is shown on the
+  download page). Release obligation recorded in P6 (add About screen/badge).
+  Owner may still override to GPL/commercial; no development blocker.
 - [x] P0.2 **Pin toolkit + renderers.** `slint = "1.19.1"` (verified on
   crates.io). Default feature set already bundles `renderer-femtovg` AND
   `renderer-software`; femtovg is the runtime default, software selectable via
   `SLINT_BACKEND=winit-software` for the benchmark. Alternative if Slint fails
   the gate: egui 0.37 (MIT/Apache, no license gate).
-- [ ] P0.3 **Accessibility spike.** Verify AccessKit coverage in Slint on
+- [~] P0.3 **Accessibility spike.** Verify AccessKit coverage in Slint on
   macOS/Windows/Linux (focus, roles, screen-reader output) against the
   checklist in `docs/verification/desktop.md` (new native section).
+  *Compile-level proven*: `slint/accessibility` pulls `accesskit` +
+  `accesskit_winit` (`accesskit_unix` on Linux) into the native build.
+  Screen-reader behaviour still needs manual runs (owner).
 - [~] P0.4 **Baseline benchmark harness.** `scripts/bench-memory.sh` measuring
   RSS, peak RSS, CPU and frame time for: idle, library scroll, playback,
   video open, download. Record current Tauri numbers as the control
@@ -101,21 +107,22 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
 
 ### Phase 1 — Core extraction (UI-independent)
 
-- [ ] P1.1 Workspace layout: `crates/luno-core`, `crates/luno-ui-slint`,
-  `apps/luno-native`; `src-tauri` depends on `luno-core`.
-- [~] P1.2 Remove Tauri types from core (`tauri::Manager`, app paths, window
-  events) behind `Platform` (paths, dialogs, media session, single-instance).
-  *Scoped by inventory (2026-11-24): only 7 `tauri` references outside
-  `src/main.rs` — six in `video/stream.rs` (protocol response builder) and one
-  doc comment in `process/ytdlp_worker.rs`. `AppState::new` already takes no
-  Tauri types, so extraction is crate layout + `stream.rs` behind a trait, not
-  a logic rewrite.*
+- [x] P1.1 Workspace layout: `crates/luno-core` (engine), `apps/luno-native`
+  (Slint shell), `src-tauri` (Tauri shell) depends on `luno-core`. Each crate
+  keeps its own target dir; no root workspace yet (Tauri CLI expects
+  `src-tauri/target`).
+- [x] P1.2 Remove Tauri types from core. `video/stream.rs` now returns a
+  neutral `StreamResponse` (status/headers/body); the shell maps it into
+  `tauri::http::Response`. `Process`/paths/media-session already platform-
+  guarded inside core. `luno-core` has **zero** Tauri dependencies
+  (`cargo tree -p luno-native` contains no `tauri` crate).
 - [ ] P1.3 Typed in-process API: replace JSON `Value` command/event payloads
   with typed requests/events for in-process consumers; keep the JSON codec
   for the Tauri bridge and mobile transfer.
 - [ ] P1.4 Event bus: typed subscriptions, coalescing, generation guards,
   bounded queues preserved.
-- [ ] P1.5 `cargo test -p luno-core` green without Tauri linked.
+- [x] P1.5 `cargo test -p luno-core` green without Tauri linked (313 passed,
+  8 ignored; `cargo test --manifest-path crates/luno-core/Cargo.toml`).
 
 ### Phase 2 — Models and artwork (portable memory work)
 
@@ -231,6 +238,22 @@ Format: `date | item | evidence`. Append only.
 - 2026-11-24 | P3.6 start | headless Slint component test added
   (`apps/luno-native/src/main.rs`, `i-slint-backend-testing`), passing without
   a window server; `cargo test -p luno-native` green.
+- 2026-11-24 | P0.1 resolved | Slint Royalty-free 2.0 (LICENSES in the crate)
+  allows closed-source desktop apps with the `AboutSlint` widget on an About
+  screen (or the Made-with-Slint badge); attribution obligation added to P6.
+- 2026-11-24 | P0.3 partial | `accessibility` feature verified in the native
+  dependency graph (`accesskit`, `accesskit_winit`, `accesskit_unix`); manual
+  screen-reader runs still owner-only.
+- 2026-11-24 | P1.1 done | engine moved to `crates/luno-core/src` (git mv),
+  `src-tauri` is now a thin shell (`main.rs` + resources + config);
+  `apps/luno-native` depends on `luno-core`.
+- 2026-11-24 | P1.2 done | `video/stream.rs` returns neutral `StreamResponse`;
+  shell adapter builds `tauri::http::Response`; native dependency tree has no
+  `tauri` crates.
+- 2026-11-24 | P1.5 done | `cargo test --manifest-path
+  crates/luno-core/Cargo.toml`: 313 passed, 0 failed, 8 ignored; test-only
+  resource paths centralized in `crates/luno-core/src/test_support.rs`;
+  CI workflows + docs/AGENTS/project_brain point at the core crate.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

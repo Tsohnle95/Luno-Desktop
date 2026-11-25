@@ -23,13 +23,13 @@ docs), release packaging (`docs/release/desktop.md`).
 - `src/app/bridge.ts` — `createBridge` transport wrapper, `BACKEND_EVENT`
   (`"backend-event"`), `BACKEND_COMMAND` (`"backend_command"`), response
   validators per command family.
-- `src-tauri/src/contracts/events.rs` — `Command`, `CommandEnvelope`,
+- `crates/luno-core/src/contracts/events.rs` — `Command`, `CommandEnvelope`,
   `Event`, `EventEnvelope`, `RepeatMode`, `RootStatus`, shutdown types.
-- `src-tauri/src/contracts/types.rs` — shared shapes (`Track`, `TrackId`,
+- `crates/luno-core/src/contracts/types.rs` — shared shapes (`Track`, `TrackId`,
   `LibrarySnapshot`, `JobState`, `DownloadPhase`, `DiscoverSnapshot`,
   `PlaybackStatus`, …), `CONTRACT_VERSION`.
-- `src-tauri/src/contracts/mod.rs` — module root.
-- `src-tauri/src/state.rs` — `AppState::dispatch`, the single command
+- `crates/luno-core/src/contracts/mod.rs` — module root.
+- `crates/luno-core/src/state.rs` — `AppState::dispatch`, the single command
   entry point all Tauri commands funnel through.
 - `src-tauri/src/main.rs` — Tauri command wiring (`backend_command`,
   `downloader_search`, `settings_load`, `transfer_preview`,
@@ -37,7 +37,7 @@ docs), release packaging (`docs/release/desktop.md`).
   `search_artwork_candidates`, `apply_artwork_candidate`, `track_duration`,
   discovery-key commands), `spawn_blocking` dispatch, pending-event drain,
   `luno-video://` scheme.
-- `src-tauri/src/transfer/` — `codec.rs`, `planner.rs`,
+- `crates/luno-core/src/transfer/` — `codec.rs`, `planner.rs`,
   `provider_index.rs`: export/import of the v1 manifest.
 - Playback uses `play_from_playlist` to carry explicit playlist origin,
   `import_legacy_play_counts` for the one-time browser-count migration, and
@@ -170,7 +170,7 @@ against schema.json + semantic rules → additive apply → coalesced rescan
 ## Tests
 
 - `src/test/bridge.test.ts` — envelope guards, migration-status parsing.
-- `src-tauri/src/gate2_tests.rs`, `gate3_tests.rs`, `gate4_tests.rs`,
+- `crates/luno-core/src/gate2_tests.rs`, `gate3_tests.rs`, `gate4_tests.rs`,
   `gate5_tests.rs` — command Dispatch behavior per domain; gate4 covers
   transfer codec against `contracts/library-export/v1/` fixtures via
   `include_str!`.

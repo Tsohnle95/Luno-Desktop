@@ -20,41 +20,41 @@ transfer manifests (`docs/modules/contracts.md`).
 
 ## Entry points
 
-- `src-tauri/src/library/scanner.rs` — off-UI-thread scan, root
+- `crates/luno-core/src/library/scanner.rs` — off-UI-thread scan, root
   validation/canonicalization, supported extensions (incl. `m4a`).
-- `src-tauri/src/library/index.rs` — `LibraryIndex`, refresh requests.
-- `src-tauri/src/library/mutations.rs` — `PlaylistService`, playlist/track
+- `crates/luno-core/src/library/index.rs` — `LibraryIndex`, refresh requests.
+- `crates/luno-core/src/library/mutations.rs` — `PlaylistService`, playlist/track
   mutations.
-- `src-tauri/src/library/duplicates.rs` — duplicate detection, allowlists.
-- `src-tauri/src/library/reconcile.rs`,
+- `crates/luno-core/src/library/duplicates.rs` — duplicate detection, allowlists.
+- `crates/luno-core/src/library/reconcile.rs`,
   `reference_repair.rs` — rescan reconciliation, `heal_track_id`.
-- `src-tauri/src/library/favorites.rs`, `watch.rs` — favorites store,
+- `crates/luno-core/src/library/favorites.rs`, `watch.rs` — favorites store,
   filesystem watcher.
-- `src-tauri/src/library/metadata.rs` — versioned portable per-track metadata
+- `crates/luno-core/src/library/metadata.rs` — versioned portable per-track metadata
   in `.luno_track_metadata.json` at the music root.
-- `src-tauri/src/library/artwork.rs` — bounded embedded-artwork extraction
+- `crates/luno-core/src/library/artwork.rs` — bounded embedded-artwork extraction
   served as data URLs over the `track_artwork` command, background warmup,
   cache invalidation, and staged metadata writes. Downscaled results and
   definitive no-art results are stored in the versioned app-cache directory;
   source path, size, and modification time select each entry.
-- `src-tauri/src/library/artwork_search.rs` — user-triggered MusicBrainz
+- `crates/luno-core/src/library/artwork_search.rs` — user-triggered MusicBrainz
   recording search, linked release-group lookup, and Cover Art Archive candidate images. It applies an
   identified User-Agent, spaces provider requests by at least one second, and
   keeps a bounded, expiring set of review candidates in memory.
-- `src-tauri/src/playback/backend_adapter.rs::probe_duration` — container
+- `crates/luno-core/src/playback/backend_adapter.rs::probe_duration` — container
   duration probing served through the blocking `track_duration` Tauri command
   for visible library rows.
-- `src-tauri/src/domain/identity.rs` — `TrackMetadata`, filename-derived
+- `crates/luno-core/src/domain/identity.rs` — `TrackMetadata`, filename-derived
   identity, provider identity.
-- `src-tauri/src/domain/normalization.rs` — title/artist normalization and
+- `crates/luno-core/src/domain/normalization.rs` — title/artist normalization and
   title-splitting behavior.
-- `src-tauri/src/media_keys.rs` — filename-derived stable media keys.
-- `src-tauri/src/persistence/` — `atomic_write.rs`, `recovery.rs`,
+- `crates/luno-core/src/media_keys.rs` — filename-derived stable media keys.
+- `crates/luno-core/src/persistence/` — `atomic_write.rs`, `recovery.rs`,
   `legacy.rs` (active compat reader for existing user data).
-- `src-tauri/src/migration/` — `first_run.rs`, `keychain.rs`,
+- `crates/luno-core/src/migration/` — `first_run.rs`, `keychain.rs`,
   `legacy_readers.rs`. `legacy` means user-data compatibility, not dead
   code — never remove in cleanup.
-- `src-tauri/src/logging/` — `redaction.rs`, `service.rs` (migration
+- `crates/luno-core/src/logging/` — `redaction.rs`, `service.rs` (migration
   status and diagnostics stay sanitized: no paths leak into status payloads).
 
 ## State ownership
@@ -209,7 +209,7 @@ startup → has_legacy_data → validated_music_root → migrate → status
 
 ## Tests
 
-- `src-tauri/src/gate2_tests.rs` — scan lifecycle, persistence sync,
+- `crates/luno-core/src/gate2_tests.rs` — scan lifecycle, persistence sync,
   startup IPC, scan events, healing/stability regressions.
 - `state.rs` unit tests — duplicate-stem stability, stale-context healing,
   unreadable-root preservation, settings resolution.

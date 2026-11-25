@@ -9,8 +9,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 fn helper_path() -> Option<PathBuf> {
-    let dir = std::env::var("CARGO_MANIFEST_DIR").ok()?;
-    let p = PathBuf::from(dir).join("resources").join("bin").join("luno-download-helper");
+    let p = crate::test_support::resources_bin().join("luno-download-helper");
     if p.is_file() { Some(p) } else { None }
 }
 

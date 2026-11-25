@@ -730,7 +730,7 @@ mod tests {
 
     #[test]
     fn real_bundled_ffmpeg_encodes_fetched_wav_to_adts() {
-        let managed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../release-input/bin");
+        let managed = crate::test_support::release_input_bin();
         let Ok(ffmpeg) = discover(ExecutableKind::Ffmpeg, Some(&managed)) else {
             // The release binary is absent outside packaged fixtures; the
             // fixture-toolchain tests above already cover the pipeline.
@@ -757,7 +757,7 @@ mod tests {
     #[test]
     #[ignore = "requires live YouTube network access"]
     fn live_bundled_toolchain_prepares_a_recommendation_preview() {
-        let managed = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/bin");
+        let managed = crate::test_support::resources_bin();
         let helper = managed.join("luno-download-helper");
         let ffmpeg = managed.join("ffmpeg");
         assert!(helper.is_file() && ffmpeg.is_file());

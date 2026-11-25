@@ -1,16 +1,33 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use luno_desktop_lib::contracts::{CommandEnvelope, ContractError};
-use luno_desktop_lib::migration::first_run::{migrate, MigrationOptions, MigrationPaths};
-use luno_desktop_lib::migration::keychain::MacOsKeychain;
-use luno_desktop_lib::migration::legacy_readers::{has_legacy_data, validated_music_root};
-use luno_desktop_lib::state::{AppState, MigrationStatus};
+use luno_core::contracts::{CommandEnvelope, ContractError};
+use luno_core::migration::first_run::{migrate, MigrationOptions, MigrationPaths};
+use luno_core::migration::keychain::MacOsKeychain;
+use luno_core::migration::legacy_readers::{has_legacy_data, validated_music_root};
+use luno_core::state::{AppState, MigrationStatus};
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
 const BACKEND_EVENT: &str = "backend-event";
+
+/// Bridge the core's neutral stream response into wry's response type.
+fn stream_response(
+    video_root: &std::path::Path,
+    method: &str,
+    request_path: &str,
+    range: Option<&str>,
+) -> tauri::http::Response<Vec<u8>> {
+    let response = luno_core::video::stream::response_for(video_root, method, request_path, range);
+    let mut builder = tauri::http::Response::builder().status(response.status);
+    for (name, value) in response.headers {
+        builder = builder.header(name, value);
+    }
+    builder
+        .body(response.body)
+        .unwrap_or_else(|_| tauri::http::Response::builder().status(500).body(Vec::new()).unwrap())
+}
 
 #[cfg(debug_assertions)]
 const GATE5_EVENT: &str = "gate5-smoke-event";
@@ -30,7 +47,7 @@ fn probe_report(payload: String) -> Result<(), String> {
 #[cfg(debug_assertions)]
 #[tauri::command(rename_all = "snake_case")]
 fn gate5_smoke(app: tauri::AppHandle, root: String, preview_root: String, video_root: String) -> Result<Value, String> {
-    let result = luno_desktop_lib::runtime::gate5_smoke::run(PathBuf::from(root), PathBuf::from(preview_root), PathBuf::from(video_root))?;
+    let result = luno_core::runtime::gate5_smoke::run(PathBuf::from(root), PathBuf::from(preview_root), PathBuf::from(video_root))?;
     let value = serde_json::to_value(result).map_err(|error| error.to_string())?;
     app.emit(GATE5_EVENT, value.clone()).map_err(|error| error.to_string())?;
     Ok(value)
@@ -50,7 +67,7 @@ fn drain_pending_events(app: &tauri::AppHandle, state: &AppState) -> Result<(), 
         })
         .map(|_| ());
     if started.elapsed() > std::time::Duration::from_millis(50) {
-        luno_desktop_lib::diagnostics::record(&format!(
+        luno_core::diagnostics::record(&format!(
             "event drain: n={} total={:?} slowest_emit={:?}",
             count.get(),
             started.elapsed(),
@@ -70,8 +87,8 @@ async fn backend_command(
             .get("version")
             .and_then(Value::as_u64)
             .filter(|version| *version != 1)
-            .map(|_| luno_desktop_lib::contracts::types::ErrorCode::UnsupportedVersion)
-            .unwrap_or(luno_desktop_lib::contracts::types::ErrorCode::InvalidRequest);
+            .map(|_| luno_core::contracts::types::ErrorCode::UnsupportedVersion)
+            .unwrap_or(luno_core::contracts::types::ErrorCode::InvalidRequest);
         error_json(ContractError {
             code,
             message: format!("invalid command envelope: {error}"),
@@ -101,7 +118,7 @@ async fn backend_command(
                     format!("dispatch panicked: {message}")
                 };
                 Err(ContractError {
-                    code: luno_desktop_lib::contracts::types::ErrorCode::Internal,
+                    code: luno_core::contracts::types::ErrorCode::Internal,
                     message: sanitized,
                     retryable: true,
                 })
@@ -112,7 +129,7 @@ async fn backend_command(
         // in the real app). Events reach the UI within the pump's 10 ms tick.
         let dispatch_elapsed = dispatch_started.elapsed();
         if dispatch_elapsed > std::time::Duration::from_millis(100) {
-            luno_desktop_lib::diagnostics::record(&format!(
+            luno_core::diagnostics::record(&format!(
                 "slow dispatch {command_label}: {dispatch_elapsed:?}"
             ));
         }
@@ -122,10 +139,10 @@ async fn backend_command(
     .map_err(|error| format!("command worker failed: {error}"))?
 }
 
-fn dispatch_target(app: &tauri::AppHandle, state: &AppState, command: luno_desktop_lib::contracts::events::Command) -> Result<Value, String> {
+fn dispatch_target(app: &tauri::AppHandle, state: &AppState, command: luno_core::contracts::events::Command) -> Result<Value, String> {
     let envelope = CommandEnvelope { version: 1, request_id: format!("target-{}", std::process::id()), command };
     let result = state.dispatch(envelope).map_err(error_json);
-    drain_pending_events(app, state).map_err(|error| error_json(ContractError { code: luno_desktop_lib::contracts::types::ErrorCode::Internal, message: error, retryable: true }))?;
+    drain_pending_events(app, state).map_err(|error| error_json(ContractError { code: luno_core::contracts::types::ErrorCode::Internal, message: error, retryable: true }))?;
     result
 }
 
@@ -134,7 +151,7 @@ fn dispatch_target(app: &tauri::AppHandle, state: &AppState, command: luno_deskt
 async fn dispatch_target_async(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
-    command: luno_desktop_lib::contracts::events::Command,
+    command: luno_core::contracts::events::Command,
 ) -> Result<Value, String> {
     let inner = state.inner().clone();
     let handle = app.clone();
@@ -160,7 +177,7 @@ async fn dispatch_target_async(
 
 #[tauri::command]
 async fn downloader_search(app: tauri::AppHandle, state: tauri::State<'_, AppState>, query: String, try_soundcloud: bool, limit: Option<usize>) -> Result<Value, String> {
-    dispatch_target_async(app, state, luno_desktop_lib::contracts::events::Command::SearchDownloader {
+    dispatch_target_async(app, state, luno_core::contracts::events::Command::SearchDownloader {
         query,
         try_soundcloud,
         limit: limit.unwrap_or(10),
@@ -170,12 +187,12 @@ async fn downloader_search(app: tauri::AppHandle, state: tauri::State<'_, AppSta
 
 #[tauri::command]
 async fn settings_load(app: tauri::AppHandle, state: tauri::State<'_, AppState>, home: String) -> Result<Value, String> {
-    dispatch_target_async(app, state, luno_desktop_lib::contracts::events::Command::LoadSettings { home }).await
+    dispatch_target_async(app, state, luno_core::contracts::events::Command::LoadSettings { home }).await
 }
 
 #[tauri::command]
 async fn transfer_preview(app: tauri::AppHandle, state: tauri::State<'_, AppState>, manifest: String, destination: String) -> Result<Value, String> {
-    dispatch_target_async(app, state, luno_desktop_lib::contracts::events::Command::TransferPreview { manifest, destination }).await
+    dispatch_target_async(app, state, luno_core::contracts::events::Command::TransferPreview { manifest, destination }).await
 }
 
 fn error_json(error: ContractError) -> String {
@@ -231,7 +248,7 @@ async fn search_artwork_candidates(
     state: tauri::State<'_, AppState>,
     track_id: String,
     source: String,
-) -> Result<Vec<luno_desktop_lib::library::artwork_search::ArtworkCandidate>, String> {
+) -> Result<Vec<luno_core::library::artwork_search::ArtworkCandidate>, String> {
     let app = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || app.search_artwork_candidates(&track_id, &source))
         .await
@@ -243,7 +260,7 @@ async fn search_youtube_artwork_candidates(
     state: tauri::State<'_, AppState>,
     track_id: String,
     query: String,
-) -> Result<Vec<luno_desktop_lib::library::artwork_search::ArtworkCandidate>, String> {
+) -> Result<Vec<luno_core::library::artwork_search::ArtworkCandidate>, String> {
     let app = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         app.search_youtube_artwork_candidates(&track_id, &query)
@@ -513,7 +530,7 @@ fn main() {
     let builder = tauri::Builder::default()
         .manage(AppState::new(32))
         .register_asynchronous_uri_scheme_protocol(
-            luno_desktop_lib::video::stream::STREAM_SCHEME,
+            luno_core::video::stream::STREAM_SCHEME,
             |ctx, request, responder| {
                 // Scheme callbacks arrive on the UI thread; the (bounded)
                 // file read runs on the async runtime so the window never
@@ -521,7 +538,7 @@ fn main() {
                 let app = ctx.app_handle().clone();
                 tauri::async_runtime::spawn(async move {
                     let response = match app.state::<AppState>().video_root_dir() {
-                        Some(root) => luno_desktop_lib::video::stream::response_for(
+                        Some(root) => stream_response(
                             &root,
                             request.method().as_str(),
                             request.uri().path(),
@@ -549,7 +566,7 @@ fn main() {
                 }));
             app.state::<AppState>().replay_latest();
             if let Ok(log_dir) = app.path().app_log_dir() {
-                luno_desktop_lib::diagnostics::configure(log_dir.join("diagnostics.log"));
+                luno_core::diagnostics::configure(log_dir.join("diagnostics.log"));
             }
             if let Ok(cache_dir) = app.path().app_cache_dir() {
                 if let Err(error) = app.state::<AppState>().set_artwork_cache_directory(cache_dir.join("track-artwork-v1")) {
@@ -560,8 +577,8 @@ fn main() {
                 // killed PyInstaller one-file helper would otherwise leave its
                 // ~65 MB extraction tree behind; the startup sweep recovers
                 // any tree left by a crash.
-                luno_desktop_lib::process::child::set_child_temp_root(cache_dir.join("child-tmp"));
-                let removed = luno_desktop_lib::process::child::sweep_stale_child_temp(std::time::Duration::from_secs(24 * 60 * 60));
+                luno_core::process::child::set_child_temp_root(cache_dir.join("child-tmp"));
+                let removed = luno_core::process::child::sweep_stale_child_temp(std::time::Duration::from_secs(24 * 60 * 60));
                 if removed > 0 {
                     eprintln!("[luno-process] removed {removed} stale child temp trees");
                 }
@@ -572,7 +589,7 @@ fn main() {
             #[cfg(target_os = "macos")]
             {
                 let key_state = app.state::<AppState>().inner().clone();
-                let keys = luno_desktop_lib::media_keys::MediaKeys::install(
+                let keys = luno_core::media_keys::MediaKeys::install(
                     std::sync::Arc::new(move |key| key_state.handle_media_key(key)),
                 );
                 // Remote-command targets must outlive this closure; the app
@@ -592,8 +609,8 @@ fn main() {
                 .as_ref()
                 .and_then(|path| path.parent())
                 .map(|parent| parent.to_path_buf());
-            let preview_ffmpeg = luno_desktop_lib::process::executables::discover(
-                luno_desktop_lib::process::executables::ExecutableKind::Ffmpeg,
+            let preview_ffmpeg = luno_core::process::executables::discover(
+                luno_core::process::executables::ExecutableKind::Ffmpeg,
                 managed_bin.as_deref(),
             )
             .ok();
@@ -601,11 +618,11 @@ fn main() {
             // Persistent yt-dlp worker (optional): one long-lived process for
             // video search/download instead of a ~4.5 s one-file launch per
             // operation. Absent artifact keeps the CLI fallback working.
-            let ytdlp_worker = luno_desktop_lib::process::ytdlp_worker::YtdlpWorker::discover(managed_bin.as_deref());
+            let ytdlp_worker = luno_core::process::ytdlp_worker::YtdlpWorker::discover(managed_bin.as_deref());
             if let Some(worker) = &ytdlp_worker {
                 eprintln!("[luno-ytdlp-worker] provisioned at {}", worker.display());
             }
-            luno_desktop_lib::process::ytdlp_worker::configure(ytdlp_worker);
+            luno_core::process::ytdlp_worker::configure(ytdlp_worker);
             // Video staging: a disposable store OUTSIDE the music library plus
             // the discovered yt-dlp/ffmpeg pair. The asset-protocol scope is
             // widened to the store so <video> can stream staged files.
@@ -616,8 +633,8 @@ fn main() {
                 .join("videos");
             fs::create_dir_all(&video_root).map_err(std::io::Error::other)?;
             let ffmpeg_dir = managed_bin.as_deref().map(PathBuf::from);
-            let video_ytdlp = luno_desktop_lib::process::executables::discover(
-                luno_desktop_lib::process::executables::ExecutableKind::YtDlp,
+            let video_ytdlp = luno_core::process::executables::discover(
+                luno_core::process::executables::ExecutableKind::YtDlp,
                 managed_bin.as_deref(),
             )
             .ok();
@@ -632,7 +649,7 @@ fn main() {
             if matches!(event, WindowEvent::CloseRequested { .. }) {
                 let state = window.app_handle().state::<AppState>();
                 state.shutdown_events(
-                    luno_desktop_lib::contracts::events::ShutdownReason::UserRequested,
+                    luno_core::contracts::events::ShutdownReason::UserRequested,
                     std::time::Duration::from_millis(500),
                 );
                 let _ = drain_pending_events(&window.app_handle(), &state);
@@ -645,7 +662,7 @@ fn main() {
             if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
                 let state = app.state::<AppState>();
                 state.shutdown_events(
-                    luno_desktop_lib::contracts::events::ShutdownReason::System,
+                    luno_core::contracts::events::ShutdownReason::System,
                     std::time::Duration::from_millis(500),
                 );
                 let _ = drain_pending_events(app, &state);

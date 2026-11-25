@@ -15,6 +15,7 @@ dist/
 node_modules/
 src-tauri/target/
 apps/luno-native/target/
+crates/*/target/
 src-tauri/gen/
 **/.gradle/
 local.properties

@@ -204,8 +204,7 @@ mod helper_quoting_tests {
     /// `--ffmpeg-location <dir>` pair and the real query as the final arg.
     #[test]
     fn helper_passes_ffmpeg_location_intact_from_space_containing_paths() {
-        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let shipped = manifest_dir.join("resources").join("bin").join("luno-download-helper");
+        let shipped = crate::test_support::resources_bin().join("luno-download-helper");
         assert!(shipped.is_file(), "shipped helper script must exist: {}", shipped.display());
 
         let sandbox = std::env::temp_dir().join(format!("luno space probe-{}", std::process::id()));
@@ -272,8 +271,7 @@ mod helper_quoting_tests {
     /// download (see `gate2_tests::discover_save_downloads_instead_of_promoting_the_staged_preview`).
     #[test]
     fn library_audio_is_produced_only_by_the_artwork_embedding_helper() {
-        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let shipped = manifest_dir.join("resources").join("bin").join("luno-download-helper");
+        let shipped = crate::test_support::resources_bin().join("luno-download-helper");
         assert!(shipped.is_file(), "shipped helper script must exist: {}", shipped.display());
 
         let sandbox = std::env::temp_dir().join(format!("luno embed probe-{}", std::process::id()));
@@ -349,8 +347,7 @@ mod helper_quoting_tests {
 
     #[test]
     fn helper_preview_uses_machine_readable_byte_progress() {
-        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let shipped = manifest_dir.join("resources").join("bin").join("luno-download-helper");
+        let shipped = crate::test_support::resources_bin().join("luno-download-helper");
         assert!(shipped.is_file(), "shipped helper script must exist: {}", shipped.display());
 
         let sandbox = std::env::temp_dir().join(format!("luno preview progress probe-{}", std::process::id()));

@@ -29,7 +29,7 @@ Run from the repository root:
 ```bash
 npm ci
 npm run verify      # typecheck + vitest + docs check
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path crates/luno-core/Cargo.toml
 npm run build
 ```
 
@@ -48,7 +48,7 @@ gate. The real download journey requires the reviewed media binaries from the
 access. Run it explicitly with:
 
 ```bash
-cargo test --manifest-path src-tauri/Cargo.toml \
+cargo test --manifest-path crates/luno-core/Cargo.toml \
   gate4_real_dl_test::real_helper_download_lands_in_unsorted_and_publishes_job_events \
   -- --ignored --exact
 ```
@@ -96,7 +96,7 @@ install layout, so a GUI's reduced `PATH` does not silently skip the dev build.
 - Root `tests/**/*.rs` are not wired into Cargo (no `[[test]]` targets;
   integration tests would live under `src-tauri/tests/`, which is empty).
   Executable Rust proof is the in-tree unit suites
-  (`src-tauri/src/gate*_tests.rs`, `state.rs` tests) run by `cargo test`.
+  (`crates/luno-core/src/gate*_tests.rs`, `state.rs` tests) run by `cargo test`.
 - Root `tests/contracts/contracts.test.ts` and
   `tests/logging/logs.test.ts` are assert-scripts outside the vitest
   `include` list; they do not run in `npm test`.
