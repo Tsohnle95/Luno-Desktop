@@ -613,6 +613,11 @@ Format: `date | item | evidence`. Append only.
   recently played (top 10) and favorites, using the shared row map and
   TrackEntry; header entry. A10 parity audit is now fully closed. 32 native
   tests.
+- 2026-11-24 | P0.4 instrumentation | `--memory-report` prints the real process
+  RSS (macOS mach_task_basic_info, Linux /proc/self/statm; Windows returns None
+  until P5.2). Headless floors after scanning 4,317 tracks: **44.6 MB release**,
+  54.0 MB debug. These exclude the window/GPU, so the 80 MB idle budget still
+  needs the owner's GUI run, but the engine+model baseline has headroom.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

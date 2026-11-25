@@ -7,6 +7,7 @@
 mod app;
 mod artwork;
 mod media_keys;
+mod memory;
 mod video;
 
 use std::cell::{Cell, RefCell};
@@ -257,6 +258,14 @@ fn main() -> Result<(), slint::PlatformError> {
                     println!("preview prepare: timed out ({last})");
                 }
                 Err(error) => println!("preview prepare failed: {}", error.message),
+            }
+        }
+
+        // Optional budget reading: resident memory of the real process.
+        if std::env::args().any(|arg| arg == "--memory-report") {
+            match memory::resident_bytes() {
+                Some(bytes) => println!("memory: {:.1} MB resident ({} bytes)", memory::megabytes(bytes), bytes),
+                None => println!("memory: resident memory is not readable on this platform yet"),
             }
         }
 
