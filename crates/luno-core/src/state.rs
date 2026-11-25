@@ -6528,6 +6528,11 @@ impl AppState {
     pub fn scan_roots(&self) -> Vec<PathBuf> {
         self.roots.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
+    /// Current master volume (0..=1), seeded by settings on load.
+    pub fn volume(&self) -> f32 {
+        f32::from_bits(self.volume.load(Ordering::Acquire))
+    }
+
     pub fn favorite_paths(&self) -> Vec<String> {
         self.favorites
             .lock()

@@ -1,13 +1,14 @@
 // Luno native shell — library surfaces: sidebar scopes, track list, transport.
 // One process, typed models, raw 256 px artwork (no base64, no webview).
 
-import { Button, ListView } from "std-widgets.slint";
+import { Button, ListView, Slider } from "std-widgets.slint";
 
 export struct TrackRow {
     id: string,
     title: string,
     artist: string,
     album: string,
+    favorite: bool,
 }
 
 export struct ScopeRow {
@@ -59,6 +60,10 @@ export component MainWindow inherits Window {
     in property <string> now-playing: "—";
     in property <bool> playing: false;
     in property <string> status: "";
+    in-out property <float> progress: 0.0;
+    in-out property <float> volume: 1.0;
+    in property <string> position-label: "0:00";
+    in property <string> duration-label: "0:00";
 
     // Reads the texture cache only; never writes UI state (pure by contract).
     pure callback artwork-for(string) -> image;
@@ -67,6 +72,9 @@ export component MainWindow inherits Window {
     callback toggle-play();
     callback next-track();
     callback previous-track();
+    callback toggle-favorite(string);
+    callback seek-to(float);
+    callback set-volume(float);
 
     HorizontalLayout {
         spacing: 0px;
@@ -87,8 +95,8 @@ export component MainWindow inherits Window {
                     font-size: 22px;
                     font-weight: 900;
                     padding-left: 8px;
-                    padding-bottom: 12px;
                 }
+                Rectangle { height: 12px; }
                 ListView {
                     for scope in root.scopes : SidebarEntry {
                         label: scope.name;
@@ -182,29 +190,102 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                             overflow: elide;
                         }
+                        Rectangle {
+                            width: 28px;
+                            background: transparent;
+                            Text {
+                                text: row.favorite ? "★" : "☆";
+                                color: row.favorite ? #1db954 : #535353;
+                                font-size: 14px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea {
+                                clicked => { root.toggle-favorite(row.id); }
+                            }
+                        }
                     }
                 }
             }
 
             Rectangle {
-                height: 76px;
+                height: 96px;
                 background: #181818;
-                HorizontalLayout {
+                VerticalLayout {
                     padding-left: 20px;
                     padding-right: 20px;
-                    spacing: 12px;
-                    alignment: start;
-                    Text {
-                        text: root.now-playing;
-                        color: #ffffff;
-                        font-size: 13px;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        overflow: elide;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 8px;
+
+                    // Progress: click anywhere on the track to seek.
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        Text {
+                            text: root.position-label;
+                            color: #b3b3b3;
+                            font-size: 11px;
+                            width: 48px;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            height: 18px;
+                            horizontal-stretch: 1;
+                            background: transparent;
+                            Rectangle {
+                                y: 6px;
+                                height: 6px;
+                                width: parent.width;
+                                border-radius: 3px;
+                                background: #3e3e3e;
+                            }
+                            Rectangle {
+                                y: 6px;
+                                height: 6px;
+                                width: parent.width * root.progress;
+                                border-radius: 3px;
+                                background: #1db954;
+                            }
+                            TouchArea {
+                                clicked => {
+                                    if (self.width > 0) {
+                                        root.seek-to(self.mouse-x / self.width);
+                                    }
+                                }
+                            }
+                        }
+                        Text {
+                            text: root.duration-label;
+                            color: #b3b3b3;
+                            font-size: 11px;
+                            width: 48px;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
                     }
-                    Button { text: "◀◀"; clicked => { root.previous-track(); } }
-                    Button { text: root.playing ? "Pause" : "Play"; clicked => { root.toggle-play(); } }
-                    Button { text: "▶▶"; clicked => { root.next-track(); } }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        Text {
+                            text: root.now-playing;
+                            color: #ffffff;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        Button { text: "◀◀"; clicked => { root.previous-track(); } }
+                        Button { text: root.playing ? "Pause" : "Play"; clicked => { root.toggle-play(); } }
+                        Button { text: "▶▶"; clicked => { root.next-track(); } }
+                        Text { text: "Vol"; color: #b3b3b3; font-size: 11px; vertical-alignment: center; }
+                        Slider {
+                            width: 120px;
+                            value: root.volume;
+                            changed => { root.set-volume(self.value); }
+                        }
+                    }
                 }
             }
         }

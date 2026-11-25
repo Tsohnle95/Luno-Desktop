@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use luno_core::contracts::events::{Command, Event};
+use slint::Model;
 use luno_core::contracts::types::{LibrarySnapshot, PlaybackStatus, TrackId};
 
 slint::include_modules!();
@@ -29,7 +30,14 @@ fn music_root_from_args() -> Option<PathBuf> {
 }
 
 /// Rebuild the visible list for a scope and return its playback context.
-fn apply_scope(ui: &MainWindow, snapshot: &LibrarySnapshot, scope: &str) -> Vec<TrackId> {
+/// The fresh model handle is stored so favorite toggles can update a row
+/// in place.
+fn apply_scope(
+    ui: &MainWindow,
+    snapshot: &LibrarySnapshot,
+    scope: &str,
+    model_handle: &Rc<RefCell<Option<Rc<slint::VecModel<TrackRow>>>>>,
+) -> Vec<TrackId> {
     let rows = app::rows_for_scope(snapshot, scope);
     let ids: Vec<TrackId> = rows.iter().map(|row| TrackId(row.id.clone())).collect();
     let ui_rows: Vec<TrackRow> = rows
@@ -39,6 +47,7 @@ fn apply_scope(ui: &MainWindow, snapshot: &LibrarySnapshot, scope: &str) -> Vec<
             title: row.title.clone().into(),
             artist: row.artist.clone().into(),
             album: row.album.clone().into(),
+            favorite: row.favorite,
         })
         .collect();
     let scope_name = app::scopes(snapshot)
@@ -46,7 +55,9 @@ fn apply_scope(ui: &MainWindow, snapshot: &LibrarySnapshot, scope: &str) -> Vec<
         .find(|entry| entry.id == scope)
         .map(|entry| entry.name)
         .unwrap_or_else(|| scope.to_string());
-    ui.set_tracks(Rc::new(slint::VecModel::from(ui_rows)).into());
+    let model = Rc::new(slint::VecModel::from(ui_rows));
+    ui.set_tracks(model.clone().into());
+    *model_handle.borrow_mut() = Some(model);
     ui.set_scope_id(scope.into());
     ui.set_scope_name(scope_name.as_str().into());
     ui.set_status(format!("{} tracks · native shell", rows.len()).into());
@@ -115,17 +126,20 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let ui = MainWindow::new()?;
     ui.set_scopes(Rc::new(slint::VecModel::from(scope_rows)).into());
+    ui.set_volume(state.volume());
     let context = Rc::new(RefCell::new(Vec::new()));
-    *context.borrow_mut() = apply_scope(&ui, &snapshot, app::ALL_SCOPE);
+    let model_handle: Rc<RefCell<Option<Rc<slint::VecModel<TrackRow>>>>> = Rc::new(RefCell::new(None));
+    *context.borrow_mut() = apply_scope(&ui, &snapshot, app::ALL_SCOPE, &model_handle);
 
     // Sidebar: switch scope, rebuild rows + playback context.
     {
         let ui_weak = ui.as_weak();
         let snapshot = snapshot.clone();
         let context = context.clone();
+        let model_handle = model_handle.clone();
         ui.on_select_scope(move |scope| {
             let Some(ui) = ui_weak.upgrade() else { return };
-            *context.borrow_mut() = apply_scope(&ui, &snapshot, scope.as_str());
+            *context.borrow_mut() = apply_scope(&ui, &snapshot, scope.as_str(), &model_handle);
         });
     }
     // Row click: play within the active scope's order.
@@ -163,6 +177,44 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = state.clone();
         ui.on_previous_track(move || app::transport(&state, Command::Previous));
     }
+    // Favorite toggle: flip the row immediately, then persist through the
+    // engine (the favorites store, keyed by file path).
+    {
+        let state = state.clone();
+        let model_handle = model_handle.clone();
+        ui.on_toggle_favorite(move |id| {
+            if let Some(model) = model_handle.borrow().as_ref() {
+                if let Some(index) = (0..model.row_count()).find(|index| model.row_data(*index).map(|row| row.id == id).unwrap_or(false)) {
+                    if let Some(mut row) = model.row_data(index) {
+                        row.favorite = !row.favorite;
+                        model.set_row_data(index, row);
+                    }
+                }
+            }
+            app::transport(&state, Command::ToggleFavorite { track_id: TrackId(id.to_string()) });
+        });
+    }
+    // Seek within the current track (duration comes from the event pump).
+    let duration_ms = Rc::new(std::cell::Cell::new(0u64));
+    {
+        let state = state.clone();
+        let duration_ms = duration_ms.clone();
+        ui.on_seek_to(move |fraction| {
+            let duration = duration_ms.get();
+            if duration == 0 {
+                return;
+            }
+            let target = (f64::from(fraction).clamp(0.0, 1.0) * duration as f64) as u64;
+            app::transport(&state, Command::Seek { position_ms: target });
+        });
+    }
+    {
+        let state = state.clone();
+        ui.on_set_volume(move |volume| {
+            app::transport(&state, Command::SetVolume { volume: f32::from(volume).clamp(0.0, 1.0) });
+        });
+    }
+
     // Row artwork: raw 256 px bytes from the core, decoded once into a
     // budgeted texture cache (no base64, no webview decoder).
     {
@@ -174,6 +226,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let state = state.clone();
         let titles = titles.clone();
+        let duration_ms = duration_ms.clone();
         let weak = ui.as_weak();
         let timer = slint::Timer::default();
         timer.start(slint::TimerMode::Repeated, Duration::from_millis(150), move || {
@@ -186,6 +239,16 @@ fn main() -> Result<(), slint::PlatformError> {
                         }
                     }
                     ui.set_playing(matches!(snapshot.status, PlaybackStatus::Playing));
+                    let duration = snapshot.duration_ms.unwrap_or(0);
+                    duration_ms.set(duration);
+                    ui.set_duration_label(app::mmss(duration).as_str().into());
+                    ui.set_position_label(app::mmss(snapshot.position_ms).as_str().into());
+                    let progress = if duration > 0 {
+                        (snapshot.position_ms.min(duration) as f32) / (duration as f32)
+                    } else {
+                        0.0
+                    };
+                    ui.set_progress(progress);
                 }
                 state.acknowledge_event(&envelope.event_id);
             }
@@ -204,7 +267,7 @@ mod tests {
     use std::cell::RefCell;
 
     fn row(id: &str, title: &str) -> TrackRow {
-        TrackRow { id: id.into(), title: title.into(), artist: "A".into(), album: "LP".into() }
+        TrackRow { id: id.into(), title: title.into(), artist: "A".into(), album: "LP".into(), favorite: false }
     }
 
     #[test]
@@ -236,5 +299,29 @@ mod tests {
         ui.on_play_track(move |id| *recorded.borrow_mut() = Some(id.to_string()));
         ui.invoke_play_track("b".into());
         assert_eq!(played.borrow().as_deref(), Some("b"));
+
+        let favorited = Rc::new(RefCell::new(None::<String>));
+        let recorded_favorite = favorited.clone();
+        ui.on_toggle_favorite(move |id| *recorded_favorite.borrow_mut() = Some(id.to_string()));
+        ui.invoke_toggle_favorite("a".into());
+        assert_eq!(favorited.borrow().as_deref(), Some("a"));
+
+        let seeked = Rc::new(RefCell::new(None::<f32>));
+        let recorded_seek = seeked.clone();
+        ui.on_seek_to(move |fraction| *recorded_seek.borrow_mut() = Some(fraction));
+        ui.invoke_seek_to(0.5);
+        assert_eq!(*seeked.borrow(), Some(0.5));
+
+        let volume = Rc::new(RefCell::new(None::<f32>));
+        let recorded_volume = volume.clone();
+        ui.on_set_volume(move |level| *recorded_volume.borrow_mut() = Some(level));
+        ui.invoke_set_volume(0.35);
+        assert_eq!(*volume.borrow(), Some(0.35));
+
+        ui.set_position_label("1:05".into());
+        ui.set_duration_label("3:28".into());
+        ui.set_progress(0.31);
+        assert_eq!(ui.get_position_label(), "1:05");
+        assert!((ui.get_progress() - 0.31).abs() < 1e-6);
     }
 }

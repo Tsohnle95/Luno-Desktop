@@ -16,6 +16,7 @@ pub struct RowData {
     pub title: String,
     pub artist: String,
     pub album: String,
+    pub favorite: bool,
 }
 
 fn row_for(track: &luno_core::contracts::types::Track) -> RowData {
@@ -24,6 +25,7 @@ fn row_for(track: &luno_core::contracts::types::Track) -> RowData {
         title: track.title.clone(),
         artist: track.artist.clone().unwrap_or_default(),
         album: track.album.clone().unwrap_or_default(),
+        favorite: track.favorite,
     }
 }
 
@@ -141,6 +143,19 @@ fn dispatch(state: &AppState, request: &str, command: Command) {
     }
 }
 
+/// `m:ss` label for the transport (hours are shown only when needed).
+pub fn mmss(ms: u64) -> String {
+    let total = ms / 1000;
+    let hours = total / 3600;
+    let minutes = (total % 3600) / 60;
+    let seconds = total % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
 pub fn play_with_context(state: &AppState, track: &TrackId, context: &[TrackId]) {
     dispatch(
         state,
@@ -255,6 +270,13 @@ mod tests {
         assert_eq!(playlist.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), vec!["b", "a"]);
         assert!(rows_for_scope(&snapshot, "favorites").is_empty());
         assert!(rows_for_scope(&snapshot, "gone").is_empty());
+    }
+
+    #[test]
+    fn transport_labels_format_minutes_and_hours() {
+        assert_eq!(mmss(0), "0:00");
+        assert_eq!(mmss(65_000), "1:05");
+        assert_eq!(mmss(3_600_000 + 61_000), "1:01:01");
     }
 
     #[test]

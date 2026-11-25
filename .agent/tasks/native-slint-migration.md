@@ -152,8 +152,11 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   artwork, scope switch rebuilds rows and the playback context. Routes to
   Downloader/Discover/Settings are still pending (P4).
 - [~] P3.2 Transport bar, queue panel, seek/volume/favorite.
-  *First slice*: play/pause toggle, next, previous, now-playing label.
-  Queue panel, seek, volume and favorite controls pending.
+  *Controls done*: play/pause, next, previous, now-playing, a click-to-seek
+  progress bar with position/duration labels (fed by `PlaybackSnapshot`), a
+  volume slider seeded from the engine (`AppState::volume`), and per-row
+  favorite stars that update the row and dispatch `ToggleFavorite`. The queue
+  panel and drag-seek remain (P3.2b).
 - [~] P3.3 Playback wiring through typed commands; now-playing updates.
   Done: row click dispatches `PlayWithContext` over the ACTIVE SCOPE order;
   transport dispatches `Pause`/`Resume`/`Next`/`Previous`; a 150 ms Slint
@@ -171,7 +174,7 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   4,317-track library → 35.6 MB peak RSS, 0.12 s warm start (debug build).
   With the artwork probe (16/20 first rows decoded, 390 KB raw bytes) the
   same headless run peaks at 45.9 MB; loading live settings + favorites +
-  artwork bytes peaks at 53.6 MB (debug, no window). Full GUI benchmark
+  artwork bytes peaks at 53.8 MB (debug, no window). Full GUI benchmark
   still requires an owner run.
 - [~] P3.6 Headless/screenshot UI tests (Slint testing harness) + model tests.
   *Foundation proven early (2026-11-24): `i-slint-backend-testing`
@@ -308,6 +311,11 @@ Format: `date | item | evidence`. Append only.
   rows with 40 px artwork. `bootstrap` loads `$HOME/.luno_config.json` via
   `LoadSettings` (music root, volume, 13 favorites), so the native shell
   matches the Tauri app's view. 7 native tests; headless peak 53.6 MB.
+- 2026-11-24 | P3.2 controls | transport complete except the queue panel:
+  click-to-seek progress bar with `m:ss` labels, volume slider (seeded from
+  `AppState::volume`), per-row favorite stars (optimistic row update +
+  `ToggleFavorite`). 8 native tests (labels, callbacks, model wiring);
+  headless peak 53.8 MB on the real library.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
