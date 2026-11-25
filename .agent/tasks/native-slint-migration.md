@@ -531,6 +531,11 @@ Format: `date | item | evidence`. Append only.
   Live parity run: `exit=0`, M4A with aac audio + mjpeg artwork, 2
   `LUNO_PROGRESS=` lines parsed. The shell script stays for legacy Tauri
   bundles. Remaining Windows gap narrows to pinned yt-dlp/ffmpeg/worker builds.
+- 2026-11-24 | A5 end-to-end proof | `--download-check` builds a throwaway
+  music root, runs the real queue → native helper → promotion → rescan, and
+  reports the result. Live: `job=Succeeded file=11087385 bytes`, then
+  `library 1 tracks`. The download pipeline now has the same live proof as
+  video/preview/discovery.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

@@ -259,6 +259,85 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
 
+        // Optional end-to-end download check: a throwaway music root, the real
+        // engine queue, the native helper, promotion, then a rescan.
+        if std::env::args().any(|arg| arg == "--download-check") {
+            let root = std::env::temp_dir().join(format!("luno-native-download-check-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            if let Err(error) = std::fs::create_dir_all(root.join("Unsorted")) {
+                println!("download check: could not create the fixture root: {error}");
+                return Ok(());
+            }
+            let check_state = match app::bootstrap(Some(root.clone())) {
+                Ok(state) => state,
+                Err(message) => {
+                    println!("download check: bootstrap failed: {message}");
+                    let _ = std::fs::remove_dir_all(&root);
+                    return Ok(());
+                }
+            };
+            let Some(bin) = app::managed_bin_dir() else {
+                println!("download check: managed binaries are missing");
+                return Ok(());
+            };
+            let target = root.join("Unsorted").join("Check Song.m4a");
+            let envelope = CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "self-check-download".into(),
+                command: Command::StartDownload {
+                    job_id: JobId("native-download-check".into()),
+                    destination: target.display().to_string(),
+                    helper: bin.join("luno-download-helper").display().to_string(),
+                    source: "ytsearch1:Bonobo Kong".into(),
+                },
+            };
+            if let Err(error) = check_state.dispatch(envelope) {
+                println!("download check: start failed: {}", error.message);
+                let _ = std::fs::remove_dir_all(&root);
+                return Ok(());
+            }
+            let deadline = std::time::Instant::now() + Duration::from_secs(180);
+            let mut final_state = String::from("no event");
+            while std::time::Instant::now() < deadline {
+                let mut terminal = false;
+                for envelope in check_state.pending_events() {
+                    if let Event::JobUpdated { job } = &envelope.event {
+                        if job.id.0 == "native-download-check" {
+                            final_state = format!("{:?}", job.state);
+                            if matches!(
+                                job.state,
+                                luno_core::contracts::types::JobState::Succeeded
+                                    | luno_core::contracts::types::JobState::Failed
+                                    | luno_core::contracts::types::JobState::Cancelled
+                            ) {
+                                terminal = true;
+                            }
+                        }
+                    }
+                    check_state.acknowledge_event(&envelope.event_id);
+                }
+                if terminal {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            let bytes = std::fs::metadata(&target).map(|meta| meta.len()).unwrap_or(0);
+            println!("download check: job={final_state} file={bytes} bytes");
+            let rescan = CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "self-check-download-rescan".into(),
+                command: Command::ScanLibrary,
+            };
+            let _ = check_state.dispatch(rescan);
+            let scan_deadline = std::time::Instant::now() + Duration::from_secs(30);
+            while std::time::Instant::now() < scan_deadline && check_state.library().tracks.is_empty() {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            println!("download check: library {} tracks", check_state.library().tracks.len());
+            let _ = std::fs::remove_dir_all(&root);
+            return Ok(());
+        }
+
         // Optional live check of the downloader search (managed helper + network).
         if let Some(query) = std::env::args().position(|arg| arg == "--search").and_then(|index| std::env::args().nth(index + 1)) {
             let envelope = CommandEnvelope {
