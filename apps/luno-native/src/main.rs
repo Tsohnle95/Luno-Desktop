@@ -768,16 +768,79 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = state.clone();
         ui.on_previous_track(move || app::transport(&state, Command::Previous));
     }
+    {
+        let state = state.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_set_playlist_url(move |playlist_id, url| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let url = url.trim().to_string();
+            let url = if url.is_empty() { None } else { Some(url) };
+            app::transport(
+                &state,
+                Command::SetPlaylistUrl { playlist_id: PlaylistId(playlist_id.to_string()), url },
+            );
+            ui.set_status("Playlist URL saved".into());
+        });
+    }
+    {
+        let state = state.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_submit_edit_track(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let track_id = ui.get_dialog_detail().to_string();
+            let artist = ui.get_edit_artist().to_string();
+            let title = ui.get_edit_title().to_string();
+            if track_id.is_empty() || title.trim().is_empty() {
+                ui.set_status("A title is required".into());
+                return;
+            }
+            ui.set_dialog("".into());
+            ui.set_status("Saving metadata…".into());
+            let state = state.clone();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-edit-metadata".into(),
+                    command: Command::EditTrackMetadata { track_id: TrackId(track_id), artist, title },
+                };
+                let outcome = state.dispatch(envelope).map_err(|error| error.message.clone());
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(_) => ui.set_status("Metadata updated".into()),
+                        Err(message) => ui.set_status(message.as_str().into()),
+                    }
+                });
+            });
+        });
+    }
+
     // Track deletion with the engine's final-copy review: the first request
     // either deletes or returns the copies that need confirmation.
     let pending_delete: std::sync::Arc<std::sync::Mutex<Option<(Vec<TrackId>, String)>>> =
         std::sync::Arc::new(std::sync::Mutex::new(None));
     {
         let state = state.clone();
+        let metadata = metadata.clone();
         let pending_delete = pending_delete.clone();
         let ui_weak = ui.as_weak();
         ui.on_menu_action(move |action, track_id| {
             let id = TrackId(track_id.to_string());
+            if action == "edit" {
+                let Some(ui) = ui_weak.upgrade() else { return };
+                let meta = metadata
+                    .borrow()
+                    .get(track_id.as_str())
+                    .cloned()
+                    .unwrap_or_default();
+                ui.set_edit_artist(meta.artist.as_str().into());
+                ui.set_edit_title(meta.title.as_str().into());
+                ui.set_dialog_title("Edit metadata".into());
+                ui.set_dialog_detail(track_id.to_string().into());
+                ui.set_dialog("edit-track".into());
+                return;
+            }
             let command = match action.as_str() {
                 "next" => Command::PlayNext { track_ids: vec![id] },
                 "queue" => Command::AddToQueue { track_ids: vec![id] },
@@ -2413,6 +2476,20 @@ mod tests {
             favorite: false,
         }])).into());
         assert_eq!(ui.get_collection_rows().row_count(), 1);
+        ui.set_edit_artist("Artist".into());
+        ui.set_edit_title("Title".into());
+        assert_eq!(ui.get_edit_title(), "Title");
+        let edit_submitted = Rc::new(Cell::new(0u32));
+        let recorded_edit = edit_submitted.clone();
+        ui.on_submit_edit_track(move || recorded_edit.set(recorded_edit.get() + 1));
+        ui.invoke_submit_edit_track();
+        let url_saved = Rc::new(RefCell::new(None::<(String, String)>));
+        let recorded_url = url_saved.clone();
+        ui.on_set_playlist_url(move |playlist, url| *recorded_url.borrow_mut() = Some((playlist.to_string(), url.to_string())));
+        ui.invoke_set_playlist_url("p1".into(), "https://example.test/list".into());
+        assert_eq!(edit_submitted.get(), 1);
+        assert_eq!(url_saved.borrow().as_ref(), Some(&("p1".to_string(), "https://example.test/list".to_string())));
+
         ui.set_delete_files(Rc::new(slint::VecModel::from(vec!["/tmp/copy.m4a".into()])).into());
         assert_eq!(ui.get_delete_files().row_count(), 1);
         let delete_confirmed = Rc::new(Cell::new(0u32));

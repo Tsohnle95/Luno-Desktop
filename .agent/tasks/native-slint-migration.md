@@ -333,10 +333,9 @@ The web shell ships these surfaces the native shell does not have yet:
 - [x] Track deletion with final-copy review (`DeleteTracks` + review id) —
       done: row menu → "Delete track…", first request returns the copies,
       "Delete anyway" re-issues with the review id.
-- [ ] Edit metadata (`EditTrackMetadata`: artist/title).
-- [ ] Playlist URL setting (`SetPlaylistUrl`/`SetPlaylistUrls`). Without it,
-      the native "Sync playlist now" only works for playlists the Tauri app
-      configured.
+- [x] Edit metadata (`EditTrackMetadata`): row menu → dialog.
+- [x] Playlist URL setting (`SetPlaylistUrl`): sidebar playlist dialog →
+      "Set playlist URL…" (empty clears). Native sync is now self-sufficient.
 - [ ] Sync log and issue candidates (`PlaylistSyncLog`,
       `PlaylistSyncCandidates`, `PlaylistSyncSelectSource`).
 - [ ] Home view (recent/most-played summary) and Recent view (`GetRecent`).
@@ -585,6 +584,10 @@ Format: `date | item | evidence`. Append only.
   track deletion with the engine's final-copy review: row menu → Delete track…
   → copies listed → Delete anyway re-issues with the review id. 32 native
   tests.
+- 2026-11-24 | A10 URL + metadata | playlist URL dialog (SetPlaylistUrl; empty
+  clears) makes native sync self-sufficient, and row menu → Edit metadata
+  opens a prefilled artist/title dialog that dispatches EditTrackMetadata off
+  the UI thread. 32 native tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

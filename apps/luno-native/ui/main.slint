@@ -312,6 +312,8 @@ export component MainWindow inherits Window {
     in-out property <string> cookie-browser: "";
     in property <string> media-keys-status: "";
     in property <[string]> delete-files: [];
+    in-out property <string> edit-artist: "";
+    in-out property <string> edit-title: "";
     in-out property <bool> auto-discovery: false;
     in-out property <bool> global-keys: true;
     in-out property <bool> video-mode: false;
@@ -334,6 +336,8 @@ export component MainWindow inherits Window {
     callback open-collection(string, string);
     callback play-collection(int);
     callback confirm-delete-track();
+    callback set-playlist-url(string, string);
+    callback submit-edit-track();
     callback submit-name(string);
     callback confirm-delete(string);
     callback pick-playlist(string, string, string);
@@ -1307,6 +1311,10 @@ export component MainWindow inherits Window {
                             }
                         }
                         Button {
+                            text: "Edit metadata…";
+                            clicked => { root.menu-action("edit", root.menu-track); root.menu-track = ""; }
+                        }
+                        Button {
                             text: "Delete track…";
                             clicked => { root.menu-action("delete", root.menu-track); root.menu-track = ""; }
                         }
@@ -1411,6 +1419,37 @@ export component MainWindow inherits Window {
                                 Text { text: file; color: #ffffff; font-size: 11px; vertical-alignment: center; overflow: elide; }
                             }
                         }
+                        if root.dialog == "playlist-url" : Text {
+                            text: "Playlist URL (one link per playlist; empty clears)";
+                            color: #b3b3b3;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        if root.dialog == "playlist-url" : LineEdit {
+                            text <=> root.name-input;
+                            placeholder-text: "https://www.youtube.com/playlist?list=…";
+                        }
+                        if root.dialog == "playlist-url" : Button {
+                            text: "Save URL";
+                            clicked => { root.set-playlist-url(root.dialog-detail, root.name-input); root.dialog = ""; }
+                        }
+                        if root.dialog == "edit-track" : Text {
+                            text: "Edit metadata";
+                            color: #b3b3b3;
+                            font-size: 12px;
+                        }
+                        if root.dialog == "edit-track" : LineEdit {
+                            text <=> root.edit-artist;
+                            placeholder-text: "Artist";
+                        }
+                        if root.dialog == "edit-track" : LineEdit {
+                            text <=> root.edit-title;
+                            placeholder-text: "Title";
+                        }
+                        if root.dialog == "edit-track" : Button {
+                            text: "Save";
+                            clicked => { root.submit-edit-track(); }
+                        }
                         if root.dialog == "delete-track" : Button {
                             text: "Delete anyway";
                             clicked => { root.confirm-delete-track(); }
@@ -1418,6 +1457,10 @@ export component MainWindow inherits Window {
                         if root.dialog == "delete" : Button {
                             text: "Delete playlist";
                             clicked => { root.confirm-delete(root.dialog-target); root.dialog = ""; }
+                        }
+                        if root.dialog == "delete" : Button {
+                            text: "Set playlist URL…";
+                            clicked => { root.dialog = "playlist-url"; root.dialog-detail = root.dialog-target; root.name-input = ""; }
                         }
                         if root.dialog == "delete" : Button {
                             text: "Sync playlist now";
