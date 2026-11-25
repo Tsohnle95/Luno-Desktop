@@ -222,6 +222,7 @@ export component MainWindow inherits Window {
     in property <string> collection-title: "";
     in property <string> collection-subtitle: "";
     in property <[TrackRow]> collection-rows: [];
+    in property <string> collection-art-id: "";
     // "" | "create" | "delete" | "add"
     in-out property <string> dialog: "";
     in-out property <string> dialog-title: "";
@@ -434,8 +435,21 @@ export component MainWindow inherits Window {
                         padding-top: 20px;
                         spacing: 10px;
                         HorizontalLayout {
-                            spacing: 12px;
+                            spacing: 14px;
+                            Rectangle {
+                                width: 120px;
+                                height: 120px;
+                                border-radius: 6px;
+                                background: #282828;
+                                Image {
+                                    source: root.artwork-for(root.collection-art-id);
+                                    width: 120px;
+                                    height: 120px;
+                                    image-fit: cover;
+                                }
+                            }
                             VerticalLayout {
+                                alignment: center;
                                 Text { text: root.collection-kind; color: #b3b3b3; font-size: 11px; }
                                 Text { text: root.collection-title; color: #ffffff; font-size: 24px; font-weight: 700; overflow: elide; }
                                 Text { text: root.collection-subtitle; color: #b3b3b3; font-size: 12px; }

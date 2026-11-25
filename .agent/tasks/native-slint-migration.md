@@ -544,6 +544,12 @@ Format: `date | item | evidence`. Append only.
 - 2026-11-24 | A2 queue reorder | queue rows gain ↑/↓ controls wired to
   `ReorderQueue` with adjacent bounds computed by the pure, tested
   `reorder_target` (edges and stale indexes are no-ops). 31 native tests.
+- 2026-11-24 | A1 collection hero | the artist/album pane shows the first
+  row's artwork at 120 px (reusing the existing 32 MiB artwork texture budget)
+  beside the title/count. Clickable artist/album text inside library rows is
+  deferred: the inline row is a single hit target, so making the metadata text
+  its own target needs a row-component refactor (the right-click menu already
+  reaches the same collections). 31 native tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

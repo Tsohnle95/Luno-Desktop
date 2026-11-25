@@ -971,6 +971,9 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.set_collection_kind(kind_label.into());
             ui.set_collection_title(value.as_str().into());
             ui.set_collection_subtitle(format!("{count} tracks").as_str().into());
+            if let Some(first) = rows.first() {
+                ui.set_collection_art_id(first.id.clone());
+            }
             ui.set_collection_rows(Rc::new(slint::VecModel::from(rows)).into());
             ui.set_route("collection".into());
         });
@@ -2327,6 +2330,8 @@ mod tests {
         assert_eq!(ui.get_recommendations().row_count(), 1);
 
         let menu = Rc::new(RefCell::new(None::<(String, String)>));
+        ui.set_collection_art_id("t1".into());
+        assert_eq!(ui.get_collection_art_id(), "t1");
         ui.set_collection_rows(Rc::new(slint::VecModel::from(vec![TrackRow {
             id: "t1".into(),
             title: "Song".into(),
