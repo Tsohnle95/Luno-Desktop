@@ -1,7 +1,7 @@
 // Luno native shell — library surfaces, transport, queue panel.
 // One process, typed models, raw 256 px artwork (no base64, no webview).
 
-import { Button, LineEdit, ListView, Slider } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ListView, Slider } from "std-widgets.slint";
 
 export struct TrackRow {
     id: string,
@@ -122,6 +122,12 @@ export component MainWindow inherits Window {
     in-out property <string> name-input: "";
     in property <[ScopeRow]> playlists: [];
     in-out property <string> search-input: "";
+    in-out property <string> route: "library";
+    in-out property <string> music-root: "";
+    in-out property <bool> auto-discovery: false;
+    in-out property <bool> global-keys: true;
+    in-out property <bool> video-mode: false;
+    in property <string> settings-status: "";
     in property <string> sort-label: "Collection order";
 
     // Reads the texture cache only; never writes UI state (pure by contract).
@@ -140,6 +146,8 @@ export component MainWindow inherits Window {
     callback confirm-delete(string);
     callback pick-playlist(string, string);
     callback search(string);
+    callback apply-settings();
+    callback close-settings();
     callback cycle-sort();
 
     Rectangle {
@@ -243,11 +251,15 @@ export component MainWindow inherits Window {
                             text: root.queue-visible ? "Hide queue" : "Queue";
                             clicked => { root.queue-visible = !root.queue-visible; }
                         }
+                        Button {
+                            text: "Settings";
+                            clicked => { root.route = "settings"; }
+                        }
                     }
                 }
 
                 // Track list
-                ListView {
+                if root.route == "library" : ListView {
                     for row[i] in root.tracks : Rectangle {
                         height: 56px;
                         background: hover.has-hover ? #232323 : transparent;
@@ -321,6 +333,71 @@ export component MainWindow inherits Window {
                                     clicked => { root.toggle-favorite(row.id); }
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Settings pane
+                if root.route == "settings" : Rectangle {
+                    background: #121212;
+                    VerticalLayout {
+                        padding-left: 28px;
+                        padding-right: 28px;
+                        padding-top: 20px;
+                        spacing: 14px;
+                        Text {
+                            text: "Settings";
+                            color: #ffffff;
+                            font-size: 20px;
+                            font-weight: 700;
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text { text: "Music root"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
+                            LineEdit {
+                                width: 460px;
+                                text <=> root.music-root;
+                                placeholder-text: "/path/to/your/music";
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text { text: "Volume"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
+                            Slider {
+                                width: 240px;
+                                value: root.volume;
+                                changed => { root.volume = self.value; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text { text: "Auto discovery"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
+                            CheckBox {
+                                checked: root.auto-discovery;
+                                toggled => { root.auto-discovery = self.checked; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text { text: "Media keys"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
+                            CheckBox {
+                                checked: root.global-keys;
+                                toggled => { root.global-keys = self.checked; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text { text: "Video mode"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
+                            CheckBox {
+                                checked: root.video-mode;
+                                toggled => { root.video-mode = self.checked; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Button { text: "Apply"; clicked => { root.apply-settings(); } }
+                            Button { text: "Back to library"; clicked => { root.close-settings(); } }
+                            Text { text: root.settings-status; color: #1db954; font-size: 12px; vertical-alignment: center; }
                         }
                     }
                 }

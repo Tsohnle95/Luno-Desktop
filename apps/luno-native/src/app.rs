@@ -312,6 +312,35 @@ pub fn mmss(ms: u64) -> String {
     }
 }
 
+/// Preferences persisted in `$HOME/.luno_config.json` (the file the engine
+/// reads and writes). Only the fields the native settings pane exposes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Preferences {
+    pub music_root: Option<String>,
+    pub volume: Option<f32>,
+    pub auto_discovery: bool,
+    pub global_keys: bool,
+    pub video_mode: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self { music_root: None, volume: None, auto_discovery: false, global_keys: true, video_mode: false }
+    }
+}
+
+pub fn load_preferences(home: &std::path::Path) -> Preferences {
+    let Ok(bytes) = std::fs::read(home.join(".luno_config.json")) else { return Preferences::default() };
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return Preferences::default() };
+    Preferences {
+        music_root: value.get("music_root").and_then(|root| root.as_str()).map(str::to_owned),
+        volume: value.get("volume").and_then(|volume| volume.as_f64()).map(|volume| volume as f32),
+        auto_discovery: value.get("auto_discovery").and_then(|flag| flag.as_bool()).unwrap_or(false),
+        global_keys: value.get("global_keys").and_then(|flag| flag.as_bool()).unwrap_or(true),
+        video_mode: value.get("video_mode").and_then(|flag| flag.as_bool()).unwrap_or(false),
+    }
+}
+
 /// Track metadata used for now-playing surfaces (title/artist/album).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TrackMeta {
@@ -568,6 +597,29 @@ mod tests {
         assert_eq!(rows_for_scope(&snapshot, "album:LP").len(), 2);
         assert_eq!(rows_for_scope(&snapshot, "unsorted").len(), 1);
         assert!(scopes(&snapshot).iter().any(|entry| entry.id == "album:LP" && entry.count == 2));
+    }
+
+    #[test]
+    fn preferences_read_the_live_config_with_safe_defaults() {
+        let home = std::env::temp_dir().join(format!("luno-native-prefs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let defaults = load_preferences(&home);
+        assert_eq!(defaults.global_keys, true, "media keys default on");
+        assert_eq!(defaults.auto_discovery, false);
+
+        std::fs::write(
+            home.join(".luno_config.json"),
+            br#"{"music_root":"/music","volume":0.35,"auto_discovery":true,"global_keys":false,"video_mode":true}"#,
+        )
+        .unwrap();
+        let loaded = load_preferences(&home);
+        assert_eq!(loaded.music_root.as_deref(), Some("/music"));
+        assert!((loaded.volume.unwrap() - 0.35).abs() < 1e-6);
+        assert!(loaded.auto_discovery);
+        assert!(!loaded.global_keys);
+        assert!(loaded.video_mode);
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

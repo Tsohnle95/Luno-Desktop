@@ -216,8 +216,14 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   errors, markers, duplicate handling, transfer of results.
 - [ ] A6 Video: song-page video, two-tier staging, fullscreen, PiP if kept,
   long-upload policy, bounded store.
-- [ ] A7 Settings: music root, volume, auto-discovery, video mode, YouTube
+- [~] A7 Settings: music root, volume, auto-discovery, video mode, YouTube
   cookies, sleep timer, artwork manager, error log.
+  *Slice done*: in-app settings route prefilled from `$HOME/.luno_config.json`
+  (music root, volume, auto-discovery, media keys, video mode). Apply persists
+  through `SaveSettings` (merge semantics, favorites preserved by the engine),
+  then live-applies `RegisterRoot` + rescan, `SetVolume`, `SetVideoMode`; the
+  media-keys toggle is live-applied by `save_settings`.
+  Cookies browser, sleep timer, artwork manager and error log remain (A7b).
 - [ ] A8 Transfer: export/import v1, drag/drop destination, round-trip with
   Luno Mobile contract fixtures.
 - [ ] A9 Home/Recent/Error-log/home collections parity.
@@ -363,6 +369,11 @@ Format: `date | item | evidence`. Append only.
   with title/artist/album/duration/elapsed/playing, throttled (track/state
   change or ≥5 s drift). Pure `media_snapshot`/`should_republish` helpers are
   tested; 14 native tests green; headless peak 54.8 MB.
+- 2026-11-24 | A7 slice | settings route (library ⇄ settings) with music root,
+  volume, auto-discovery, media keys and video mode; `load_preferences` reads
+  the live config with safe defaults (media keys on). Apply persists and
+  live-applies root/volume/video mode; 15 native tests green (preferences +
+  settings callbacks). Headless peak 55.3 MB.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

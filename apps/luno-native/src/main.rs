@@ -13,9 +13,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-use luno_core::contracts::events::{Command, Event};
+use luno_core::contracts::events::{Command, CommandEnvelope, Event};
 use slint::Model;
-use luno_core::contracts::types::{LibrarySnapshot, PlaybackStatus, PlaylistId, TrackId};
+use luno_core::contracts::types::{LibrarySnapshot, PlaybackStatus, PlaylistId, SettingsInput, TrackId, CONTRACT_VERSION};
 
 slint::include_modules!();
 
@@ -128,6 +128,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let search = Rc::new(RefCell::new(String::new()));
     let sort = Rc::new(Cell::new(app::SortKey::Collection));
 
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let preferences = home.as_deref().map(app::load_preferences).unwrap_or_default();
+
     let ui = MainWindow::new()?;
     let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
     let playlist_model = Rc::new(slint::VecModel::<ScopeRow>::from(playlist_rows(&snapshot.borrow())));
@@ -137,6 +140,15 @@ fn main() -> Result<(), slint::PlatformError> {
     let queue_model = Rc::new(slint::VecModel::<QueueRow>::from(Vec::new()));
     ui.set_queue_rows(queue_model.clone().into());
     ui.set_volume(state.volume());
+    let initial_root = preferences
+        .music_root
+        .clone()
+        .or_else(|| state.scan_roots().first().map(|root| root.display().to_string()))
+        .unwrap_or_default();
+    ui.set_music_root(initial_root.as_str().into());
+    ui.set_auto_discovery(preferences.auto_discovery);
+    ui.set_global_keys(preferences.global_keys);
+    ui.set_video_mode(preferences.video_mode);
     let queue_ids: Rc<RefCell<Vec<TrackId>>> = Rc::new(RefCell::new(Vec::new()));
     let last_current: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
     let model_handle: Rc<RefCell<Option<Rc<slint::VecModel<TrackRow>>>>> = Rc::new(RefCell::new(None));
@@ -325,6 +337,59 @@ fn main() -> Result<(), slint::PlatformError> {
         let textures = Rc::new(RefCell::new(artwork::ArtworkTextures::new(artwork::TEXTURE_BUDGET_BYTES)));
         ui.on_artwork_for(move |id| textures.borrow_mut().for_track(&state, id.as_str()));
     }
+    // Settings: persist through the engine, then live-apply root/volume/video.
+    {
+        let state = state.clone();
+        let home = home.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_apply_settings(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let root = ui.get_music_root().to_string();
+            let auto_discovery = ui.get_auto_discovery();
+            let global_keys = ui.get_global_keys();
+            let video_mode = ui.get_video_mode();
+            let volume = ui.get_volume();
+            if let Some(home) = home.as_ref() {
+                let settings = SettingsInput {
+                    music_root: Some(root.clone()),
+                    auto_discovery: Some(auto_discovery),
+                    volume: Some(volume as f64),
+                    sleep_timer: None,
+                    global_keys: Some(global_keys),
+                    favorite_songs: Vec::new(),
+                    video_mode: Some(video_mode),
+                    youtube_cookies_browser: None,
+                };
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-save-settings".into(),
+                    command: Command::SaveSettings { home: home.display().to_string(), settings },
+                };
+                if let Err(error) = state.dispatch(envelope) {
+                    ui.set_settings_status(format!("Save failed: {}", error.message).as_str().into());
+                    return;
+                }
+            }
+            let root_changed = !root.is_empty()
+                && state.scan_roots().first().map(|current| current.display().to_string()) != Some(root.clone());
+            if root_changed {
+                app::transport(&state, Command::RegisterRoot { root: root.clone() });
+                let _ = state.scan_async();
+            }
+            app::transport(&state, Command::SetVolume { volume: volume.clamp(0.0, 1.0) });
+            app::transport(&state, Command::SetVideoMode { enabled: video_mode });
+            ui.set_settings_status("Saved".into());
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_close_settings(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_route("library".into());
+            }
+        });
+    }
+
     // macOS media keys: hardware/Control Center transport routes into the
     // engine's status-aware handler; Now Playing metadata is published by the
     // pump below.
@@ -558,6 +623,23 @@ mod tests {
             count: 2,
         }])).into());
         assert_eq!(ui.get_playlists().row_count(), 1);
+
+        ui.set_music_root("/music".into());
+        assert_eq!(ui.get_music_root(), "/music");
+        ui.set_auto_discovery(true);
+        assert!(ui.get_auto_discovery());
+        ui.set_global_keys(false);
+        assert!(!ui.get_global_keys());
+        let applied = Rc::new(Cell::new(0u32));
+        let recorded_apply = applied.clone();
+        ui.on_apply_settings(move || recorded_apply.set(recorded_apply.get() + 1));
+        ui.invoke_apply_settings();
+        assert_eq!(applied.get(), 1);
+        let closed = Rc::new(Cell::new(0u32));
+        let recorded_close = closed.clone();
+        ui.on_close_settings(move || recorded_close.set(recorded_close.get() + 1));
+        ui.invoke_close_settings();
+        assert_eq!(closed.get(), 1);
 
         let queries = Rc::new(RefCell::new(Vec::<String>::new()));
         let recorded_queries = queries.clone();
