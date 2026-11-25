@@ -118,6 +118,26 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             println!("artwork: {decoded}/{sample} first rows decoded ({bytes_total} raw bytes)");
         }
+        if std::env::args().any(|arg| arg == "--transfer-export") {
+            let envelope = CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "self-check-transfer".into(),
+                command: Command::TransferExport,
+            };
+            match state.dispatch(envelope) {
+                Ok(value) => {
+                    let bytes = value.get("manifest").and_then(|manifest| manifest.as_str()).map(str::len).unwrap_or(0);
+                    println!("transfer export: {bytes} bytes");
+                }
+                Err(error) => {
+                    println!("transfer export failed: {}", error.message);
+                    for (index, track) in snapshot.tracks.iter().enumerate().skip(28).take(10) {
+                        println!("  track[{index}] id={:?}", track.id.0);
+                    }
+                }
+            }
+        }
+
         // Optional live check of the preview staging pipeline (no audio):
         // prepares the first two recommendations and reports readiness.
         if std::env::args().any(|arg| arg == "--preview-prepare") {
@@ -523,6 +543,110 @@ fn main() -> Result<(), slint::PlatformError> {
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_route("library".into());
             }
+        });
+    }
+
+    // Transfer: path-free v1 manifest export/preview/apply, off the UI thread.
+    {
+        let initial_destination = state.scan_roots().first().map(|root| root.display().to_string()).unwrap_or_default();
+        ui.set_transfer_destination(initial_destination.as_str().into());
+    }
+    {
+        let state = state.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_transfer_export(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.set_transfer_status("Exporting…".into());
+            let state = state.clone();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-transfer-export".into(),
+                    command: Command::TransferExport,
+                };
+                let outcome = state.dispatch(envelope).map_err(|error| error.message.clone());
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(value) => {
+                            let manifest = value.get("manifest").and_then(|manifest| manifest.as_str()).unwrap_or("").to_string();
+                            let bytes = manifest.len();
+                            ui.set_transfer_manifest(manifest.as_str().into());
+                            ui.set_transfer_status(format!("Exported {bytes} bytes").as_str().into());
+                        }
+                        Err(message) => ui.set_transfer_status(message.as_str().into()),
+                    }
+                });
+            });
+        });
+    }
+    {
+        let state = state.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_transfer_preview(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let manifest = ui.get_transfer_manifest().to_string();
+            let destination = ui.get_transfer_destination().to_string();
+            if manifest.trim().is_empty() || destination.trim().is_empty() {
+                ui.set_transfer_status("Manifest and destination are required".into());
+                return;
+            }
+            ui.set_transfer_status("Previewing…".into());
+            let state = state.clone();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-transfer-preview".into(),
+                    command: Command::TransferPreview { manifest, destination },
+                };
+                let outcome = state.dispatch(envelope).map_err(|error| error.message.clone());
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(value) => {
+                            let summary = serde_json::to_string(&value).unwrap_or_else(|_| value.to_string());
+                            ui.set_transfer_status(summary.as_str().into());
+                        }
+                        Err(message) => ui.set_transfer_status(message.as_str().into()),
+                    }
+                });
+            });
+        });
+    }
+    {
+        let state = state.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_transfer_apply(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let manifest = ui.get_transfer_manifest().to_string();
+            let destination = ui.get_transfer_destination().to_string();
+            if manifest.trim().is_empty() || destination.trim().is_empty() {
+                ui.set_transfer_status("Manifest and destination are required".into());
+                return;
+            }
+            ui.set_transfer_status("Applying…".into());
+            let state = state.clone();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-transfer-apply".into(),
+                    command: Command::TransferApply { manifest, destination, approvals: std::collections::BTreeMap::new() },
+                };
+                let outcome = state.dispatch(envelope).map_err(|error| error.message.clone());
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(value) => {
+                            let summary = serde_json::to_string(&value).unwrap_or_else(|_| value.to_string());
+                            ui.set_transfer_status(summary.as_str().into());
+                        }
+                        Err(message) => ui.set_transfer_status(message.as_str().into()),
+                    }
+                });
+            });
         });
     }
 
@@ -1138,6 +1262,19 @@ mod tests {
         ui.on_preview_next(move || recorded_actions.set(recorded_actions.get() + 1));
         ui.invoke_preview_next();
         assert_eq!(preview_actions.get(), 1);
+        ui.set_transfer_manifest("{\"format\":\"luno.library.export\"}".into());
+        assert_eq!(ui.get_transfer_manifest(), "{\"format\":\"luno.library.export\"}");
+        ui.set_transfer_destination("/music".into());
+        assert_eq!(ui.get_transfer_destination(), "/music");
+        let transfers = Rc::new(Cell::new(0u32));
+        let recorded_export = transfers.clone();
+        ui.on_transfer_export(move || recorded_export.set(recorded_export.get() + 1));
+        ui.invoke_transfer_export();
+        let recorded_apply = transfers.clone();
+        ui.on_transfer_apply(move || recorded_apply.set(recorded_apply.get() + 1));
+        ui.invoke_transfer_apply();
+        assert_eq!(transfers.get(), 2);
+
         ui.set_preview_status("Previewing Kong".into());
         assert_eq!(ui.get_preview_status(), "Previewing Kong");
 

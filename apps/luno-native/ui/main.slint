@@ -1,7 +1,7 @@
 // Luno native shell — library surfaces, transport, queue panel.
 // One process, typed models, raw 256 px artwork (no base64, no webview).
 
-import { Button, CheckBox, LineEdit, ListView, Slider } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ListView, Slider, TextEdit } from "std-widgets.slint";
 
 export struct TrackRow {
     id: string,
@@ -130,6 +130,9 @@ export component MainWindow inherits Window {
     in property <string> discover-status: "";
     in property <string> preview-status: "";
     in-out property <bool> discover-mode: false;
+    in-out property <string> transfer-manifest: "";
+    in-out property <string> transfer-destination: "";
+    in property <string> transfer-status: "";
     in-out property <bool> queue-visible: false;
     in-out property <string> scope-id: "all";
     in property <string> scope-name: "All Music";
@@ -177,6 +180,9 @@ export component MainWindow inherits Window {
     callback search-downloads(string);
     callback play-recommendation(string);
     callback toggle-discover();
+    callback transfer-export();
+    callback transfer-preview();
+    callback transfer-apply();
     callback preview-next();
     callback preview-previous();
     callback preview-cancel();
@@ -297,6 +303,10 @@ export component MainWindow inherits Window {
                         Button {
                             text: "Downloads";
                             clicked => { root.route = "download"; }
+                        }
+                        Button {
+                            text: "Transfer";
+                            clicked => { root.route = "transfer"; }
                         }
                         Button {
                             text: "Settings";
@@ -570,6 +580,56 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Transfer pane (path-free v1 manifest)
+                if root.route == "transfer" : Rectangle {
+                    background: #121212;
+                    VerticalLayout {
+                        padding-left: 28px;
+                        padding-right: 28px;
+                        padding-top: 20px;
+                        spacing: 10px;
+                        Text {
+                            text: "Transfer";
+                            color: #ffffff;
+                            font-size: 20px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: "Export the library manifest, preview an import, or apply one. Imports never delete files.";
+                            color: #b3b3b3;
+                            font-size: 12px;
+                        }
+                        Rectangle {
+                            height: 220px;
+                            border-radius: 6px;
+                            background: #181818;
+                            border-width: 1px;
+                            border-color: #3e3e3e;
+                            TextEdit {
+                                text <=> root.transfer-manifest;
+                                font-size: 11px;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                text <=> root.transfer-destination;
+                                placeholder-text: "Destination folder (inside the music root)";
+                            }
+                            Button { text: "Export"; clicked => { root.transfer-export(); } }
+                            Button { text: "Preview"; clicked => { root.transfer-preview(); } }
+                            Button { text: "Apply"; clicked => { root.transfer-apply(); } }
+                        }
+                        Text {
+                            text: root.transfer-status;
+                            color: #1db954;
+                            font-size: 12px;
+                            wrap: word-wrap;
                         }
                     }
                 }

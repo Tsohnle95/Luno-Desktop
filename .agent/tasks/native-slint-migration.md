@@ -236,8 +236,18 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   then live-applies `RegisterRoot` + rescan, `SetVolume`, `SetVideoMode`; the
   media-keys toggle is live-applied by `save_settings`.
   Cookies browser, sleep timer, artwork manager and error log remain (A7b).
-- [ ] A8 Transfer: export/import v1, drag/drop destination, round-trip with
+- [~] A8 Transfer: export/import v1, drag/drop destination, round-trip with
   Luno Mobile contract fixtures.
+  *UI done*: Transfer route (manifest editor, destination, Export/Preview/
+  Apply) wired to `TransferExport`/`TransferPreview`/`TransferApply` off the
+  UI thread, with JSON summaries in the status line.
+  **BLOCKED (engine bug, not migration):** `TransferExport` fails on this
+  library with `invalid tracks[32].ref`: the track id
+  `metadata:ｃｈｉｌｌｎｉｇｈｔｓ１９９８:0` contains FULLWIDTH characters, violating the v1
+  schema ref pattern `^[A-Za-z0-9._:-]{1,128}$`. Identity key derivation needs
+  NFKC folding (the video index already folds fullwidth); that changes ids for
+  affected files and needs a migration decision (play-stat keys). Preview/
+  Apply are untested live until an exportable manifest exists.
 - [ ] A9 Home/Recent/Error-log/home collections parity.
 
 ### Phase 5 — Platform integration
@@ -291,6 +301,11 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   packaging are net-new.
 - **Effort**: 8.6k TSX/TS + 0.9k CSS + 291 frontend tests must be re-expressed;
   multi-month project, tracked here item by item.
+- **Transfer v1 ref pattern vs fullwidth track ids** (found 2026-11-24):
+  metadata-derived ids can contain fullwidth characters that violate
+  `^[A-Za-z0-9._:-]{1,128}$`, so `TransferExport` refuses the whole library.
+  Fix requires NFKC folding in identity keys (id churn for affected tracks)
+  or a contract relaxation coordinated with Luno Mobile.
 
 ## Progress log
 
@@ -403,6 +418,10 @@ Format: `date | item | evidence`. Append only.
 - 2026-11-24 | A4c done | Discover mode: toggle (DiscoverEnable with seeds),
   Play→DiscoverSelect, Prev/Next→DiscoverAdvance/Previous, Stop→DiscoverDisable;
   DiscoverSnapshot drives the toggle + status line. 21 native tests.
+- 2026-11-24 | A8 partial + blocker | Transfer route wired and tested
+  (callbacks, manifest editor, destination). Live export fails on the owner's
+  library: a fullwidth-character track id violates the shared v1 ref pattern —
+  an engine identity-normalization issue, flagged for a separate decision.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
