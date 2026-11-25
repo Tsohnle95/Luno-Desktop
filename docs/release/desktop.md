@@ -172,6 +172,59 @@ It must disclose architecture, minimum macOS, signature/notarization status,
 installation steps, and the DMG checksum. Updates replace the application bundle;
 they must never instruct users to delete their music or application data.
 
+## Native shell cutover runbook
+
+Execute only after the parity/budget gate in
+`docs/decisions/native-shell-cutover.md` is signed off and the Windows/Linux
+story is at least CI-verified. The steps are ordered; each produces a receipt.
+
+1. **Preconditions.** Clean tree, `npm run verify`, engine/native/helper tests,
+   `npm run build`, and a recorded release-build budget table. Confirm the
+   release owner's Apple credentials are available (they are never stored here).
+2. **Build the native app with the stable identifier.**
+   ```bash
+   LUNO_NATIVE_BUNDLE_ID=com.ty.luno LUNO_NATIVE_VERSION=<version> \
+     ./scripts/package-native-app.sh
+   ```
+   The script builds the shell and the native download helper, copies the
+   pinned media binaries, writes the Info.plist, and runs a bundled smoke check.
+3. **Re-sign for release.** The script's signature is ad-hoc and development
+   only. Re-sign the finished bundle with Developer ID and the hardened runtime:
+   ```bash
+   codesign --force --deep --options runtime --timestamp \
+     --sign "Developer ID Application: <owner>" "dist-native/Luno Native.app"
+   codesign --verify --deep --strict "dist-native/Luno Native.app"
+   ```
+4. **Notarize and staple.**
+   ```bash
+   ditto -c -k --keepParent "dist-native/Luno Native.app" "Luno-Native-<version>.zip"
+   xcrun notarytool submit "Luno-Native-<version>.zip" --wait \
+     --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
+   xcrun stapler staple "dist-native/Luno Native.app"
+   spctl --assess --type execute -vv "dist-native/Luno Native.app"
+   ```
+   `spctl` must say `accepted`; a notarization failure is a stop, not a retry
+   loop.
+5. **Verify contents.** `./scripts/verify-native-binaries.sh --platform macos
+   --bin-dir "dist-native/Luno Native.app/Contents/Resources/bin"` must pass,
+   and the bundled probes (`--self-check --memory-report`, `--download-check`,
+   `--video-check`) must produce their normal output using
+   `Contents/Resources/bin`.
+6. **Handover facts.** `com.ty.luno` now belongs to the native app. The Tauri
+   app must not ship in the same release. Both read/write the same
+   `~/Library/Application Support/com.ty.luno` data; no migration step is
+   required, and the release note must say the old app should be removed
+   before installing (two bundles cannot share the identifier).
+7. **Publish.** DMG/ZIP as `Luno-Native-<version>-macOS-arm64.*` with a
+   `SHA256SUMS.txt`, release notes built from `release/notes/`, disclosing
+   architecture, minimum macOS, signature/notarization, and update instructions.
+   Updates replace the bundle; they never touch the user's music or settings.
+8. **Retire the Tauri shell.** After the release is stable, remove the React
+   shell and Tauri bridge from the release pipeline (the engine and native shell
+   stay), update the router docs, and keep the last Tauri DMG published for one
+   cycle as the rollback artifact. Data remains forward-compatible; caches
+   regenerate from scans.
+
 ## Rollback
 
 Keep the last signed DMG and the known-good Python/PyInstaller release. If a
