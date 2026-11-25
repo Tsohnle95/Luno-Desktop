@@ -2936,6 +2936,7 @@ dependencies = [
  "luno-core",
  "slint",
  "slint-build",
+ "unicode-normalization",
 ]
 
 [[package]]

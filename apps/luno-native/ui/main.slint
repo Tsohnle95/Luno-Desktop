@@ -121,6 +121,8 @@ export component MainWindow inherits Window {
     in-out property <string> dialog-target: "";
     in-out property <string> name-input: "";
     in property <[ScopeRow]> playlists: [];
+    in-out property <string> search-input: "";
+    in property <string> sort-label: "Collection order";
 
     // Reads the texture cache only; never writes UI state (pure by contract).
     pure callback artwork-for(string) -> image;
@@ -137,6 +139,8 @@ export component MainWindow inherits Window {
     callback submit-name(string);
     callback confirm-delete(string);
     callback pick-playlist(string, string);
+    callback search(string);
+    callback cycle-sort();
 
     Rectangle {
         width: 100%;
@@ -155,12 +159,18 @@ export component MainWindow inherits Window {
                 padding-left: 10px;
                 padding-right: 10px;
                 spacing: 4px;
-                Text {
-                    text: "Luno";
-                    color: #1db954;
-                    font-size: 22px;
-                    font-weight: 900;
-                    padding-left: 8px;
+                Rectangle {
+                    height: 30px;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        Text {
+                            text: "Luno";
+                            color: #1db954;
+                            font-size: 22px;
+                            font-weight: 900;
+                            vertical-alignment: center;
+                        }
+                    }
                 }
                 Rectangle { height: 12px; }
                 ListView {
@@ -218,6 +228,16 @@ export component MainWindow inherits Window {
                             font-size: 12px;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
+                        }
+                        LineEdit {
+                            width: 220px;
+                            placeholder-text: "Search";
+                            text <=> root.search-input;
+                            edited(text) => { root.search(text); }
+                        }
+                        Button {
+                            text: root.sort-label;
+                            clicked => { root.cycle-sort(); }
                         }
                         Button {
                             text: root.queue-visible ? "Hide queue" : "Queue";

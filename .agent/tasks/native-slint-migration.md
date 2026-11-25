@@ -188,8 +188,13 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
 
 ### Phase 4 — Feature parity slices
 
-- [ ] A1 Library: All Music, Favorites, Unsorted, albums, playlists, filter,
+- [x] A1 Library: All Music, Favorites, Unsorted, albums, playlists, filter,
   favorites-only, sort, search, duration probing.
+  *Done*: search (NFKD case/accent/quote folding over title+artist+album),
+  7-way sort cycle (collection, A-Z/Z-A, recent/oldest added, duration,
+  longest), Unsorted and album scopes, favorites-only scope. Missing durations
+  sort last; probing them on demand is deferred (A1b) since the scanner fills
+  them over time.
 - [ ] A2 Playback: queue, shuffle/repeat, skip-back, crossfade, sleep timer,
   media keys/Now Playing.
 - [~] A3 Playlist management: create/rename/delete, add/remove tracks,
@@ -341,6 +346,11 @@ Format: `date | item | evidence`. Append only.
   events now refresh sidebar scopes, lookups and the active scope. New
   integration test proves playlist creation republishes the snapshot with the
   new playlist (10 native tests green). Headless self-check 53.6 MB.
+- 2026-11-24 | A1 done | search box (folding, per-scope), 7-way sort cycle with
+  status line ("N of M tracks · sort"), Unsorted scope, album scopes. 13 native
+  tests (folding, sort ordering incl. missing-last, album/unsorted grouping,
+  search/sort callbacks). Real library: 66 scopes (63 playlists, 0 albums —
+  the scanner carries no album tags), 55.5 MB debug peak.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

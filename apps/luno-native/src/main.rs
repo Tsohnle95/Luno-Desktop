@@ -29,16 +29,20 @@ fn music_root_from_args() -> Option<PathBuf> {
     std::env::var_os("LUNO_MUSIC_ROOT").map(PathBuf::from)
 }
 
-/// Rebuild the visible list for a scope and return its playback context.
-/// The fresh model handle is stored so favorite toggles can update a row
-/// in place.
-fn apply_scope(
+/// Rebuild the visible list for a scope (search + sort applied) and return
+/// its playback context. The fresh model handle is stored so favorite toggles
+/// can update a row in place.
+fn refresh_visible(
     ui: &MainWindow,
     snapshot: &LibrarySnapshot,
     scope: &str,
+    query: &str,
+    sort: app::SortKey,
     model_handle: &Rc<RefCell<Option<Rc<slint::VecModel<TrackRow>>>>>,
 ) -> Vec<TrackId> {
-    let rows = app::rows_for_scope(snapshot, scope);
+    let base = app::rows_for_scope(snapshot, scope);
+    let mut rows = app::filter_rows(&base, query);
+    app::sort_rows(&mut rows, sort);
     let ids: Vec<TrackId> = rows.iter().map(|row| TrackId(row.id.clone())).collect();
     let ui_rows: Vec<TrackRow> = rows
         .iter()
@@ -60,7 +64,12 @@ fn apply_scope(
     *model_handle.borrow_mut() = Some(model);
     ui.set_scope_id(scope.into());
     ui.set_scope_name(scope_name.as_str().into());
-    ui.set_status(format!("{} tracks · native shell", rows.len()).into());
+    let status = if query.trim().is_empty() {
+        format!("{} tracks · {}", base.len(), sort.label())
+    } else {
+        format!("{} of {} tracks · {}", rows.len(), base.len(), sort.label())
+    };
+    ui.set_status(status.as_str().into());
     ids
 }
 
@@ -85,11 +94,14 @@ fn main() -> Result<(), slint::PlatformError> {
             println!("first row: {} — {}", first.title, first.artist);
         }
         let scopes = app::scopes(&snapshot);
-        println!("scopes: {} ({} playlists)", scopes.len(), scopes.len().saturating_sub(2));
+        let is_virtual = |id: &str| id == app::ALL_SCOPE || id == app::FAVORITES_SCOPE || id == app::UNSORTED_SCOPE;
+        let albums = scopes.iter().filter(|entry| entry.id.starts_with(app::ALBUM_PREFIX)).count();
+        let playlists = scopes.iter().filter(|entry| !is_virtual(&entry.id) && !entry.id.starts_with(app::ALBUM_PREFIX)).count();
+        println!("scopes: {} ({} playlists, {} albums)", scopes.len(), playlists, albums);
         if let Some(favorites) = scopes.iter().find(|entry| entry.id == app::FAVORITES_SCOPE) {
             println!("favorites: {} tracks", favorites.count);
         }
-        if let Some(playlist) = scopes.iter().find(|entry| entry.id != app::ALL_SCOPE && entry.id != app::FAVORITES_SCOPE) {
+        if let Some(playlist) = scopes.iter().find(|entry| !is_virtual(&entry.id) && !entry.id.starts_with(app::ALBUM_PREFIX)) {
             println!("playlist sample: {} ({} tracks)", playlist.name, playlist.count);
         }
         #[cfg(target_os = "macos")]
@@ -113,6 +125,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let titles = Rc::new(RefCell::new(titles_of(&snapshot.borrow())));
     let lookup = Rc::new(RefCell::new(lookup_of(&snapshot.borrow())));
     let current_scope = Rc::new(RefCell::new(app::ALL_SCOPE.to_string()));
+    let search = Rc::new(RefCell::new(String::new()));
+    let sort = Rc::new(Cell::new(app::SortKey::Collection));
 
     let ui = MainWindow::new()?;
     let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
@@ -127,7 +141,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let last_current: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
     let model_handle: Rc<RefCell<Option<Rc<slint::VecModel<TrackRow>>>>> = Rc::new(RefCell::new(None));
     let context = Rc::new(RefCell::new(Vec::new()));
-    *context.borrow_mut() = apply_scope(&ui, &snapshot.borrow(), &current_scope.borrow(), &model_handle);
+    ui.set_sort_label(sort.get().label().into());
+    *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), &current_scope.borrow(), &search.borrow(), sort.get(), &model_handle);
 
     // Sidebar: switch scope, rebuild rows + playback context.
     {
@@ -136,12 +151,47 @@ fn main() -> Result<(), slint::PlatformError> {
         let context = context.clone();
         let model_handle = model_handle.clone();
         let current_scope = current_scope.clone();
+        let search = search.clone();
+        let sort = sort.clone();
         ui.on_select_scope(move |scope| {
             let Some(ui) = ui_weak.upgrade() else { return };
             *current_scope.borrow_mut() = scope.to_string();
-            *context.borrow_mut() = apply_scope(&ui, &snapshot.borrow(), scope.as_str(), &model_handle);
+            *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), scope.as_str(), &search.borrow(), sort.get(), &model_handle);
         });
     }
+    // Search + sort.
+    {
+        let ui_weak = ui.as_weak();
+        let snapshot = snapshot.clone();
+        let current_scope = current_scope.clone();
+        let search = search.clone();
+        let sort = sort.clone();
+        let model_handle = model_handle.clone();
+        let context = context.clone();
+        ui.on_search(move |query| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            *search.borrow_mut() = query.to_string();
+            let scope = current_scope.borrow().clone();
+            *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), &scope, &search.borrow(), sort.get(), &model_handle);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let snapshot = snapshot.clone();
+        let current_scope = current_scope.clone();
+        let search = search.clone();
+        let sort = sort.clone();
+        let model_handle = model_handle.clone();
+        let context = context.clone();
+        ui.on_cycle_sort(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            sort.set(sort.get().next());
+            ui.set_sort_label(sort.get().label().into());
+            let scope = current_scope.borrow().clone();
+            *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), &scope, &search.borrow(), sort.get(), &model_handle);
+        });
+    }
+
     // Row click: play within the active scope's order.
     {
         let state = state.clone();
@@ -289,6 +339,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let playlist_model = playlist_model.clone();
         let model_handle = model_handle.clone();
         let current_scope = current_scope.clone();
+        let search = search.clone();
+        let sort = sort.clone();
         let context = context.clone();
         let weak = ui.as_weak();
         let timer = slint::Timer::default();
@@ -347,7 +399,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         scope_model.set_vec(scope_rows(library));
                         playlist_model.set_vec(playlist_rows(library));
                         let scope = current_scope.borrow().clone();
-                        *context.borrow_mut() = apply_scope(&ui, &library, &scope, &model_handle);
+                        *context.borrow_mut() = refresh_visible(&ui, &library, &scope, &search.borrow(), sort.get(), &model_handle);
                     }
                     _ => {}
                 }
@@ -464,6 +516,18 @@ mod tests {
             count: 2,
         }])).into());
         assert_eq!(ui.get_playlists().row_count(), 1);
+
+        let queries = Rc::new(RefCell::new(Vec::<String>::new()));
+        let recorded_queries = queries.clone();
+        ui.on_search(move |query| recorded_queries.borrow_mut().push(query.to_string()));
+        ui.invoke_search("alpha".into());
+        assert_eq!(queries.borrow().as_slice(), ["alpha".to_string()]);
+
+        let sort_cycles = Rc::new(Cell::new(0u32));
+        let recorded_cycles = sort_cycles.clone();
+        ui.on_cycle_sort(move || recorded_cycles.set(recorded_cycles.get() + 1));
+        ui.invoke_cycle_sort();
+        assert_eq!(sort_cycles.get(), 1);
 
         let created = Rc::new(RefCell::new(None::<String>));
         let recorded_create = created.clone();

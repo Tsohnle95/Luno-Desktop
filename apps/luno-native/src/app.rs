@@ -17,6 +17,110 @@ pub struct RowData {
     pub artist: String,
     pub album: String,
     pub favorite: bool,
+    pub added_ms: Option<u64>,
+    pub duration_ms: Option<u64>,
+}
+
+/// Library sort modes, mirroring the web shell's table-head cycle plus the
+/// collection order used by playlists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortKey {
+    Collection,
+    Title,
+    TitleDesc,
+    RecentlyAdded,
+    OldestAdded,
+    Duration,
+    LongestDuration,
+}
+
+impl SortKey {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Collection => Self::Title,
+            Self::Title => Self::TitleDesc,
+            Self::TitleDesc => Self::RecentlyAdded,
+            Self::RecentlyAdded => Self::OldestAdded,
+            Self::OldestAdded => Self::Duration,
+            Self::Duration => Self::LongestDuration,
+            Self::LongestDuration => Self::Collection,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Collection => "Collection order",
+            Self::Title => "Title A-Z",
+            Self::TitleDesc => "Title Z-A",
+            Self::RecentlyAdded => "Recently added",
+            Self::OldestAdded => "Oldest added",
+            Self::Duration => "Duration",
+            Self::LongestDuration => "Longest duration",
+        }
+    }
+}
+
+/// Fold text for search the same way the web shell does: case, accents,
+/// typographic quotes and dashes must not block a match.
+pub fn normalize_filter_text(value: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    value
+        .nfkd()
+        .filter(|character| !matches!(character, '\u{0300}'..='\u{036f}'))
+        .collect::<String>()
+        .to_lowercase()
+        .replace(['\u{2018}', '\u{2019}', '\u{201c}', '\u{201d}'], "'")
+        .replace(['\u{2013}', '\u{2014}'], "-")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Case/accent-insensitive substring filter over title, artist and album.
+pub fn filter_rows(rows: &[RowData], query: &str) -> Vec<RowData> {
+    let needle = normalize_filter_text(query);
+    if needle.is_empty() {
+        return rows.to_vec();
+    }
+    rows.iter()
+        .filter(|row| normalize_filter_text(&format!("{} {} {}", row.title, row.artist, row.album)).contains(&needle))
+        .cloned()
+        .collect()
+}
+
+/// Apply a sort in place. Missing durations and dates sort last.
+pub fn sort_rows(rows: &mut [RowData], key: SortKey) {
+    let title = |row: &RowData| row.title.to_lowercase();
+    let artist = |row: &RowData| row.artist.to_lowercase();
+    let alphabetical = |left: &RowData, right: &RowData| title(left).cmp(&title(right)).then_with(|| artist(left).cmp(&artist(right)));
+    match key {
+        SortKey::Collection => {}
+        SortKey::Title => rows.sort_by(alphabetical),
+        SortKey::TitleDesc => rows.sort_by(|left, right| alphabetical(right, left)),
+        SortKey::RecentlyAdded => rows.sort_by(|left, right| match (left.added_ms, right.added_ms) {
+            (Some(a), Some(b)) => b.cmp(&a),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        }),
+        SortKey::OldestAdded => rows.sort_by(|left, right| match (left.added_ms, right.added_ms) {
+            (Some(a), Some(b)) => a.cmp(&b),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        }),
+        SortKey::Duration => rows.sort_by(|left, right| match (left.duration_ms, right.duration_ms) {
+            (Some(a), Some(b)) => a.cmp(&b),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        }),
+        SortKey::LongestDuration => rows.sort_by(|left, right| match (left.duration_ms, right.duration_ms) {
+            (Some(a), Some(b)) => b.cmp(&a),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        }),
+    }
 }
 
 fn row_for(track: &luno_core::contracts::types::Track) -> RowData {
@@ -26,6 +130,8 @@ fn row_for(track: &luno_core::contracts::types::Track) -> RowData {
         artist: track.artist.clone().unwrap_or_default(),
         album: track.album.clone().unwrap_or_default(),
         favorite: track.favorite,
+        added_ms: track.added_ms,
+        duration_ms: track.duration_ms,
     }
 }
 
@@ -44,6 +150,8 @@ pub struct ScopeEntry {
 
 pub const ALL_SCOPE: &str = "all";
 pub const FAVORITES_SCOPE: &str = "favorites";
+pub const UNSORTED_SCOPE: &str = "unsorted";
+pub const ALBUM_PREFIX: &str = "album:";
 
 pub fn scopes(snapshot: &LibrarySnapshot) -> Vec<ScopeEntry> {
     let mut entries = vec![
@@ -58,6 +166,9 @@ pub fn scopes(snapshot: &LibrarySnapshot) -> Vec<ScopeEntry> {
             count: snapshot.tracks.iter().filter(|track| track.favorite).count(),
         },
     ];
+    if let Some(unsorted) = snapshot.playlists.iter().find(|playlist| playlist.name.eq_ignore_ascii_case("unsorted")) {
+        entries.push(ScopeEntry { id: UNSORTED_SCOPE.into(), name: "Unsorted".into(), count: unsorted.ordered_track_ids.len() });
+    }
     let mut playlists: Vec<ScopeEntry> = snapshot
         .playlists
         .iter()
@@ -70,6 +181,26 @@ pub fn scopes(snapshot: &LibrarySnapshot) -> Vec<ScopeEntry> {
         .collect();
     playlists.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
     entries.extend(playlists);
+
+    // Albums are derived groups over track metadata (worked on by the web
+    // shell's album chips); ids are `album:<name>`.
+    let mut albums: Vec<(String, usize)> = Vec::new();
+    for album in snapshot.tracks.iter().filter_map(|track| track.album.as_deref()) {
+        let album = album.trim();
+        if album.is_empty() {
+            continue;
+        }
+        match albums.iter_mut().find(|(name, _)| name == album) {
+            Some((_, count)) => *count += 1,
+            None => albums.push((album.to_string(), 1)),
+        }
+    }
+    albums.sort_by(|left, right| left.0.to_lowercase().cmp(&right.0.to_lowercase()));
+    entries.extend(albums.into_iter().map(|(name, count)| ScopeEntry {
+        id: format!("{ALBUM_PREFIX}{name}"),
+        name,
+        count,
+    }));
     entries
 }
 
@@ -81,6 +212,31 @@ pub fn rows_for_scope(snapshot: &LibrarySnapshot, scope: &str) -> Vec<RowData> {
     }
     if scope == FAVORITES_SCOPE {
         return snapshot.tracks.iter().filter(|track| track.favorite).map(row_for).collect();
+    }
+    if scope == UNSORTED_SCOPE {
+        return snapshot
+            .playlists
+            .iter()
+            .find(|playlist| playlist.name.eq_ignore_ascii_case("unsorted"))
+            .map(|playlist| {
+                let by_id: std::collections::HashMap<&str, &luno_core::contracts::types::Track> =
+                    snapshot.tracks.iter().map(|track| (track.id.0.as_str(), track)).collect();
+                playlist
+                    .ordered_track_ids
+                    .iter()
+                    .filter_map(|id| by_id.get(id.0.as_str()).copied())
+                    .map(row_for)
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+    if let Some(album) = scope.strip_prefix(ALBUM_PREFIX) {
+        return snapshot
+            .tracks
+            .iter()
+            .filter(|track| track.album.as_deref().map(str::trim) == Some(album))
+            .map(row_for)
+            .collect();
     }
     let Some(playlist) = snapshot.playlists.iter().find(|playlist| playlist.id.0 == scope) else {
         return Vec::new();
@@ -271,9 +427,9 @@ mod tests {
         };
         let entries = scopes(&snapshot);
         let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
-        assert_eq!(ids, vec!["all", "favorites", "p-alpha", "p-zed"]);
+        assert_eq!(ids, vec!["all", "favorites", "unsorted", "p-alpha", "p-zed"]);
         assert_eq!(entries[0].count, 2);
-        assert_eq!(entries[2].count, 1);
+        assert_eq!(entries[3].count, 1);
     }
 
     #[test]
@@ -310,6 +466,65 @@ mod tests {
         assert!(!rows[0].current);
         assert_eq!(rows[1].title, "gone", "unknown ids stay visible");
         assert!(rows[1].current);
+    }
+
+    #[test]
+    fn search_folds_accents_case_and_quotes() {
+        let rows = vec![
+            RowData { id: "a".into(), title: "L’Indécis".into(), artist: "Artist".into(), album: "LP".into(), favorite: false, added_ms: None, duration_ms: None },
+            RowData { id: "b".into(), title: "Other".into(), artist: "Décis".into(), album: String::new(), favorite: false, added_ms: None, duration_ms: None },
+        ];
+        assert_eq!(filter_rows(&rows, "l'indecis").len(), 1);
+        assert_eq!(filter_rows(&rows, "DECIS").len(), 2);
+        assert!(filter_rows(&rows, "missing").is_empty());
+        assert_eq!(filter_rows(&rows, "").len(), 2);
+    }
+
+    #[test]
+    fn sort_orders_titles_dates_and_durations_with_missing_last() {
+        let row = |id: &str, title: &str, added: Option<u64>, duration: Option<u64>| RowData {
+            id: id.into(),
+            title: title.into(),
+            artist: String::new(),
+            album: String::new(),
+            favorite: false,
+            added_ms: added,
+            duration_ms: duration,
+        };
+        let mut rows = vec![row("b", "Beta", Some(20), Some(200)), row("a", "Alpha", None, None), row("c", "Gamma", Some(10), Some(100))];
+        sort_rows(&mut rows, SortKey::Title);
+        assert_eq!(rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), vec!["a", "b", "c"]);
+        sort_rows(&mut rows, SortKey::RecentlyAdded);
+        assert_eq!(rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), vec!["b", "c", "a"]);
+        sort_rows(&mut rows, SortKey::OldestAdded);
+        assert_eq!(rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), vec!["c", "b", "a"]);
+        sort_rows(&mut rows, SortKey::Duration);
+        assert_eq!(rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), vec!["c", "b", "a"]);
+        sort_rows(&mut rows, SortKey::LongestDuration);
+        assert_eq!(rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), vec!["b", "c", "a"]);
+    }
+
+    #[test]
+    fn album_and_unsorted_scopes_group_tracks() {
+        let snapshot = LibrarySnapshot {
+            version: CONTRACT_VERSION,
+            generation: Generation(4),
+            tracks: vec![
+                Track { album: Some("LP".into()), ..track("a", "Zed", None, None) },
+                Track { album: Some("LP".into()), ..track("b", "Alpha", None, None) },
+                track("c", "Loose", None, None),
+            ],
+            playlists: vec![luno_core::contracts::types::Playlist {
+                id: luno_core::contracts::types::PlaylistId("p-unsorted".into()),
+                name: "Unsorted".into(),
+                path: Some("/music/Unsorted".into()),
+                url: None,
+                ordered_track_ids: vec![TrackId("c".into())],
+            }],
+        };
+        assert_eq!(rows_for_scope(&snapshot, "album:LP").len(), 2);
+        assert_eq!(rows_for_scope(&snapshot, "unsorted").len(), 1);
+        assert!(scopes(&snapshot).iter().any(|entry| entry.id == "album:LP" && entry.count == 2));
     }
 
     #[test]

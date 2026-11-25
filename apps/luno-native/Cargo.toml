@@ -18,6 +18,7 @@ slint = { version = "1.19.1", features = ["accessibility"] }
 luno-core = { path = "../../crates/luno-core" }
 # JPEG/PNG decode for the 256 px artwork textures.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+unicode-normalization = "0.1"
 
 [dev-dependencies]
 # Headless platform so UI wiring is testable without a display (CI-safe).
