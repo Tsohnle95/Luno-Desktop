@@ -122,7 +122,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     let snapshot = Rc::new(RefCell::new(state.library()));
-    let titles = Rc::new(RefCell::new(titles_of(&snapshot.borrow())));
+    let metadata = Rc::new(RefCell::new(metadata_of(&snapshot.borrow())));
     let lookup = Rc::new(RefCell::new(lookup_of(&snapshot.borrow())));
     let current_scope = Rc::new(RefCell::new(app::ALL_SCOPE.to_string()));
     let search = Rc::new(RefCell::new(String::new()));
@@ -196,13 +196,13 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let state = state.clone();
         let weak = ui.as_weak();
-        let titles = titles.clone();
+        let metadata = metadata.clone();
         let context = context.clone();
         ui.on_play_track(move |id| {
             let ids = context.borrow();
             let Some(index) = ids.iter().position(|track| track.0 == id.as_str()) else { return };
             if let Some(ui) = weak.upgrade() {
-                let title = titles.borrow().get(id.as_str()).cloned().unwrap_or_else(|| id.to_string());
+                let title = metadata.borrow().get(id.as_str()).map(|meta| meta.title.clone()).unwrap_or_else(|| id.to_string());
                 ui.set_now_playing(title.as_str().into());
                 ui.set_playing(true);
             }
@@ -325,14 +325,25 @@ fn main() -> Result<(), slint::PlatformError> {
         let textures = Rc::new(RefCell::new(artwork::ArtworkTextures::new(artwork::TEXTURE_BUDGET_BYTES)));
         ui.on_artwork_for(move |id| textures.borrow_mut().for_track(&state, id.as_str()));
     }
+    // macOS media keys: hardware/Control Center transport routes into the
+    // engine's status-aware handler; Now Playing metadata is published by the
+    // pump below.
+    #[cfg(target_os = "macos")]
+    {
+        let key_state = state.clone();
+        let keys = luno_core::media_keys::MediaKeys::install(std::sync::Arc::new(move |key| key_state.handle_media_key(key)));
+        std::mem::forget(keys);
+    }
+
     // Typed-event pump: playback, queue and library refresh (no JSON).
     {
         let state = state.clone();
-        let titles = titles.clone();
+        let metadata = metadata.clone();
         let lookup = lookup.clone();
         let queue_ids = queue_ids.clone();
         let queue_model = queue_model.clone();
         let last_current = last_current.clone();
+        let media_state: Rc<RefCell<Option<(String, bool, u64)>>> = Rc::new(RefCell::new(None));
         let duration_ms = duration_ms.clone();
         let snapshot = snapshot.clone();
         let scope_model = scope_model.clone();
@@ -350,8 +361,26 @@ fn main() -> Result<(), slint::PlatformError> {
                 match &envelope.event {
                     Event::PlaybackSnapshot { snapshot: playback } => {
                         if let Some(id) = &playback.audible_track_id {
-                            if let Some(title) = titles.borrow().get(&id.0) {
-                                ui.set_now_playing(title.as_str().into());
+                            if let Some(meta) = metadata.borrow().get(&id.0) {
+                                ui.set_now_playing(meta.title.as_str().into());
+                            }
+                            // Publish macOS Now Playing (throttled): the system
+                            // interpolates position between updates.
+                            #[cfg(target_os = "macos")]
+                            {
+                                let playing = matches!(playback.status, PlaybackStatus::Playing);
+                                if app::should_republish(media_state.borrow().as_ref(), &id.0, playing, playback.position_ms) {
+                                    let media = app::media_snapshot(metadata.borrow().get(&id.0), playback.duration_ms.unwrap_or(0), playback.position_ms, playing);
+                                    luno_core::media_keys::publish_now_playing(&luno_core::media_keys::NowPlaying {
+                                        title: media.title,
+                                        artist: media.artist,
+                                        album: media.album,
+                                        duration_secs: media.duration_secs,
+                                        elapsed_secs: media.elapsed_secs,
+                                        playing: media.playing,
+                                    });
+                                    *media_state.borrow_mut() = Some((id.0.clone(), playing, playback.position_ms));
+                                }
                             }
                         }
                         ui.set_playing(matches!(playback.status, PlaybackStatus::Playing));
@@ -394,7 +423,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         // artwork change) republishes the snapshot: refresh the
                         // sidebar, lookups and the visible scope.
                         *snapshot.borrow_mut() = library.clone();
-                        *titles.borrow_mut() = titles_of(library);
+                        *metadata.borrow_mut() = metadata_of(library);
                         *lookup.borrow_mut() = lookup_of(library);
                         scope_model.set_vec(scope_rows(library));
                         playlist_model.set_vec(playlist_rows(library));
@@ -412,8 +441,21 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.run()
 }
 
-fn titles_of(snapshot: &LibrarySnapshot) -> HashMap<String, String> {
-    snapshot.tracks.iter().map(|track| (track.id.0.clone(), track.title.clone())).collect()
+fn metadata_of(snapshot: &LibrarySnapshot) -> HashMap<String, app::TrackMeta> {
+    snapshot
+        .tracks
+        .iter()
+        .map(|track| {
+            (
+                track.id.0.clone(),
+                app::TrackMeta {
+                    title: track.title.clone(),
+                    artist: track.artist.clone().unwrap_or_default(),
+                    album: track.album.clone().unwrap_or_default(),
+                },
+            )
+        })
+        .collect()
 }
 
 fn lookup_of(snapshot: &LibrarySnapshot) -> HashMap<String, (String, String)> {

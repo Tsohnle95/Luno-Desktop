@@ -312,6 +312,49 @@ pub fn mmss(ms: u64) -> String {
     }
 }
 
+/// Track metadata used for now-playing surfaces (title/artist/album).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TrackMeta {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+}
+
+/// Platform-neutral now-playing payload; the macOS shell maps it into
+/// `luno_core::media_keys::NowPlaying`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MediaSnapshot {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration_secs: f64,
+    pub elapsed_secs: f64,
+    pub playing: bool,
+}
+
+pub fn media_snapshot(meta: Option<&TrackMeta>, duration_ms: u64, position_ms: u64, playing: bool) -> MediaSnapshot {
+    let meta = meta.cloned().unwrap_or_default();
+    MediaSnapshot {
+        title: meta.title,
+        artist: meta.artist,
+        album: meta.album,
+        duration_secs: duration_ms as f64 / 1000.0,
+        elapsed_secs: position_ms as f64 / 1000.0,
+        playing,
+    }
+}
+
+/// Republish when the track or play state changes, or the position drifted at
+/// least 5 s (the system interpolates between updates).
+pub fn should_republish(previous: Option<&(String, bool, u64)>, track_id: &str, playing: bool, position_ms: u64) -> bool {
+    match previous {
+        None => true,
+        Some((last_id, last_playing, last_position)) => {
+            last_id != track_id || *last_playing != playing || last_position.abs_diff(position_ms) >= 5_000
+        }
+    }
+}
+
 /// One entry in the queue panel. `current` marks the audible queue position.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueueRowData {
@@ -525,6 +568,24 @@ mod tests {
         assert_eq!(rows_for_scope(&snapshot, "album:LP").len(), 2);
         assert_eq!(rows_for_scope(&snapshot, "unsorted").len(), 1);
         assert!(scopes(&snapshot).iter().any(|entry| entry.id == "album:LP" && entry.count == 2));
+    }
+
+    #[test]
+    fn media_snapshot_maps_metadata_and_republishes_on_change() {
+        let meta = TrackMeta { title: "Song".into(), artist: "Artist".into(), album: "LP".into() };
+        let snapshot = media_snapshot(Some(&meta), 208_000, 61_000, true);
+        assert_eq!(snapshot.title, "Song");
+        assert_eq!(snapshot.artist, "Artist");
+        assert!((snapshot.duration_secs - 208.0).abs() < 1e-9);
+        assert!((snapshot.elapsed_secs - 61.0).abs() < 1e-9);
+        assert!(snapshot.playing);
+
+        let last = ("a".to_string(), true, 61_000u64);
+        assert!(!should_republish(Some(&last), "a", true, 62_000), "1 s drift does not republish");
+        assert!(should_republish(Some(&last), "a", true, 66_000), "5 s drift republishes");
+        assert!(should_republish(Some(&last), "a", false, 62_000), "play state change republishes");
+        assert!(should_republish(Some(&last), "b", true, 62_000), "track change republishes");
+        assert!(should_republish(None, "a", true, 0));
     }
 
     #[test]

@@ -195,8 +195,13 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   longest), Unsorted and album scopes, favorites-only scope. Missing durations
   sort last; probing them on demand is deferred (A1b) since the scanner fills
   them over time.
-- [ ] A2 Playback: queue, shuffle/repeat, skip-back, crossfade, sleep timer,
+- [~] A2 Playback: queue, shuffle/repeat, skip-back, crossfade, sleep timer,
   media keys/Now Playing.
+  *macOS done*: `MediaKeys::install` claims MPRemoteCommandCenter and routes
+  play/pause/toggle/next/previous into `AppState::handle_media_key` (status-
+  aware); the pump publishes throttled `NowPlaying` (title/artist/album/
+  duration/elapsed/playing). Windows SMTC and Linux MPRIS remain (P5.2/P5.3).
+  Shuffle/repeat/sleep-timer controls still need UI.
 - [~] A3 Playlist management: create/rename/delete, add/remove tracks,
   artwork menu, missing-art search.
   *Slice done*: New-playlist dialog (`CreatePlaylist`), sidebar right-click →
@@ -219,7 +224,9 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
 
 ### Phase 5 — Platform integration
 
-- [ ] P5.1 macOS: Now Playing, MPRemoteCommandCenter, dock/tray, focus.
+- [~] P5.1 macOS: Now Playing, MPRemoteCommandCenter, dock/tray, focus.
+  *Now Playing + MPRemoteCommandCenter done* in the native shell; dock/tray
+  and menu commands remain.
 - [ ] P5.2 Windows: SMTC, taskbar progress, dialogs, registry paths, MSI.
 - [ ] P5.3 Linux: MPRIS (D-Bus), portals, fonts, AppImage/deb.
 - [ ] P5.4 Per-OS app identity/paths; single-instance behavior.
@@ -351,6 +358,11 @@ Format: `date | item | evidence`. Append only.
   tests (folding, sort ordering incl. missing-last, album/unsorted grouping,
   search/sort callbacks). Real library: 66 scopes (63 playlists, 0 albums —
   the scanner carries no album tags), 55.5 MB debug peak.
+- 2026-11-24 | A2/P5.1 macOS | media keys claimed via
+  `MediaKeys::install` → `AppState::handle_media_key`; Now Playing published
+  with title/artist/album/duration/elapsed/playing, throttled (track/state
+  change or ≥5 s drift). Pure `media_snapshot`/`should_republish` helpers are
+  tested; 14 native tests green; headless peak 54.8 MB.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
