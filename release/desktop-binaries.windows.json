@@ -5,7 +5,7 @@
     "x86_64"
   ],
   "update_policy": "Pinned binaries are changed only in a reviewed release commit.",
-  "notes": "Windows needs a native download helper (the macOS helper is a POSIX shell script) and a Windows worker build before this manifest can be provisioned. yt-dlp/ffmpeg take a .exe suffix.",
+  "notes": "Windows still needs pinned ffmpeg/ffprobe/yt-dlp builds and a Windows worker build before this manifest can be provisioned. The download helper itself is the native Rust binary (luno-download-helper.exe).",
   "artifacts": [
     {
       "name": "ffmpeg.exe",
@@ -29,9 +29,9 @@
       "license_notice": "THIRD_PARTY_NOTICES.md#yt-dlp"
     },
     {
-      "name": "luno-download-helper.cmd",
-      "version": "0.0.0",
-      "source": "pending: native port; the macOS helper is a POSIX shell script",
+      "name": "luno-download-helper.exe",
+      "version": "0.1.0",
+      "source": "native Rust helper built for this platform (crates/luno-download-helper)",
       "sha256": null,
       "license_notice": "THIRD_PARTY_NOTICES.md#luno"
     },

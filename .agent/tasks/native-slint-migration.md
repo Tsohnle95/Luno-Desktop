@@ -618,6 +618,13 @@ Format: `date | item | evidence`. Append only.
   until P5.2). Headless floors after scanning 4,317 tracks: **44.6 MB release**,
   54.0 MB debug. These exclude the window/GPU, so the 80 MB idle budget still
   needs the owner's GUI run, but the engine+model baseline has headroom.
+- 2026-11-24 | packaging truth-up + sweep | the Windows/Linux manifests now
+  name the native Rust helper (`luno-download-helper[.exe]`) instead of a shell
+  port; the remaining provisioning blockers are pinned ffmpeg/yt-dlp/worker
+  builds. Bundled macOS app rebuilt with the memory instrumentation and the
+  native helper: 44.2 MB resident headless from inside the bundle, 4,317 tracks.
+  Full gate receipt: engine 316, native 33, helper 6, `npm run verify` (docs
+  check OK), `npm run build`, Tauri shell check.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

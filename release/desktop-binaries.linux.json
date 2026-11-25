@@ -5,7 +5,7 @@
     "x86_64"
   ],
   "update_policy": "Pinned binaries are changed only in a reviewed release commit.",
-  "notes": "Linux needs a pinned ffmpeg build (LGPL-only), a yt-dlp release, a POSIX helper (the macOS script is portable) and a Linux worker build before this manifest can be provisioned.",
+  "notes": "Linux still needs a pinned ffmpeg build (LGPL-only), a yt-dlp release and a Linux worker build before this manifest can be provisioned. The download helper itself is the native Rust binary.",
   "artifacts": [
     {
       "name": "ffmpeg",
@@ -30,8 +30,8 @@
     },
     {
       "name": "luno-download-helper",
-      "version": "0.0.0",
-      "source": "pending: native port; the macOS helper is a POSIX shell script",
+      "version": "0.1.0",
+      "source": "native Rust helper built for this platform (crates/luno-download-helper)",
       "sha256": null,
       "license_notice": "THIRD_PARTY_NOTICES.md#luno"
     },
