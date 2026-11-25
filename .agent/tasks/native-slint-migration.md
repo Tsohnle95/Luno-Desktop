@@ -710,6 +710,12 @@ Format: `date | item | evidence`. Append only.
   list-item` with label/description (sidebar label + count, track title +
   artist/album, queue title + artist). Screen-reader activation/focus order
   still needs the owner audit. 33 native tests.
+- 2026-11-24 | bundled-app end-to-end | rebuilt the dev bundle with the latest
+  shell, then ran the probes FROM INSIDE the .app (bundled resources/bin):
+  `download check: job=Succeeded file=11087385 bytes` + `library 1 tracks`;
+  `preview prepare: active=true prepared=2 unavailable=0`; artwork 0/200
+  missing; `video check: staged …/current-GU2PAYSDEMg.mp4` + `decoded 518400
+  bytes`. The shipped artifact works with its own helper and media binaries.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
