@@ -395,6 +395,11 @@ Format: `date | item | evidence`. Append only.
   live job rows from `JobUpdated`. Live evidence from the native binary:
   `search: 3 results for "Bonobo Kong"`. 19 native tests (filename
   sanitization, search/job models, download-mode picker).
+- 2026-11-24 | A4b done | recommendation auditioning: Play per row, toolbar
+  Prev/Next/Stop, preview status from `PreviewSnapshot`. Staging evidence:
+  `preview prepare: active=true prepared=2 unavailable=0` (with
+  `LUNO_PREVIEW_DIR` pointing at a writable dir; the default `~/.luno_previews`
+  is blocked inside the agent sandbox only). 20 native tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use luno_core::contracts::events::{Command, CommandEnvelope, Event};
 use slint::Model;
-use luno_core::contracts::types::{JobId, LibrarySnapshot, PlaybackStatus, PlaylistId, SearchResult, SettingsInput, TrackId, CONTRACT_VERSION};
+use luno_core::contracts::types::{JobId, LibrarySnapshot, PlaybackStatus, PlaylistId, PreviewSeed, SearchResult, SettingsInput, TrackId, CONTRACT_VERSION};
 
 slint::include_modules!();
 
@@ -118,6 +118,50 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             println!("artwork: {decoded}/{sample} first rows decoded ({bytes_total} raw bytes)");
         }
+        // Optional live check of the preview staging pipeline (no audio):
+        // prepares the first two recommendations and reports readiness.
+        if std::env::args().any(|arg| arg == "--preview-prepare") {
+            // The engine anchors preview sessions to a playing track.
+            if let Some(first) = snapshot.tracks.first() {
+                state.set_playing(first.id.clone(), vec![first.id.clone()]);
+            }
+            let seeds = vec![
+                PreviewSeed { artist: "Bonobo".into(), title: "Kong".into() },
+                PreviewSeed { artist: "Bonobo".into(), title: "Kiara".into() },
+            ];
+            let envelope = CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "self-check-preview".into(),
+                command: Command::PreviewPrefetch { seeds },
+            };
+            match state.dispatch(envelope) {
+                Ok(_) => {
+                    let deadline = std::time::Instant::now() + Duration::from_secs(90);
+                    let mut last = String::from("no snapshot");
+                    while std::time::Instant::now() < deadline {
+                        for envelope in state.pending_events() {
+                            if let Event::PreviewSnapshot { snapshot } = &envelope.event {
+                                last = format!(
+                                    "active={} prepared={} unavailable={}",
+                                    snapshot.active,
+                                    snapshot.prepared.len(),
+                                    snapshot.unavailable.len()
+                                );
+                                if snapshot.prepared.len() + snapshot.unavailable.len() >= 2 {
+                                    println!("preview prepare: {last}");
+                                    return Ok(());
+                                }
+                            }
+                            state.acknowledge_event(&envelope.event_id);
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    println!("preview prepare: timed out ({last})");
+                }
+                Err(error) => println!("preview prepare failed: {}", error.message),
+            }
+        }
+
         // Optional live check of the downloader search (managed helper + network).
         if let Some(query) = std::env::args().position(|arg| arg == "--search").and_then(|index| std::env::args().nth(index + 1)) {
             let envelope = CommandEnvelope {
@@ -194,6 +238,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let queue_ids: Rc<RefCell<Vec<TrackId>>> = Rc::new(RefCell::new(Vec::new()));
     let last_current: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
     let model_handle: Rc<RefCell<Option<Rc<slint::VecModel<TrackRow>>>>> = Rc::new(RefCell::new(None));
+    let recommendations: std::sync::Arc<std::sync::Mutex<Vec<app::Recommendation>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let search_results: std::sync::Arc<std::sync::Mutex<Vec<SearchResult>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let context = Rc::new(RefCell::new(Vec::new()));
@@ -480,6 +526,46 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    // Previews: audition recommendations before saving.
+    {
+        let state = state.clone();
+        let recommendations = recommendations.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_preview_tap(move |key| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let seeds = app::preview_seeds(&recommendations.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone());
+            if seeds.is_empty() {
+                ui.set_preview_status("No recommendations to preview".into());
+                return;
+            }
+            ui.set_preview_status("Preparing preview…".into());
+            let state = state.clone();
+            let key = key.to_string();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-preview-tap".into(),
+                    command: Command::PreviewTap { key, seeds },
+                };
+                if let Err(error) = state.dispatch(envelope) {
+                    eprintln!("[luno-native] preview tap failed: {}", error.message);
+                }
+            });
+        });
+    }
+    {
+        let state = state.clone();
+        ui.on_preview_next(move || app::transport(&state, Command::PreviewNext));
+    }
+    {
+        let state = state.clone();
+        ui.on_preview_previous(move || app::transport(&state, Command::PreviewPrevious));
+    }
+    {
+        let state = state.clone();
+        ui.on_preview_cancel(move || app::transport(&state, Command::PreviewCancel));
+    }
+
     // Downloader: search results stay in Rust (the UI passes indexes), jobs
     // render from `JobUpdated` events.
     let jobs_model = Rc::new(slint::VecModel::<JobRow>::from(Vec::new()));
@@ -546,6 +632,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = state.clone();
         let metadata = metadata.clone();
         let current_track = current_track.clone();
+        let recommendations = recommendations.clone();
         let ui_weak = ui.as_weak();
         ui.on_refresh_discover(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
@@ -559,6 +646,7 @@ fn main() -> Result<(), slint::PlatformError> {
             };
             ui.set_discover_status("Searching Last.fm…".into());
             let state = state.clone();
+            let recommendations = recommendations.clone();
             let ui_weak = ui.as_weak();
             std::thread::spawn(move || {
                 let envelope = CommandEnvelope {
@@ -572,6 +660,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     match result {
                         Ok(value) => match serde_json::from_value::<Vec<app::Recommendation>>(value) {
                             Ok(items) => {
+                                *recommendations.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = items.clone();
                                 let rows: Vec<RecRow> = items
                                     .iter()
                                     .map(|item| RecRow {
@@ -612,6 +701,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let queue_model = queue_model.clone();
         let last_current = last_current.clone();
         let current_track = current_track.clone();
+        let recommendations = recommendations.clone();
         let jobs = jobs.clone();
         let jobs_model = jobs_model.clone();
         let media_state: Rc<RefCell<Option<(String, bool, u64)>>> = Rc::new(RefCell::new(None));
@@ -705,6 +795,27 @@ fn main() -> Result<(), slint::PlatformError> {
                         drop(rows);
                         if matches!(job.state, luno_core::contracts::types::JobState::Succeeded) {
                             ui.set_download_status("Download complete".into());
+                        }
+                    }
+                    Event::PreviewSnapshot { snapshot: preview } => {
+                        if preview.active {
+                            if let Some(key) = &preview.current {
+                                let title = recommendations
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                    .iter()
+                                    .find(|item| app::preview_key(&item.artist, &item.title) == *key)
+                                    .map(|item| item.title.clone())
+                                    .unwrap_or_else(|| key.clone());
+                                let message = format!(
+                                    "Previewing {title} · {}/{} ready",
+                                    preview.prepared.len(),
+                                    preview.window.len()
+                                );
+                                ui.set_preview_status(message.as_str().into());
+                            }
+                        } else {
+                            ui.set_preview_status("Preview stopped".into());
                         }
                     }
                     Event::SaveState { state: save } => {
@@ -919,6 +1030,19 @@ mod tests {
             progress: 0.4,
         }])).into());
         assert_eq!(ui.get_jobs().row_count(), 1);
+        let preview_tapped = Rc::new(RefCell::new(None::<String>));
+        let recorded_tap = preview_tapped.clone();
+        ui.on_preview_tap(move |key| *recorded_tap.borrow_mut() = Some(key.to_string()));
+        ui.invoke_preview_tap("Bonobo-Kong".into());
+        assert_eq!(preview_tapped.borrow().as_deref(), Some("Bonobo-Kong"));
+        let preview_actions = Rc::new(Cell::new(0u32));
+        let recorded_actions = preview_actions.clone();
+        ui.on_preview_next(move || recorded_actions.set(recorded_actions.get() + 1));
+        ui.invoke_preview_next();
+        assert_eq!(preview_actions.get(), 1);
+        ui.set_preview_status("Previewing Kong".into());
+        assert_eq!(ui.get_preview_status(), "Previewing Kong");
+
         let searched = Rc::new(RefCell::new(None::<String>));
         let recorded_search = searched.clone();
         ui.on_search_downloads(move |query| *recorded_search.borrow_mut() = Some(query.to_string()));

@@ -260,9 +260,19 @@ pub fn bootstrap(music_root: Option<PathBuf>) -> Result<Arc<AppState>, String> {
             return Err(format!("music root is not a directory: {}", root.display()));
         }
     }
-    let state = AppState::new(8);
+    // `LUNO_PREVIEW_DIR` keeps the disposable preview store out of `$HOME`
+    // for CI/sandboxed runs (the app itself uses the engine default).
+    let state = match std::env::var_os("LUNO_PREVIEW_DIR") {
+        Some(dir) => {
+            let store = luno_core::preview::assets::PreviewAssetStore::at(PathBuf::from(dir))
+                .map_err(|error| format!("preview store: {error:?}"))?;
+            AppState::with_preview_store(store, 8)
+        }
+        None => AppState::new(8),
+    };
     if let Some(dir) = managed_bin_dir() {
         state.set_bundle_helper(Some(dir.join("luno-download-helper")));
+        state.set_preview_toolchain(Some(dir.join("luno-download-helper")), Some(dir.join("ffmpeg")));
     }
     if let Some(dir) = app_data_dir() {
         if let Some(key) = load_discovery_key(&dir) {
@@ -397,6 +407,27 @@ pub struct Recommendation {
     pub match_score: f64,
     #[serde(default)]
     pub artwork_url: Option<String>,
+}
+
+/// Preview seeds for the current recommendation set: trimmed, non-empty,
+/// de-duplicated by key, in the order the recommendations were shown.
+pub fn preview_seeds(recommendations: &[Recommendation]) -> Vec<luno_core::contracts::types::PreviewSeed> {
+    let mut seen = std::collections::HashSet::new();
+    recommendations
+        .iter()
+        .filter_map(|item| {
+            let artist = item.artist.trim();
+            let title = item.title.trim();
+            if artist.is_empty() || title.is_empty() {
+                return None;
+            }
+            let key = preview_key(artist, title);
+            if !seen.insert(key) {
+                return None;
+            }
+            Some(luno_core::contracts::types::PreviewSeed { artist: artist.to_string(), title: title.to_string() })
+        })
+        .collect()
 }
 
 /// Preferences persisted in `$HOME/.luno_config.json` (the file the engine
@@ -694,6 +725,21 @@ mod tests {
         assert_eq!(download_filename("..", "../../escape"), ".. - ..-..-escape.m4a");
         assert!(!download_filename("A", "B\nC").contains('\n'), "control characters are stripped");
         assert_eq!(download_filename("", ""), "download.m4a");
+    }
+
+    #[test]
+    fn preview_seeds_trim_dedupe_and_skip_empty_entries() {
+        let recs = vec![
+            Recommendation { artist: " Bonobo ".into(), title: "Kong".into(), match_score: 1.0, artwork_url: None },
+            Recommendation { artist: "Bonobo".into(), title: "Kong".into(), match_score: 0.9, artwork_url: None },
+            Recommendation { artist: " ".into(), title: "No artist".into(), match_score: 0.5, artwork_url: None },
+            Recommendation { artist: "Bonobo".into(), title: "Kiara".into(), match_score: 0.8, artwork_url: None },
+        ];
+        let seeds = preview_seeds(&recs);
+        assert_eq!(seeds.len(), 2, "duplicate key and empty artist are dropped");
+        assert_eq!(seeds[0].artist, "Bonobo");
+        assert_eq!(seeds[0].title, "Kong");
+        assert_eq!(seeds[1].title, "Kiara");
     }
 
     #[test]
