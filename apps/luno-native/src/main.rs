@@ -6,6 +6,7 @@
 
 mod app;
 mod artwork;
+mod video;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -138,6 +139,64 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
 
+        // Optional live check of the video pipeline: stage the first track's
+        // video (no audio playback) and decode one frame from the result.
+        if std::env::args().any(|arg| arg == "--video-check") {
+            if let Some(first) = snapshot.tracks.first() {
+                state.set_playing(first.id.clone(), vec![first.id.clone()]);
+                app::transport(&state, Command::SetVideoMode { enabled: true });
+                app::transport(&state, Command::VideoStage { track_id: first.id.clone() });
+                let deadline = std::time::Instant::now() + Duration::from_secs(120);
+                let mut staged: Option<String> = None;
+                while std::time::Instant::now() < deadline {
+                    for envelope in state.pending_events() {
+                        if let Event::VideoState { state: video } = &envelope.event {
+                            if let Some(path) = &video.staged_path {
+                                staged = Some(path.clone());
+                            }
+                            if matches!(video.status, luno_core::contracts::events::VideoStatus::Unavailable) {
+                                println!("video check: unavailable");
+                                return Ok(());
+                            }
+                        }
+                        state.acknowledge_event(&envelope.event_id);
+                    }
+                    if staged.is_some() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                match staged {
+                    Some(path) => {
+                        println!("video check: staged {path}");
+                        if let Some(bin) = app::managed_bin_dir() {
+                            match video::FrameSource::spawn(&bin.join("ffmpeg"), std::path::Path::new(&path)) {
+                                Ok(mut source) => {
+                                    let frame = loop {
+                                        if let Some(frame) = source.take() {
+                                            break Some(frame);
+                                        }
+                                        if std::time::Instant::now() > deadline {
+                                            break None;
+                                        }
+                                        std::thread::sleep(Duration::from_millis(100));
+                                    };
+                                    source.stop();
+                                    match frame {
+                                        Some(frame) => println!("video check: decoded {} bytes", frame.len()),
+                                        None => println!("video check: no frame decoded"),
+                                    }
+                                }
+                                Err(error) => println!("video check: decoder failed: {error}"),
+                            }
+                        }
+                    }
+                    None => println!("video check: staging timed out"),
+                }
+                app::transport(&state, Command::SetVideoMode { enabled: false });
+            }
+        }
+
         // Optional live check of the preview staging pipeline (no audio):
         // prepares the first two recommendations and reports readiness.
         if std::env::args().any(|arg| arg == "--preview-prepare") {
@@ -260,6 +319,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let model_handle: Rc<RefCell<Option<Rc<slint::VecModel<TrackRow>>>>> = Rc::new(RefCell::new(None));
     let recommendations: std::sync::Arc<std::sync::Mutex<Vec<app::Recommendation>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let current_track: Rc<RefCell<Option<TrackId>>> = Rc::new(RefCell::new(None));
     let search_results: std::sync::Arc<std::sync::Mutex<Vec<SearchResult>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let context = Rc::new(RefCell::new(Vec::new()));
@@ -546,6 +606,58 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    // Song video: the engine stages the MP4; the shell decodes silent frames.
+    let video_enabled = Rc::new(Cell::new(false));
+    let video_source: Rc<RefCell<Option<video::FrameSource>>> = Rc::new(RefCell::new(None));
+    let video_path: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    let video_staged_track: Rc<RefCell<Option<TrackId>>> = Rc::new(RefCell::new(None));
+    {
+        let state = state.clone();
+        let current_track = current_track.clone();
+        let video_enabled = video_enabled.clone();
+        let video_source = video_source.clone();
+        let video_path = video_path.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_toggle_video(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            if video_enabled.get() {
+                video_enabled.set(false);
+                if let Some(mut source) = video_source.borrow_mut().take() {
+                    source.stop();
+                }
+                *video_path.borrow_mut() = None;
+                ui.set_video_enabled(false);
+                ui.set_video_frame(slint::Image::default());
+                ui.set_video_status(String::new().into());
+                app::transport(&state, Command::SetVideoMode { enabled: false });
+                return;
+            }
+            video_enabled.set(true);
+            ui.set_video_enabled(true);
+            ui.set_video_status("Staging video…".into());
+            app::transport(&state, Command::SetVideoMode { enabled: true });
+            if let Some(track) = current_track.borrow().clone() {
+                app::transport(&state, Command::VideoStage { track_id: track });
+            }
+        });
+    }
+    // Frame pump: at most one UI update per 80 ms; decode stays in FFmpeg.
+    {
+        let video_source = video_source.clone();
+        let ui_weak = ui.as_weak();
+        let timer = slint::Timer::default();
+        timer.start(slint::TimerMode::Repeated, Duration::from_millis(80), move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let frame = video_source.borrow().as_ref().and_then(|source| source.take());
+            if let Some(frame) = frame {
+                let mut buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(video::FRAME_WIDTH, video::FRAME_HEIGHT);
+                buffer.make_mut_bytes().copy_from_slice(&frame);
+                ui.set_video_frame(slint::Image::from_rgba8(buffer));
+            }
+        });
+        std::mem::forget(timer);
+    }
+
     // Transfer: path-free v1 manifest export/preview/apply, off the UI thread.
     {
         let initial_destination = state.scan_roots().first().map(|root| root.display().to_string()).unwrap_or_default();
@@ -572,7 +684,17 @@ fn main() -> Result<(), slint::PlatformError> {
                         Ok(value) => {
                             let manifest = value.get("manifest").and_then(|manifest| manifest.as_str()).unwrap_or("").to_string();
                             let bytes = manifest.len();
-                            ui.set_transfer_manifest(manifest.as_str().into());
+                            ui.set_video_enabled(true);
+        assert!(ui.get_video_enabled());
+        let video_toggles = Rc::new(Cell::new(0u32));
+        let recorded_video = video_toggles.clone();
+        ui.on_toggle_video(move || recorded_video.set(recorded_video.get() + 1));
+        ui.invoke_toggle_video();
+        assert_eq!(video_toggles.get(), 1);
+        ui.set_video_status("Video".into());
+        assert_eq!(ui.get_video_status(), "Video");
+
+        ui.set_transfer_manifest(manifest.as_str().into());
                             ui.set_transfer_status(format!("Exported {bytes} bytes").as_str().into());
                         }
                         Err(message) => ui.set_transfer_status(message.as_str().into()),
@@ -830,7 +952,6 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Discover: fetch recommendations for the audible track off the UI thread,
     // then publish them back on the Slint event loop.
-    let current_track: Rc<RefCell<Option<TrackId>>> = Rc::new(RefCell::new(None));
     {
         let state = state.clone();
         let metadata = metadata.clone();
@@ -906,6 +1027,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let current_track = current_track.clone();
         let recommendations = recommendations.clone();
         let discover_active = discover_active.clone();
+        let video_enabled = video_enabled.clone();
+        let video_source = video_source.clone();
+        let video_path = video_path.clone();
+        let video_staged_track = video_staged_track.clone();
         let jobs = jobs.clone();
         let jobs_model = jobs_model.clone();
         let media_state: Rc<RefCell<Option<(String, bool, u64)>>> = Rc::new(RefCell::new(None));
@@ -927,6 +1052,10 @@ fn main() -> Result<(), slint::PlatformError> {
                     Event::PlaybackSnapshot { snapshot: playback } => {
                         if let Some(id) = &playback.audible_track_id {
                             *current_track.borrow_mut() = Some(id.clone());
+                            if video_enabled.get() && video_staged_track.borrow().as_ref() != Some(id) {
+                                *video_staged_track.borrow_mut() = Some(id.clone());
+                                app::transport(&state, Command::VideoStage { track_id: id.clone() });
+                            }
                             if let Some(meta) = metadata.borrow().get(&id.0) {
                                 ui.set_now_playing(meta.title.as_str().into());
                             }
@@ -999,6 +1128,52 @@ fn main() -> Result<(), slint::PlatformError> {
                         drop(rows);
                         if matches!(job.state, luno_core::contracts::types::JobState::Succeeded) {
                             ui.set_download_status("Download complete".into());
+                        }
+                    }
+                    Event::VideoState { state: video } => {
+                        if video_enabled.get() {
+                            match video.status {
+                                luno_core::contracts::events::VideoStatus::Loading => {
+                                    let progress = video.download_progress.unwrap_or(0);
+                                    let status = if progress > 0 {
+                                        format!("Downloading video… {progress}%")
+                                    } else {
+                                        "Staging video…".to_string()
+                                    };
+                                    ui.set_video_status(status.as_str().into());
+                                }
+                                luno_core::contracts::events::VideoStatus::Unavailable => {
+                                    if let Some(mut source) = video_source.borrow_mut().take() {
+                                        source.stop();
+                                    }
+                                    *video_path.borrow_mut() = None;
+                                    ui.set_video_frame(slint::Image::default());
+                                    ui.set_video_status("Video unavailable".into());
+                                }
+                                _ => {
+                                    if let Some(path) = &video.staged_path {
+                                        if video_path.borrow().as_deref() != Some(path.as_str()) {
+                                            let Some(bin) = app::managed_bin_dir() else {
+                                                ui.set_video_status("ffmpeg is missing".into());
+                                                return;
+                                            };
+                                            if let Some(mut previous) = video_source.borrow_mut().take() {
+                                                previous.stop();
+                                            }
+                                            match video::FrameSource::spawn(&bin.join("ffmpeg"), std::path::Path::new(path)) {
+                                                Ok(source) => {
+                                                    *video_source.borrow_mut() = Some(source);
+                                                    *video_path.borrow_mut() = Some(path.clone());
+                                                    ui.set_video_status("Video".into());
+                                                }
+                                                Err(error) => {
+                                                    ui.set_video_status(format!("Video decode failed: {error}").as_str().into());
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     Event::DiscoverSnapshot { snapshot: discover } => {
@@ -1262,6 +1437,16 @@ mod tests {
         ui.on_preview_next(move || recorded_actions.set(recorded_actions.get() + 1));
         ui.invoke_preview_next();
         assert_eq!(preview_actions.get(), 1);
+        ui.set_video_enabled(true);
+        assert!(ui.get_video_enabled());
+        let video_toggles = Rc::new(Cell::new(0u32));
+        let recorded_video = video_toggles.clone();
+        ui.on_toggle_video(move || recorded_video.set(recorded_video.get() + 1));
+        ui.invoke_toggle_video();
+        assert_eq!(video_toggles.get(), 1);
+        ui.set_video_status("Video".into());
+        assert_eq!(ui.get_video_status(), "Video");
+
         ui.set_transfer_manifest("{\"format\":\"luno.library.export\"}".into());
         assert_eq!(ui.get_transfer_manifest(), "{\"format\":\"luno.library.export\"}");
         ui.set_transfer_destination("/music".into());

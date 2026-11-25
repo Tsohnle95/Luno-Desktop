@@ -273,6 +273,12 @@ pub fn bootstrap(music_root: Option<PathBuf>) -> Result<Arc<AppState>, String> {
     if let Some(dir) = managed_bin_dir() {
         state.set_bundle_helper(Some(dir.join("luno-download-helper")));
         state.set_preview_toolchain(Some(dir.join("luno-download-helper")), Some(dir.join("ffmpeg")));
+        // Video staging needs a disposable store plus the yt-dlp/ffmpeg pair.
+        // `LUNO_VIDEO_DIR` keeps it out of `$HOME` for CI/sandboxed runs.
+        let video_root = std::env::var_os("LUNO_VIDEO_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| app_data_dir().unwrap_or_else(std::env::temp_dir).join("videos"));
+        state.set_video_runtime(video_root, Some(dir.join("yt-dlp")), Some(dir));
     }
     if let Some(dir) = app_data_dir() {
         if let Some(key) = load_discovery_key(&dir) {

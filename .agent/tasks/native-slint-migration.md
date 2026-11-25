@@ -226,8 +226,16 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   `JobUpdated` events render state + progress, and completion triggers the
   engine rescan (library refreshes through the snapshot loop).
   CSV/URL queue/playlist sync + retries/cancel UI remain (A5b).
-- [ ] A6 Video: song-page video, two-tier staging, fullscreen, PiP if kept,
+- [~] A6 Video: song-page video, two-tier staging, fullscreen, PiP if kept,
   long-upload policy, bounded store.
+  *Slice done*: `set_video_runtime` in bootstrap (store + yt-dlp/ffmpeg,
+  `LUNO_VIDEO_DIR` override), Video toggle stages the current track
+  (`SetVideoMode` + `VideoStage`), `VideoState` drives staging progress /
+  Ready / Unavailable, and a native FFmpeg frame decoder renders 480x270 RGBA
+  frames into a Slint image at 12 fps (video audio ignored — the engine owns
+  playback, matching the web shell's muted <video>).
+  Remaining (A6b): frame/position sync, pause/resume of the decoder, seek,
+  fullscreen, and the upgrade-revision hot swap.
 - [~] A7 Settings: music root, volume, auto-discovery, video mode, YouTube
   cookies, sleep timer, artwork manager, error log.
   *Slice done*: in-app settings route prefilled from `$HOME/.luno_config.json`
@@ -422,6 +430,12 @@ Format: `date | item | evidence`. Append only.
   (callbacks, manifest editor, destination). Live export fails on the owner's
   library: a fullwidth-character track id violates the shared v1 ref pattern —
   an engine identity-normalization issue, flagged for a separate decision.
+- 2026-11-24 | A6 slice | native video: staging wired through
+  `set_video_runtime`, selector-driven `VideoStage`, and an FFmpeg frame
+  decoder (480x270 RGBA, 12 fps, `-re`) rendering into a Slint image. Live
+  evidence: `video check: staged .../current-GU2PAYSDEMg.mp4` + `decoded
+  518400 bytes`. 22 native tests (incl. a real clip decode). Sync/fullscreen
+  remain (A6b).
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

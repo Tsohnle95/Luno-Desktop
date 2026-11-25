@@ -130,6 +130,9 @@ export component MainWindow inherits Window {
     in property <string> discover-status: "";
     in property <string> preview-status: "";
     in-out property <bool> discover-mode: false;
+    in-out property <bool> video-enabled: false;
+    in property <image> video-frame;
+    in property <string> video-status: "";
     in-out property <string> transfer-manifest: "";
     in-out property <string> transfer-destination: "";
     in property <string> transfer-status: "";
@@ -180,6 +183,7 @@ export component MainWindow inherits Window {
     callback search-downloads(string);
     callback play-recommendation(string);
     callback toggle-discover();
+    callback toggle-video();
     callback transfer-export();
     callback transfer-preview();
     callback transfer-apply();
@@ -303,6 +307,10 @@ export component MainWindow inherits Window {
                         Button {
                             text: "Downloads";
                             clicked => { root.route = "download"; }
+                        }
+                        Button {
+                            text: root.video-enabled ? "Video on" : "Video";
+                            clicked => { root.toggle-video(); }
                         }
                         Button {
                             text: "Transfer";
@@ -696,6 +704,25 @@ export component MainWindow inherits Window {
                             Button { text: "Back to library"; clicked => { root.close-settings(); } }
                             Text { text: root.settings-status; color: #1db954; font-size: 12px; vertical-alignment: center; }
                         }
+                    }
+                }
+
+                // Video stage (silent frames; the engine owns the audio)
+                if root.video-enabled : Rectangle {
+                    height: 220px;
+                    background: #000000;
+                    Image {
+                        source: root.video-frame;
+                        width: 100%;
+                        height: 100%;
+                        image-fit: contain;
+                    }
+                    Text {
+                        text: root.video-status;
+                        color: #b3b3b3;
+                        font-size: 11px;
+                        x: 12px;
+                        y: 10px;
                     }
                 }
 
