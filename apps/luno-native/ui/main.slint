@@ -298,6 +298,7 @@ export component MainWindow inherits Window {
     in property <string> collection-title: "";
     in property <string> collection-subtitle: "";
     in property <[TrackRow]> collection-rows: [];
+    in property <[TrackRow]> recent-rows: [];
     in property <string> collection-art-id: "";
     // "" | "create" | "delete" | "add"
     in-out property <string> dialog: "";
@@ -341,6 +342,8 @@ export component MainWindow inherits Window {
     callback submit-edit-track();
     callback confirm-delete-playlist();
     callback open-sync-log(string);
+    callback refresh-recent();
+    callback clear-recent();
     callback submit-name(string);
     callback confirm-delete(string);
     callback pick-playlist(string, string, string);
@@ -512,6 +515,39 @@ export component MainWindow inherits Window {
                 }
 
                 // Track list
+                // Recently played.
+                if root.route == "recent" : Rectangle {
+                    background: #121212;
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 18px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { text: "Recently played"; color: #ffffff; font-size: 20px; font-weight: 700; horizontal-stretch: 1; }
+                            Button { text: "Clear"; clicked => { root.clear-recent(); } }
+                            Button { text: "Back"; clicked => { root.route = "library"; } }
+                        }
+                        ListView {
+                            for row[i] in root.recent-rows : TrackEntry {
+                                index: i;
+                                track: row;
+                                art: root.artwork-for(row.id);
+                                picked => { root.play-track(row.id); }
+                                menu => {
+                                    root.menu-track = row.id;
+                                    root.menu-title = row.title;
+                                    root.menu-artist = row.artist;
+                                    root.menu-album = row.album;
+                                }
+                                open-artist => { root.open-collection("artist", row.artist); }
+                                open-album => { root.open-collection("album", row.album); }
+                            }
+                        }
+                    }
+                }
+
                 // Artist / album detail: hero-lite header + tracks.
                 if root.route == "collection" : Rectangle {
                     background: #121212;

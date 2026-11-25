@@ -338,7 +338,8 @@ The web shell ships these surfaces the native shell does not have yet:
       "Set playlist URL…" (empty clears). Native sync is now self-sufficient.
 - [x] Sync log (`PlaylistSyncLog`) — dialog from the sidebar playlist menu.
       Issue candidates (`PlaylistSyncCandidates`/`PlaylistSyncSelectSource`) remain.
-- [ ] Home view (recent/most-played summary) and Recent view (`GetRecent`).
+- [x] Recent view (`GetRecent`): header entry, rows via `TrackEntry`,
+      click-to-play, Clear. Home summary remains.
 - [ ] Song page (`SongPageView`: artwork, video, metadata, actions).
 - [x] Playlist delete final-copy review: `DeletePlaylist` result drives the same
       confirm dialog before re-issuing with the review id.
@@ -593,6 +594,9 @@ Format: `date | item | evidence`. Append only.
   the final-copy review (confirm dialog, reviewed re-issue), and the sidebar
   playlist menu opens the sync log (`PlaylistSyncLog`, newest first). 32 native
   tests.
+- 2026-11-24 | A10 recent view | "Recent" route: `GetRecent` resolved against
+  the library snapshot, rendered with the shared `TrackEntry` (click to play,
+  artist/album links, row menu) and a Clear action. 32 native tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

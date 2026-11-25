@@ -1197,6 +1197,55 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
     }
+    // Recently played: engine history resolved against the current library.
+    {
+        let state = state.clone();
+        let snapshot = snapshot.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_refresh_recent(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let outcome: Result<Vec<String>, String> = state.dispatch(CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "native-recent".into(),
+                command: Command::GetRecent,
+            }).map_err(|error| error.message.clone())
+              .and_then(|value| {
+                  serde_json::from_value::<Vec<serde_json::Value>>(value)
+                      .map_err(|error| format!("bad recent payload: {error}"))
+                      .map(|entries| entries.iter().filter_map(|entry| entry.as_str().map(str::to_owned)).collect())
+              });
+            let rows_by_id: std::collections::HashMap<String, TrackRow> = app::track_rows(&snapshot.borrow())
+                .into_iter()
+                .map(|row| {
+                    let id = row.id.clone();
+                    (id, TrackRow {
+                        id: row.id.as_str().into(),
+                        title: row.title.as_str().into(),
+                        artist: row.artist.as_str().into(),
+                        album: row.album.as_str().into(),
+                        favorite: row.favorite,
+                    })
+                })
+                .collect();
+            match outcome {
+                Ok(ids) => {
+                    let rows: Vec<TrackRow> = ids.iter().filter_map(|id| rows_by_id.get(id).cloned()).collect();
+                    ui.set_recent_rows(Rc::new(slint::VecModel::from(rows)).into());
+                }
+                Err(message) => ui.set_status(message.as_str().into()),
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_clear_recent(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            app::transport(&state, Command::ClearRecent);
+            ui.set_recent_rows(Rc::new(slint::VecModel::<TrackRow>::from(Vec::new())).into());
+        });
+    }
+
     // Artist/album detail: a filtered projection of the library snapshot.
     let collection_ids: Rc<RefCell<Vec<TrackId>>> = Rc::new(RefCell::new(Vec::new()));
     {
@@ -2607,6 +2656,25 @@ mod tests {
             favorite: false,
         }])).into());
         assert_eq!(ui.get_collection_rows().row_count(), 1);
+        ui.set_recent_rows(Rc::new(slint::VecModel::from(vec![TrackRow {
+            id: "r1".into(),
+            title: "Recent".into(),
+            artist: "Artist".into(),
+            album: "Album".into(),
+            favorite: false,
+        }])).into());
+        assert_eq!(ui.get_recent_rows().row_count(), 1);
+        let recent_refreshed = Rc::new(Cell::new(0u32));
+        let recorded_recent = recent_refreshed.clone();
+        ui.on_refresh_recent(move || recorded_recent.set(recorded_recent.get() + 1));
+        ui.invoke_refresh_recent();
+        let recent_cleared = Rc::new(Cell::new(0u32));
+        let recorded_clear_recent = recent_cleared.clone();
+        ui.on_clear_recent(move || recorded_clear_recent.set(recorded_clear_recent.get() + 1));
+        ui.invoke_clear_recent();
+        assert_eq!(recent_refreshed.get(), 1);
+        assert_eq!(recent_cleared.get(), 1);
+
         ui.set_sync_log(Rc::new(slint::VecModel::from(vec!["Song · downloaded".into()])).into());
         assert_eq!(ui.get_sync_log().row_count(), 1);
         let log_open = Rc::new(RefCell::new(None::<String>));
