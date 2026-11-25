@@ -311,6 +311,7 @@ export component MainWindow inherits Window {
     in-out property <string> music-root: "";
     in-out property <string> cookie-browser: "";
     in property <string> media-keys-status: "";
+    in property <[string]> delete-files: [];
     in-out property <bool> auto-discovery: false;
     in-out property <bool> global-keys: true;
     in-out property <bool> video-mode: false;
@@ -332,6 +333,7 @@ export component MainWindow inherits Window {
     callback menu-action(string, string);
     callback open-collection(string, string);
     callback play-collection(int);
+    callback confirm-delete-track();
     callback submit-name(string);
     callback confirm-delete(string);
     callback pick-playlist(string, string, string);
@@ -1304,6 +1306,10 @@ export component MainWindow inherits Window {
                                 root.menu-track = "";
                             }
                         }
+                        Button {
+                            text: "Delete track…";
+                            clicked => { root.menu-action("delete", root.menu-track); root.menu-track = ""; }
+                        }
                         if root.menu-artist != "" : Button {
                             text: "Go to artist";
                             clicked => { root.open-collection("artist", root.menu-artist); root.menu-track = ""; }
@@ -1391,6 +1397,23 @@ export component MainWindow inherits Window {
                             color: #b3b3b3;
                             font-size: 12px;
                             wrap: word-wrap;
+                        }
+                        if root.dialog == "delete-track" : Text {
+                            text: "Other copies of this file exist. Review them before deleting.";
+                            color: #b3b3b3;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        if root.dialog == "delete-track" : ListView {
+                            height: 140px;
+                            for file in root.delete-files : Rectangle {
+                                height: 26px;
+                                Text { text: file; color: #ffffff; font-size: 11px; vertical-alignment: center; overflow: elide; }
+                            }
+                        }
+                        if root.dialog == "delete-track" : Button {
+                            text: "Delete anyway";
+                            clicked => { root.confirm-delete-track(); }
                         }
                         if root.dialog == "delete" : Button {
                             text: "Delete playlist";

@@ -325,6 +325,26 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
 - UI logic moves into models; the UI never owns library/queue policy.
 - Stage work as vertical slices with measured budgets between slices.
 
+
+## A10 — Parity gaps (audit of `src/views/` + Shell dialogs, 2026-11-24)
+
+The web shell ships these surfaces the native shell does not have yet:
+
+- [x] Track deletion with final-copy review (`DeleteTracks` + review id) —
+      done: row menu → "Delete track…", first request returns the copies,
+      "Delete anyway" re-issues with the review id.
+- [ ] Edit metadata (`EditTrackMetadata`: artist/title).
+- [ ] Playlist URL setting (`SetPlaylistUrl`/`SetPlaylistUrls`). Without it,
+      the native "Sync playlist now" only works for playlists the Tauri app
+      configured.
+- [ ] Sync log and issue candidates (`PlaylistSyncLog`,
+      `PlaylistSyncCandidates`, `PlaylistSyncSelectSource`).
+- [ ] Home view (recent/most-played summary) and Recent view (`GetRecent`).
+- [ ] Song page (`SongPageView`: artwork, video, metadata, actions).
+- [ ] Playlist delete final-copy review (native passes `None` today).
+- [ ] Per-sync auth (YouTube cookies browser) dialog — currently only the
+      global Settings field exists.
+
 ## Open risks / blockers
 
 - **Slint license**: GPLv3-or-commercial vs closed distribution (repo has no
@@ -559,6 +579,11 @@ Format: `date | item | evidence`. Append only.
   the shell shows "Media keys: active"; Windows/Linux return an explicit
   "unavailable" with the integration points documented (SMTC message window,
   MPRIS/zbus). Settings shows the status, so the gap is truthful. 32 native
+  tests.
+- 2026-11-24 | A10 audit + track deletion | audited `src/views/` and the Shell
+  dialogs against the native shell and recorded the gaps (A10). Implemented
+  track deletion with the engine's final-copy review: row menu → Delete track…
+  → copies listed → Delete anyway re-issues with the review id. 32 native
   tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent

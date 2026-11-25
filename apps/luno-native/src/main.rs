@@ -768,17 +768,94 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = state.clone();
         ui.on_previous_track(move || app::transport(&state, Command::Previous));
     }
-    // Row action menu: "Play next" / "Add to queue" for the clicked track.
+    // Track deletion with the engine's final-copy review: the first request
+    // either deletes or returns the copies that need confirmation.
+    let pending_delete: std::sync::Arc<std::sync::Mutex<Option<(Vec<TrackId>, String)>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
     {
         let state = state.clone();
+        let pending_delete = pending_delete.clone();
+        let ui_weak = ui.as_weak();
         ui.on_menu_action(move |action, track_id| {
             let id = TrackId(track_id.to_string());
             let command = match action.as_str() {
                 "next" => Command::PlayNext { track_ids: vec![id] },
                 "queue" => Command::AddToQueue { track_ids: vec![id] },
+                "delete" => {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    ui.set_status("Deleting…".into());
+                    let state = state.clone();
+                    let pending_delete = pending_delete.clone();
+                    let ui_weak = ui.as_weak();
+                    let ids = vec![id];
+                    std::thread::spawn(move || {
+                        let envelope = CommandEnvelope {
+                            version: CONTRACT_VERSION,
+                            request_id: "native-delete-track".into(),
+                            command: Command::DeleteTracks { track_ids: ids.clone(), final_copy_review_id: None },
+                        };
+                        let outcome = state.dispatch(envelope).map_err(|error| error.message.clone());
+                        let _ = slint::invoke_from_event_loop(move || {
+                            let Some(ui) = ui_weak.upgrade() else { return };
+                            match outcome {
+                                Ok(value) => {
+                                    let deleted = value.get("deleted").and_then(|count| count.as_u64()).unwrap_or(0);
+                                    let needs_confirmation = value.get("needs_confirmation").and_then(|flag| flag.as_bool()).unwrap_or(false);
+                                    let copies: Vec<String> = value
+                                        .get("final_copies")
+                                        .and_then(|copies| copies.as_array())
+                                        .map(|copies| copies.iter().filter_map(|copy| copy.as_str().map(str::to_owned)).collect())
+                                        .unwrap_or_default();
+                                    if needs_confirmation {
+                                        if let Some(review) = value.get("final_copy_review_id").and_then(|id| id.as_str()) {
+                                            *pending_delete.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((ids, review.to_string()));
+                                        }
+                                        ui.set_delete_files(Rc::new(slint::VecModel::from(copies.into_iter().map(Into::into).collect::<Vec<slint::SharedString>>())).into());
+                                        ui.set_dialog("delete-track".into());
+                                    } else {
+                                        ui.set_status(format!("Deleted {deleted} track(s)").as_str().into());
+                                    }
+                                }
+                                Err(message) => ui.set_status(message.as_str().into()),
+                            }
+                        });
+                    });
+                    return;
+                }
                 _ => return,
             };
             app::transport(&state, command);
+        });
+    }
+    {
+        let state = state.clone();
+        let pending_delete = pending_delete.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_confirm_delete_track(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let Some((ids, review)) = pending_delete.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take() else { return };
+            ui.set_dialog("".into());
+            ui.set_status("Deleting…".into());
+            let state = state.clone();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-delete-track-review".into(),
+                    command: Command::DeleteTracks { track_ids: ids, final_copy_review_id: Some(review) },
+                };
+                let outcome = state.dispatch(envelope).map_err(|error| error.message.clone());
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(value) => {
+                            let deleted = value.get("deleted").and_then(|count| count.as_u64()).unwrap_or(0);
+                            ui.set_status(format!("Deleted {deleted} track(s)").as_str().into());
+                        }
+                        Err(message) => ui.set_status(message.as_str().into()),
+                    }
+                });
+            });
         });
     }
     // Playlist mutations (the engine rescans and republishes the library).
@@ -2336,6 +2413,14 @@ mod tests {
             favorite: false,
         }])).into());
         assert_eq!(ui.get_collection_rows().row_count(), 1);
+        ui.set_delete_files(Rc::new(slint::VecModel::from(vec!["/tmp/copy.m4a".into()])).into());
+        assert_eq!(ui.get_delete_files().row_count(), 1);
+        let delete_confirmed = Rc::new(Cell::new(0u32));
+        let recorded_delete = delete_confirmed.clone();
+        ui.on_confirm_delete_track(move || recorded_delete.set(recorded_delete.get() + 1));
+        ui.invoke_confirm_delete_track();
+        assert_eq!(delete_confirmed.get(), 1);
+
         let moved = Rc::new(RefCell::new(None::<(i32, i32)>));
         let recorded_move = moved.clone();
         ui.on_move_queue(move |index, delta| *recorded_move.borrow_mut() = Some((index, delta)));
