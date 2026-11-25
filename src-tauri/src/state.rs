@@ -23,7 +23,6 @@ use crate::library::favorites::Favorites;
 use crate::library::scanner::{OsFileSystem, ScanOutcome};
 use crate::preview::assets::PreviewAssetStore;
 use crate::preview::discover_mode::{DiscoverAction, DiscoverMode, ReadyAsset};
-use crate::preview::save::{remux_and_promote, PlaylistDestination};
 use crate::preview::session::{Handoff, PreviewSession, SessionAction};
 use crate::runtime::preview_worker::{prepare_preview_with_progress, PreviewCompletion};
 #[cfg(target_os = "macos")]
@@ -6262,10 +6261,13 @@ impl AppState {
             })
     }
 
-    /// Explicit save-to-playlist: staged recommendations are remuxed into a
-    /// scannable M4A and promoted once per destination; unstaged ones queue a
-    /// durable download through the configured downloader. Duplicate requests
-    /// for the same key are rejected while one is in flight.
+    /// Explicit save-to-playlist: an already-present file is reported as saved,
+    /// everything else queues a DURABLE DOWNLOAD through the configured
+    /// downloader. Staged previews are never promoted — they are disposable
+    /// ADTS transcodes without cover art or tags, so promoting them produced
+    /// artless library files (the "saved recommendations lose their artwork"
+    /// regression). Duplicate requests for the same key are rejected while one
+    /// is in flight.
     fn save_preview(&self, key: &TrackId, playlist_id: &PlaylistId) -> Result<Value, ContractError> {
         let known_directory = self
             .library
@@ -6324,121 +6326,69 @@ impl AppState {
                 }
             })
             .unwrap_or_default();
-        let staged = self
-            .preview_store
-            .lock()
-            .unwrap()
-            .ready_path(&key.0)
-            .ok()
-            .filter(|path| path.is_file());
-        let destination = PlaylistDestination {
-            playlist_id: playlist_id.0.clone(),
-            directory: directory.clone(),
-        };
-        let Some(staged) = staged else {
-            // No staged asset: queue a durable download through the
-            // configured downloader; completion arrives as a job event.
-            let helper = self.bundle_helper.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(|| {
+        // A saved recommendation must be a LIBRARY download, never a promoted
+        // preview. Only the production helper embeds the thumbnail and metadata
+        // (`--embed-thumbnail` in `resources/bin/luno-download-helper`) and
+        // normalizes loudness, so this is the only path that can produce a file
+        // the library can show artwork and tags for.
+        let target = directory.join(&filename);
+        if target.is_file() {
+            if let Err(error) = crate::download::promotion::validate_output(&target, crate::download::promotion::Validation::audio()) {
                 self.save_in_flight.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
-                ContractError {
-                    code: ErrorCode::Unavailable,
-                    message: "no staged audio and no downloader configured".into(),
-                    retryable: true,
-                }
-            })?;
-            let job_id = JobId(format!("save-{}", key.0));
-            let target = directory.join(&filename);
-            self.pending_download_saves.lock().unwrap_or_else(|e| e.into_inner()).insert(job_id.0.clone(), (key.clone(), playlist_id.clone(), target.clone()));
-            if let Err(error) = self.start_download(job_id.clone(), target.clone(), helper, query) {
-                self.pending_download_saves.lock().unwrap_or_else(|e| e.into_inner()).remove(&job_id.0);
-                self.save_in_flight.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
-                return Err(error);
+                return Err(ContractError {
+                    code: ErrorCode::InvalidRequest,
+                    message: format!("existing playlist file is not usable audio: {error:?}"),
+                    retryable: false,
+                });
             }
+            self.save_in_flight.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
             self.publish(self.event(Generation(self.next_generation().0), Event::SaveState {
                 state: SaveState {
                     key: key.clone(),
                     playlist_id: playlist_id.clone(),
-                    state: SaveStateKind::Queued,
-                    already_saved: false,
+                    state: SaveStateKind::Saved,
+                    already_saved: true,
                     path: Some(target.display().to_string()),
-                    job_id: Some(job_id),
+                    job_id: None,
                     error: None,
                 },
             }));
             return Ok(serde_json::json!({
                 "key": key.0,
                 "playlist_id": playlist_id.0,
-                "state": "queued",
+                "state": "saved",
             }));
-        };
+        }
+        let helper = self.bundle_helper.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(|| {
+            self.save_in_flight.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
+            ContractError {
+                code: ErrorCode::Unavailable,
+                message: "no downloader configured to save this recommendation".into(),
+                retryable: true,
+            }
+        })?;
+        let job_id = JobId(format!("save-{}", key.0));
+        self.pending_download_saves.lock().unwrap_or_else(|e| e.into_inner()).insert(job_id.0.clone(), (key.clone(), playlist_id.clone(), target.clone()));
+        if let Err(error) = self.start_download(job_id.clone(), target.clone(), helper, query) {
+            self.pending_download_saves.lock().unwrap_or_else(|e| e.into_inner()).remove(&job_id.0);
+            self.save_in_flight.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
+            return Err(error);
+        }
         self.publish(self.event(Generation(self.next_generation().0), Event::SaveState {
             state: SaveState {
                 key: key.clone(),
                 playlist_id: playlist_id.clone(),
-                state: SaveStateKind::Saving,
+                state: SaveStateKind::Queued,
                 already_saved: false,
-                path: None,
-                job_id: None,
+                path: Some(target.display().to_string()),
+                job_id: Some(job_id),
                 error: None,
             },
         }));
-        let state = self.clone();
-        let ffmpeg = self.preview_ffmpeg.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let id_for_task = key.clone();
-        let playlist_for_task = playlist_id.clone();
-        let filename_for_task = filename;
-        let destination_for_task = destination;
-        let generation = self.next_generation().0;
-        let _ = self.submit(self.generation(format!("save-{}", key.0), Generation(generation)), move |_token| {
-            let outcome =
-                remux_and_promote(&staged, &filename_for_task, Some(&destination_for_task), ffmpeg.as_deref());
-            // Release the in-flight guard only AFTER promotion settles, before
-            // publishing so a SaveState event still implies a fresh save can
-            // start. Releasing at worker START would let two racing saves pass
-            // the dedupe check and promote the same recommendation twice.
-            state.save_in_flight.lock().unwrap_or_else(|e| e.into_inner()).remove(&id_for_task);
-            match outcome {
-                Ok(receipt) => {
-                    state.publish(state.event(Generation(generation), Event::SaveState {
-                        state: SaveState {
-                            key: id_for_task.clone(),
-                            playlist_id: playlist_for_task.clone(),
-                            state: SaveStateKind::Saved,
-                            already_saved: receipt.already_saved,
-                            path: Some(receipt.path.display().to_string()),
-                            job_id: None,
-                            error: None,
-                        },
-                    }));
-                    // The promoted M4A now lives in the playlist folder, but the
-                    // published snapshot's ordered_track_ids is built by the
-                    // scanner. Without this refresh the save reported "Added to
-                    // playlist" while the song stayed invisible until an
-                    // unrelated scan (the unstaged/download path already
-                    // rescans on job completion).
-                    if !receipt.already_saved && !state.scan_roots().is_empty() {
-                        let _ = state.schedule_mutation_scan();
-                    }
-                }
-                Err(error) => {
-                    state.publish(state.event(Generation(generation), Event::SaveState {
-                        state: SaveState {
-                            key: id_for_task.clone(),
-                            playlist_id: playlist_for_task,
-                            state: SaveStateKind::Failed,
-                            already_saved: false,
-                            path: None,
-                            job_id: None,
-                            error: Some(format!("{error:?}")),
-                        },
-                    }));
-                }
-            }
-        });
         Ok(serde_json::json!({
             "key": key.0,
             "playlist_id": playlist_id.0,
-            "state": "saving",
+            "state": "queued",
         }))
     }
     pub fn root_statuses(&self) -> Vec<RootStatus> {

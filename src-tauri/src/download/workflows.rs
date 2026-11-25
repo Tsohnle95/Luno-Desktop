@@ -264,6 +264,64 @@ mod helper_quoting_tests {
         let _ = std::fs::remove_dir_all(&sandbox);
     }
 
+    /// Saved-recommendation artwork guarantee: the PRODUCTION helper embeds the
+    /// thumbnail and metadata into the audio, while preview mode
+    /// (`LUNO_PREVIEW=1`) deliberately skips that block. That is why a preview
+    /// must never become library material: it carries no cover art, no tags,
+    /// and preview-quality audio. The save path therefore always queues a
+    /// download (see `gate2_tests::discover_save_downloads_instead_of_promoting_the_staged_preview`).
+    #[test]
+    fn library_audio_is_produced_only_by_the_artwork_embedding_helper() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let shipped = manifest_dir.join("resources").join("bin").join("luno-download-helper");
+        assert!(shipped.is_file(), "shipped helper script must exist: {}", shipped.display());
+
+        let sandbox = std::env::temp_dir().join(format!("luno embed probe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&sandbox);
+        std::fs::create_dir_all(&sandbox).unwrap();
+        for name in ["ffmpeg", "yt-dlp", "luno-download-helper"] {
+            let path = sandbox.join(name);
+            if name == "luno-download-helper" {
+                std::fs::copy(&shipped, &path).unwrap();
+            } else if name == "yt-dlp" {
+                std::fs::write(
+                    &path,
+                    "#!/bin/sh\nLOG=\"${YTDLP_ARG_LOG:?}\"\nOUT=\"\"\nPREV=\"\"\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> \"$LOG\"; if [ \"$PREV\" = \"-o\" ]; then OUT=\"$a\"; fi; PREV=\"$a\"; done\nFILE=$(printf '%s' \"$OUT\" | sed 's/%(ext)s/m4a/')\nprintf 'ID3fake-bytes' > \"$FILE\"\nexit 0\n",
+                ).unwrap();
+            } else {
+                std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+            }
+            let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+            permissions.set_mode(0o755);
+            std::fs::set_permissions(&path, permissions).unwrap();
+        }
+
+        let run = |log: &std::path::Path, target: &std::path::Path, preview: bool| {
+            let mut command = std::process::Command::new(sandbox.join("luno-download-helper"));
+            command.arg(target)
+                .env("LUNO_DOWNLOAD_SOURCE", "ytsearch1:embed probe")
+                .env("YTDLP_ARG_LOG", log);
+            if preview { command.env("LUNO_PREVIEW", "1"); }
+            let status = command.status().expect("helper must run");
+            assert!(status.success(), "helper must succeed");
+            std::fs::read_to_string(log).unwrap().lines().map(str::to_owned).collect::<Vec<_>>()
+        };
+
+        let production = run(&sandbox.join("production.log"), &sandbox.join("library.m4a"), false);
+        for flag in ["--embed-thumbnail", "--embed-metadata", "--convert-thumbnails", "-x", "--audio-format"] {
+            assert!(production.iter().any(|arg| arg == flag), "library downloads must embed artwork/metadata ({flag}): {production:?}");
+        }
+        let convert_index = production.iter().position(|arg| arg == "--convert-thumbnails").unwrap();
+        assert_eq!(production.get(convert_index + 1).map(String::as_str), Some("jpg"), "m4a covers need a JPEG thumbnail: {production:?}");
+        assert_eq!(production.iter().filter(|arg| *arg == "--embed-thumbnail").count(), 1, "exactly one embed flag: {production:?}");
+
+        let preview = run(&sandbox.join("preview.log"), &sandbox.join("preview.m4a"), true);
+        for flag in ["--embed-thumbnail", "--embed-metadata", "--convert-thumbnails", "-x"] {
+            assert!(!preview.iter().any(|arg| arg == flag), "preview audio must stay a transient, artless fetch ({flag}): {preview:?}");
+        }
+        let _ = std::fs::remove_dir_all(&sandbox);
+    }
+
     #[test]
     fn download_retries_http_403_with_hls_audio() {
         use super::run_download_helper;

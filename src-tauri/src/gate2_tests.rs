@@ -1312,7 +1312,13 @@ fn discover_mode_handoff_ends_without_restoring_when_the_queue_is_replaced() {
 }
 
 #[test]
-fn discover_save_promotes_staged_once_with_dedupe_and_rejects_duplicates() {
+fn discover_save_downloads_instead_of_promoting_the_staged_preview() {
+    // REGRESSION (2026-11-24): saving a recommendation promoted the disposable
+    // ADTS preview (`~/.luno_previews/<key>.aac`) into the playlist. Previews
+    // are fetched with LUNO_PREVIEW=1, which skips the helper's
+    // `--embed-thumbnail --embed-metadata` block, so every saved song lost its
+    // artwork and tags, and the library fell back to generated art. A saved
+    // recommendation must always be produced by the download pipeline.
     let (_toolchain, helper, ffmpeg) = fixture_preview_toolchain();
     let state = isolated_preview_state("save-dedupe", 16);
     state.set_preview_toolchain(Some(helper), Some(ffmpeg));
@@ -1320,10 +1326,28 @@ fn discover_save_promotes_staged_once_with_dedupe_and_rejects_duplicates() {
     let playlist_dir = lib.join("playlist-a");
     fs::create_dir_all(&playlist_dir).unwrap();
     fs::write(playlist_dir.join("song-a.mp3"), b"fixture song").unwrap();
+    state.set_scan_roots(vec![lib.clone()]);
     state.replace_library(
         Generation(7),
         BTreeMap::from([("playlist-a".to_string(), vec![playlist_dir.join("song-a.mp3")])]),
     );
+
+    // A downloader whose output is distinguishable from the staged preview.
+    let downloader = lib.join("download-helper");
+    fs::write(
+        &downloader,
+        "#!/bin/sh\nn=0\nif [ -f \"$0.calls\" ]; then n=$(cat \"$0.calls\"); fi\necho $((n + 1)) > \"$0.calls\"\nsleep 0.3\nprintf 'ID3downloaded library audio' > \"$1\"\n",
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = fs::metadata(&downloader).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&downloader, permissions).unwrap();
+    }
+    let download_calls = lib.join("download-helper.calls");
+    state.set_bundle_helper(Some(downloader));
+
     state.set_playing(TrackId("seed".into()), vec![TrackId("seed".into())]);
     state
         .dispatch(command("save-tap", Command::PreviewTap {
@@ -1339,50 +1363,55 @@ fn discover_save_promotes_staged_once_with_dedupe_and_rejects_duplicates() {
     let key = TrackId("Artist0-Track0".into());
     let value = state
         .dispatch(command("save-1", Command::Save { key: key.clone(), playlist_id: playlist.clone() }))
-        .expect("staged save must start");
-    assert_eq!(value["state"], "saving");
+        .expect("staged save must queue a download");
+    assert_eq!(value["state"], "queued", "a staged preview must never be promoted on save");
 
-    // A duplicate request while the first is in flight is rejected.
+    // A duplicate request while the download is in flight is rejected.
     let error = state
         .dispatch(command("save-2", Command::Save { key: key.clone(), playlist_id: playlist.clone() }))
         .expect_err("in-flight duplicate save must be rejected");
     assert_eq!(error.code, crate::contracts::types::ErrorCode::InvalidRequest);
     assert!(error.message.contains("in progress"), "message: {}", error.message);
 
-    // The promotion completes into the playlist folder as a scannable M4A.
+    // The durable download produces the library file.
     wait_until(5, "saved", || {
         save_states(&state).iter().any(|save| save.state == SaveStateKind::Saved && save.key == key)
     }, || format!("{:#?}", save_states(&state)));
     let saved = save_states(&state).into_iter().find(|save| save.state == SaveStateKind::Saved && save.key == key).expect("saved receipt");
     let target = playlist_dir.join("Artist0 - Track0.m4a");
     assert_eq!(saved.path.as_deref(), target.to_str(), "saved path mismatch: {saved:?}");
-    assert!(target.is_file(), "the saved file must exist at {target:?}");
+    assert_eq!(
+        fs::read(&target).unwrap(),
+        b"ID3downloaded library audio",
+        "the library copy must come from the downloader, not the preview bytes"
+    );
     assert!(
         preview_store_root("save-dedupe").join("Artist0-Track0.aac").is_file(),
         "the staged preview must be retained for the temporary queue"
     );
-    assert!(!saved.already_saved, "first promotion is a fresh save");
+    assert_eq!(fs::read_to_string(&download_calls).unwrap().trim(), "1", "exactly one download");
+    assert!(!saved.already_saved, "first save is a fresh download");
 
-    // A later save of the same recommendation dedupes onto the same path.
+    // Re-saving an existing file reports already_saved without downloading again.
     let value = state
         .dispatch(command("save-3", Command::Save { key: key.clone(), playlist_id: playlist.clone() }))
-        .expect("dedupe save must start");
-    assert_eq!(value["state"], "saving");
+        .expect("existing save must report already_saved");
+    assert_eq!(value["state"], "saved");
     wait_until(5, "dedupe", || {
-        save_states(&state).iter().filter(|save| save.key == key && save.state == SaveStateKind::Saved && save.already_saved).count() >= 1
+        save_states(&state).iter().any(|save| save.key == key && save.state == SaveStateKind::Saved && save.already_saved)
     }, || format!("{:#?}", save_states(&state)));
-    let repeat = save_states(&state).into_iter().find(|save| save.key == key && save.state == SaveStateKind::Saved && save.already_saved).expect("dedupe receipt");
-    assert_eq!(repeat.path.as_deref(), saved.path.as_deref());
+    assert_eq!(fs::read_to_string(&download_calls).unwrap().trim(), "1", "an existing save must not download again");
 
-    // The in-flight guard releases after completion: a fresh save is accepted again.
-    let _ = state
+    // The in-flight guard released: a fresh save is accepted again.
+    let value = state
         .dispatch(command("save-4", Command::Save { key: key.clone(), playlist_id: playlist.clone() }))
-        .expect("in-flight guard must release after the first promotion completes");
+        .expect("in-flight guard must release after the download completes");
+    assert_eq!(value["state"], "saved");
     state.cleanup_previews();
 }
 
 #[test]
-fn discover_save_requires_explicit_playlist_and_queues_downloads_for_unstaged() {
+fn discover_save_requires_explicit_playlist_and_queues_downloads() {
     let (_toolchain, helper, ffmpeg) = fixture_preview_toolchain();
     let state = isolated_preview_state("save-rules", 16);
     state.set_preview_toolchain(Some(helper.clone()), Some(ffmpeg));
@@ -1415,18 +1444,19 @@ fn discover_save_requires_explicit_playlist_and_queues_downloads_for_unstaged() 
         .expect_err("playlists without a directory must be rejected");
     assert!(error.message.contains("no directory"), "message: {}", error.message);
 
-    // Unstaged keys with no downloader configured fail truthfully.
+    // Saves with no downloader configured fail truthfully (the preview is
+    // never promoted, so a downloader is mandatory).
     let error = state
         .dispatch(command("save-unstaged", Command::Save { key: key.clone(), playlist_id: destination.clone() }))
-        .expect_err("unstaged saves require a downloader");
+        .expect_err("saves require a downloader");
     assert_eq!(error.code, crate::contracts::types::ErrorCode::Unavailable);
-    assert!(error.message.contains("no staged audio"), "message: {}", error.message);
+    assert!(error.message.contains("no downloader"), "message: {}", error.message);
 
-    // With the downloader configured, an unstaged save queues a durable job.
+    // With the downloader configured, the save queues a durable job.
     state.set_bundle_helper(Some(helper));
     let value = state
         .dispatch(command("save-queued", Command::Save { key: key.clone(), playlist_id: destination.clone() }))
-        .expect("unstaged save with a downloader must queue");
+        .expect("a save with a downloader must queue");
     assert_eq!(value["state"], "queued");
     wait_until(5, "queued", || {
         save_states(&state).iter().any(|save| save.state == SaveStateKind::Queued && save.key == key)
@@ -1434,8 +1464,8 @@ fn discover_save_requires_explicit_playlist_and_queues_downloads_for_unstaged() 
     let queued = save_states(&state).into_iter().find(|save| save.state == SaveStateKind::Queued && save.key == key).expect("queued receipt");
     assert!(queued.job_id.is_some(), "queued saves carry the download job: {queued:?}");
     wait_until(5, "downloaded", || {
-        // No seed is known for an unstaged save without a Discover session,
-        // so the filename falls back to the recommendation key.
+        // No seed is known for this save without a Discover session, so the
+        // filename falls back to the recommendation key.
         playlist_dir.join("Artist0-Track0.m4a").is_file()
     }, || format!("download never landed in {playlist_dir:?}: {:#?}", std::fs::read_dir(&playlist_dir).map(|entries| entries.collect::<Vec<_>>())));
     wait_until(5, "saved terminal state", || {

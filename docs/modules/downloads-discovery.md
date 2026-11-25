@@ -31,7 +31,8 @@ What it does not own: library snapshots and promotion targets
   validated recommendation metadata), `artwork.rs`.
 - `src-tauri/src/preview/` — `session.rs` (`PreviewSession`),
   `discover_mode.rs`, `assets.rs` (`PreviewAssetStore`), `save.rs`
-  (`remux_and_promote`, `PlaylistDestination`).
+  (manual promotion primitive used by the gate-5 smoke harness; the
+  recommendation save path does NOT promote previews).
 - `src-tauri/src/process/` — `supervisor.rs` (`Supervisor`,
   `ProcessRegistry`), `executables.rs` (managed-binary discovery by kind).
 - `src-tauri/src/runtime/` — `task_registry.rs` (`TaskRegistry`,
@@ -137,9 +138,13 @@ count and a 60-second lookup budget so initial-page results cannot cap paginatio
   rendition, which avoids the selectively enforced GVS proof-of-origin token.
   Other failures remain terminal, and the normal provider-neutral quality
   selector remains the first attempt.
-- Discovery metadata is validated before preview/download work; preview
-  assets stay temporary and hidden from the library until an explicit
-  save promotes them.
+- Discovery metadata is validated before preview/download work. Preview
+  assets stay temporary and hidden from the library: a preview is a
+  disposal-oriented ADTS transcode with no cover art or tags, so an
+  explicit save never promotes it — the save queues a durable download
+  instead, and only that pipeline embeds the thumbnail/metadata and
+  normalizes loudness. A save whose target file already exists reports
+  `already_saved` without downloading again.
 - Prepared recommendation files belong to the active recommendation seed,
   independently of whether focused preview or Discover currently presents
   them. Previous/Next, a mode handoff, and disabling Discover retain valid
@@ -315,7 +320,8 @@ playlist sync → supervised flat enumeration → library/marker dedupe
 → sequential helper downloads → per-item success marker → coalesced rescan
 discover → validated recommendations → shared temporary assets → focused tap
 or Discover projection → select/next/previous → explicit save →
-remux_and_promote or durable download → chosen playlist → library
+durable download (artwork + tags + loudness embedded by the helper)
+→ chosen playlist → library
 ```
 
 ## Tests

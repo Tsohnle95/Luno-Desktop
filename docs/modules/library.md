@@ -178,7 +178,9 @@ transfer manifests (`docs/modules/contracts.md`).
   results as they arrive and keeps unresolved tracks after the known group.
 - Library track rows, home song and playlist cards, and playlist cover mosaics use the
   deterministic generated Luno artwork when a file has no usable embedded
-  cover, including recommendations saved to a physical playlist.
+  cover. Recommendations saved to a physical playlist arrive through the
+  download pipeline with the thumbnail embedded, so they show real cover art
+  instead of falling back.
 - Served artwork is downscaled to a 512 px display size (`MAX_ARTWORK_DIM`):
   embedded covers are routinely far larger than anything the UI shows, and
   serving them raw put gigabytes of decoded bitmaps into the renderer.

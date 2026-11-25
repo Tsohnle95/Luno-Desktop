@@ -1,14 +1,17 @@
-//! Explicit promotion of a staged recommendation into a physical playlist.
+//! Manual promotion of an already-staged file into a physical playlist.
+//!
+//! The recommendation SAVE path does not use this: a saved recommendation is
+//! produced by the download pipeline so it carries the embedded thumbnail,
+//! metadata, and normalized audio (see `AppState::save_preview`). Staged
+//! previews are disposable ADTS transcodes (`.aac`), never library material.
+//! What remains here is the promotion primitive the gate-5 smoke harness and
+//! its destination-safety tests exercise.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
 
 use crate::download::promotion::{promote_output, CollisionPolicy, PromotionError, Validation};
-
-pub const REMUX_DEADLINE: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaylistDestination {
@@ -37,7 +40,7 @@ impl From<PromotionError> for SaveError {
 }
 
 /// Resolves the target file for a promotion, validating the destination and
-/// the requested filename identically for the copy and remux paths.
+/// the requested filename identically for the promotion path.
 fn destination_target(
     destination: Option<&PlaylistDestination>,
     filename: &str,
@@ -88,43 +91,6 @@ fn promote_staged(staged: &Path, target: &Path, destination: &PlaylistDestinatio
     })
 }
 
-/// Remuxes a staged ADTS preview into a scannable `.m4a` with the bundled
-/// ffmpeg (`-c:a copy`; no re-encode), then promotes it once per destination.
-pub fn remux_and_promote(
-    staged: impl AsRef<Path>,
-    filename: &str,
-    destination: Option<&PlaylistDestination>,
-    ffmpeg: Option<&Path>,
-) -> Result<SaveReceipt, SaveError> {
-    // Keep destination checks and publication serialized with deletion so a
-    // playlist cannot disappear mid-save and receive a stale promotion.
-    let _mutation_guard = crate::library::mutations::lock_library_file_mutations();
-    let (destination, target) = destination_target(destination, filename)?;
-    if target.exists() {
-        return Ok(SaveReceipt {
-            playlist_id: destination.playlist_id.clone(),
-            path: target,
-            already_saved: true,
-        });
-    }
-    let staged = staged.as_ref();
-    let partial = crate::download::promotion::stage_output(&target).map_err(PromotionError::Io)?;
-    let result = match ffmpeg {
-        Some(ffmpeg) => remux(ffmpeg, staged, &partial),
-        None => fs::copy(staged, &partial).map(|_| ()).map_err(|e| SaveError::Promotion(PromotionError::Io(e))),
-    };
-    if let Err(error) = result {
-        let _ = fs::remove_file(&partial);
-        return Err(error);
-    }
-    let receipt = promote_output(&partial, &target, Validation::audio(), CollisionPolicy::Reject, None)?;
-    Ok(SaveReceipt {
-        playlist_id: destination.playlist_id.clone(),
-        path: receipt.path,
-        already_saved: false,
-    })
-}
-
 /// Promotes a staged file exactly once per destination. The staged file is
 /// retained so the temporary queue remains playable after saving.
 pub fn promote_to_playlist(
@@ -142,48 +108,4 @@ pub fn promote_to_playlist(
         });
     }
     promote_staged(staged.as_ref(), &target, &destination)
-}
-
-/// Runs the bundled ffmpeg conversion into the staged partial with a hard
-/// deadline. The fixture ffmpeg reads its input from positional argument 3,
-/// matching the `-y -i INPUT ... OUTPUT` shape used here.
-fn remux(ffmpeg: &Path, input: &Path, output: &Path) -> Result<(), SaveError> {
-    let mut command = Command::new(ffmpeg);
-    let _temp = crate::process::child::isolate_child_temp(&mut command, "ffmpeg");
-    let mut child = command
-        .arg("-y")
-        .arg("-i")
-        .arg(input)
-        .arg("-c:a")
-        .arg("copy")
-        .arg("-f")
-        .arg("mp4")
-        .arg(output)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| SaveError::Remux(format!("ffmpeg could not start: {e}")))?;
-    let deadline = Instant::now() + REMUX_DEADLINE;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(status)) => {
-                return Err(SaveError::Remux(format!(
-                    "ffmpeg remux failed with status {status}"
-                )))
-            }
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    while child.try_wait().is_ok_and(|s| s.is_none()) {
-                        std::thread::sleep(Duration::from_millis(5));
-                    }
-                    let _ = child.try_wait();
-                    return Err(SaveError::Remux("ffmpeg remux timed out".into()));
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            Err(error) => return Err(SaveError::Remux(format!("ffmpeg remux failed: {error}"))),
-        }
-    }
 }
