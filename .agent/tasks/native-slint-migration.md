@@ -505,6 +505,11 @@ Format: `date | item | evidence`. Append only.
   identifier `com.ty.luno.native`, ad-hoc signature verified; bundled
   headless self-check passes and resolves `Contents/Resources/bin` first
   (managed-binary discovery reordered bundle-first; yt-dlp worker configured).
+- 2026-11-24 | P5.4 portable layouts | `package-native-portable.sh` assembles
+  Linux/Windows folders (binary, empty `bin/`, README, Linux `.desktop`) and
+  refuses to ship the pinned macOS binaries cross-platform; macOS still
+  delegates to the `.app` script. Per-platform pinned binaries, MSI/deb/
+  AppImage and signing remain.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

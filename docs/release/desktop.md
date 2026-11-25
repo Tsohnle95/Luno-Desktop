@@ -135,6 +135,15 @@ bundle exists so the native shell can be launched and validated from Finder.
 The identifier handover, signing/notarization and rollback plan are recorded
 in `docs/decisions/native-shell-cutover.md`.
 
+`scripts/package-native-portable.sh` assembles the Windows/Linux layouts
+(`luno-native-<version>-<platform>-x86_64/` with the release binary, an empty
+`bin/` for managed binaries, a README and a `.desktop` entry on Linux). It
+refuses to copy the pinned macOS binaries onto another platform: per-platform
+managed binaries are not provisioned yet (`release/desktop-binaries.json` pins
+macOS), so Windows/Linux downloads and previews stay unavailable in those
+layouts until P5.4 provisions and verifies them. MSI/deb/AppImage packaging is
+likewise pending; CI uploads the raw release binaries from the matrix today.
+
 Build with Node 26 or newer (the `.node-version` floor) and Rust stable using
 `npm run tauri -- build --bundles app,dmg`. Verify the application inside the
 mounted DMG with `scripts/verify-desktop-bundle.sh`, check its application
