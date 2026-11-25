@@ -932,13 +932,135 @@ fn main() -> Result<(), slint::PlatformError> {
             app::transport(&state, Command::CreatePlaylist { name });
         });
     }
+    let pending_delete_playlist: std::sync::Arc<std::sync::Mutex<Option<(PlaylistId, String)>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
     {
         let state = state.clone();
+        let pending_delete_playlist = pending_delete_playlist.clone();
+        let ui_weak = ui.as_weak();
         ui.on_confirm_delete(move |playlist_id| {
-            app::transport(
-                &state,
-                Command::DeletePlaylist { playlist_id: PlaylistId(playlist_id.to_string()), final_copy_review_id: None },
-            );
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.set_status("Deleting playlist…".into());
+            let state = state.clone();
+            let pending = pending_delete_playlist.clone();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-delete-playlist".into(),
+                    command: Command::DeletePlaylist { playlist_id: PlaylistId(playlist_id.to_string()), final_copy_review_id: None },
+                };
+                let outcome = state.dispatch(envelope).map_err(|error| error.message.clone());
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(value) => {
+                            let deleted = value.get("deleted").and_then(|count| count.as_u64()).unwrap_or(0);
+                            let needs_confirmation = value.get("needs_confirmation").and_then(|flag| flag.as_bool()).unwrap_or(false);
+                            let copies: Vec<slint::SharedString> = value
+                                .get("final_copies")
+                                .and_then(|copies| copies.as_array())
+                                .map(|copies| copies.iter().filter_map(|copy| copy.as_str().map(Into::into)).collect())
+                                .unwrap_or_default();
+                            if needs_confirmation {
+                                if let Some(review) = value.get("final_copy_review_id").and_then(|id| id.as_str()) {
+                                    *pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                                        Some((PlaylistId(playlist_id.to_string()), review.to_string()));
+                                }
+                                ui.set_delete_files(Rc::new(slint::VecModel::from(copies)).into());
+                                ui.set_dialog("delete-playlist".into());
+                            } else {
+                                ui.set_status(format!("Deleted {deleted} track(s)").as_str().into());
+                            }
+                        }
+                        Err(message) => ui.set_status(message.as_str().into()),
+                    }
+                });
+            });
+        });
+    }
+    {
+        let state = state.clone();
+        let pending_delete_playlist = pending_delete_playlist.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_confirm_delete_playlist(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let Some((playlist_id, review)) = pending_delete_playlist
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take()
+            else {
+                return;
+            };
+            ui.set_dialog("".into());
+            ui.set_status("Deleting playlist…".into());
+            let state = state.clone();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-delete-playlist-review".into(),
+                    command: Command::DeletePlaylist { playlist_id, final_copy_review_id: Some(review) },
+                };
+                let outcome = state.dispatch(envelope).map_err(|error| error.message.clone());
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(value) => {
+                            let deleted = value.get("deleted").and_then(|count| count.as_u64()).unwrap_or(0);
+                            ui.set_status(format!("Deleted {deleted} track(s)").as_str().into());
+                        }
+                        Err(message) => ui.set_status(message.as_str().into()),
+                    }
+                });
+            });
+        });
+    }
+    {
+        let state = state.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_open_sync_log(move |playlist_id| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.set_status("Loading sync log…".into());
+            let state = state.clone();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-sync-log".into(),
+                    command: Command::PlaylistSyncLog { playlist_id: PlaylistId(playlist_id.to_string()) },
+                };
+                let outcome: Result<Vec<SyncLogRow>, String> = state
+                    .dispatch(envelope)
+                    .map_err(|error| error.message.clone())
+                    .and_then(|value| {
+                        serde_json::from_value::<serde_json::Value>(value)
+                            .map_err(|error| format!("bad sync log payload: {error}"))
+                            .and_then(|value| {
+                                serde_json::from_value(value.get("entries").cloned().unwrap_or(serde_json::json!([])))
+                                    .map_err(|error| format!("bad sync log entries: {error}"))
+                            })
+                    });
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(entries) => {
+                            let rows: Vec<slint::SharedString> = entries
+                                .iter()
+                                .map(|entry| {
+                                    let reason = entry.reason.as_deref().map(|reason| format!(" — {reason}")).unwrap_or_default();
+                                    format!("{} · {}{reason}", entry.title, entry.status).into()
+                                })
+                                .collect();
+                            let count = rows.len();
+                            ui.set_sync_log(Rc::new(slint::VecModel::from(rows)).into());
+                            ui.set_dialog("sync-log".into());
+                            ui.set_status(format!("{count} sync log entries").as_str().into());
+                        }
+                        Err(message) => ui.set_status(message.as_str().into()),
+                    }
+                });
+            });
         });
     }
     {
@@ -2065,6 +2187,15 @@ fn stop_video_decoder(
 
 type PendingDownload = (String, String, String); // source, destination, label
 
+#[derive(serde::Deserialize)]
+struct SyncLogRow {
+    title: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
 fn queued_job_id() -> String {
     format!(
         "native-dl-{}",
@@ -2476,6 +2607,19 @@ mod tests {
             favorite: false,
         }])).into());
         assert_eq!(ui.get_collection_rows().row_count(), 1);
+        ui.set_sync_log(Rc::new(slint::VecModel::from(vec!["Song · downloaded".into()])).into());
+        assert_eq!(ui.get_sync_log().row_count(), 1);
+        let log_open = Rc::new(RefCell::new(None::<String>));
+        let recorded_log = log_open.clone();
+        ui.on_open_sync_log(move |id| *recorded_log.borrow_mut() = Some(id.to_string()));
+        ui.invoke_open_sync_log("p1".into());
+        assert_eq!(log_open.borrow().as_deref(), Some("p1"));
+        let playlist_delete = Rc::new(Cell::new(0u32));
+        let recorded_playlist_delete = playlist_delete.clone();
+        ui.on_confirm_delete_playlist(move || recorded_playlist_delete.set(recorded_playlist_delete.get() + 1));
+        ui.invoke_confirm_delete_playlist();
+        assert_eq!(playlist_delete.get(), 1);
+
         ui.set_edit_artist("Artist".into());
         ui.set_edit_title("Title".into());
         assert_eq!(ui.get_edit_title(), "Title");

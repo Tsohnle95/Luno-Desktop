@@ -336,11 +336,12 @@ The web shell ships these surfaces the native shell does not have yet:
 - [x] Edit metadata (`EditTrackMetadata`): row menu → dialog.
 - [x] Playlist URL setting (`SetPlaylistUrl`): sidebar playlist dialog →
       "Set playlist URL…" (empty clears). Native sync is now self-sufficient.
-- [ ] Sync log and issue candidates (`PlaylistSyncLog`,
-      `PlaylistSyncCandidates`, `PlaylistSyncSelectSource`).
+- [x] Sync log (`PlaylistSyncLog`) — dialog from the sidebar playlist menu.
+      Issue candidates (`PlaylistSyncCandidates`/`PlaylistSyncSelectSource`) remain.
 - [ ] Home view (recent/most-played summary) and Recent view (`GetRecent`).
 - [ ] Song page (`SongPageView`: artwork, video, metadata, actions).
-- [ ] Playlist delete final-copy review (native passes `None` today).
+- [x] Playlist delete final-copy review: `DeletePlaylist` result drives the same
+      confirm dialog before re-issuing with the review id.
 - [ ] Per-sync auth (YouTube cookies browser) dialog — currently only the
       global Settings field exists.
 
@@ -588,6 +589,10 @@ Format: `date | item | evidence`. Append only.
   clears) makes native sync self-sufficient, and row menu → Edit metadata
   opens a prefilled artist/title dialog that dispatches EditTrackMetadata off
   the UI thread. 32 native tests.
+- 2026-11-24 | A10 playlist review + sync log | playlist deletion now honors
+  the final-copy review (confirm dialog, reviewed re-issue), and the sidebar
+  playlist menu opens the sync log (`PlaylistSyncLog`, newest first). 32 native
+  tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

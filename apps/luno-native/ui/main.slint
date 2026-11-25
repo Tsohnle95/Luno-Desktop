@@ -314,6 +314,7 @@ export component MainWindow inherits Window {
     in property <[string]> delete-files: [];
     in-out property <string> edit-artist: "";
     in-out property <string> edit-title: "";
+    in property <[string]> sync-log: [];
     in-out property <bool> auto-discovery: false;
     in-out property <bool> global-keys: true;
     in-out property <bool> video-mode: false;
@@ -338,6 +339,8 @@ export component MainWindow inherits Window {
     callback confirm-delete-track();
     callback set-playlist-url(string, string);
     callback submit-edit-track();
+    callback confirm-delete-playlist();
+    callback open-sync-log(string);
     callback submit-name(string);
     callback confirm-delete(string);
     callback pick-playlist(string, string, string);
@@ -1419,6 +1422,39 @@ export component MainWindow inherits Window {
                                 Text { text: file; color: #ffffff; font-size: 11px; vertical-alignment: center; overflow: elide; }
                             }
                         }
+                        if root.dialog == "delete-playlist" : Text {
+                            text: "Other copies of this playlist's files exist. Review them before deleting.";
+                            color: #b3b3b3;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        if root.dialog == "delete-playlist" : ListView {
+                            height: 140px;
+                            for file in root.delete-files : Rectangle {
+                                height: 26px;
+                                Text { text: file; color: #ffffff; font-size: 11px; vertical-alignment: center; overflow: elide; }
+                            }
+                        }
+                        if root.dialog == "delete-playlist" : Button {
+                            text: "Delete playlist anyway";
+                            clicked => { root.confirm-delete-playlist(); }
+                        }
+                        if root.dialog == "sync-log" : Text {
+                            text: "Sync log";
+                            color: #b3b3b3;
+                            font-size: 12px;
+                        }
+                        if root.dialog == "sync-log" : ListView {
+                            height: 200px;
+                            for entry in root.sync-log : Rectangle {
+                                height: 28px;
+                                Text { text: entry; color: #ffffff; font-size: 11px; vertical-alignment: center; overflow: elide; }
+                            }
+                        }
+                        if root.dialog == "sync-log" : Button {
+                            text: "Close";
+                            clicked => { root.dialog = ""; }
+                        }
                         if root.dialog == "playlist-url" : Text {
                             text: "Playlist URL (one link per playlist; empty clears)";
                             color: #b3b3b3;
@@ -1461,6 +1497,10 @@ export component MainWindow inherits Window {
                         if root.dialog == "delete" : Button {
                             text: "Set playlist URL…";
                             clicked => { root.dialog = "playlist-url"; root.dialog-detail = root.dialog-target; root.name-input = ""; }
+                        }
+                        if root.dialog == "delete" : Button {
+                            text: "Sync log";
+                            clicked => { root.open-sync-log(root.dialog-target); root.dialog = ""; }
                         }
                         if root.dialog == "delete" : Button {
                             text: "Sync playlist now";
