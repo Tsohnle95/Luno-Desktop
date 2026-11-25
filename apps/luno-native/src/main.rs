@@ -453,6 +453,9 @@ fn main() -> Result<(), slint::PlatformError> {
             errors_model.set_vec(Vec::new());
         });
     }
+    let pending_downloads: Rc<RefCell<std::collections::VecDeque<PendingDownload>>> =
+        Rc::new(RefCell::new(std::collections::VecDeque::new()));
+    let active_download: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let job_labels: std::sync::Arc<std::sync::Mutex<HashMap<String, String>>> =
         std::sync::Arc::new(std::sync::Mutex::new(HashMap::new()));
     let search_results: std::sync::Arc<std::sync::Mutex<Vec<SearchResult>>> =
@@ -580,6 +583,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let snapshot = snapshot.clone();
         let search_results = search_results.clone();
         let job_labels = job_labels.clone();
+        let pending_downloads = pending_downloads.clone();
+        let active_download = active_download.clone();
         let errors_model = errors_model.clone();
         let error_entries = error_entries.clone();
         ui.on_pick_playlist(move |playlist_id, detail, mode| {
@@ -1118,7 +1123,10 @@ fn main() -> Result<(), slint::PlatformError> {
                                     index: index as i32,
                                 })
                                 .collect();
-                            ui.set_search_results(Rc::new(slint::VecModel::from(rows)).into());
+                            ui.set_url_input("https://example.test/a\nhttps://example.test/b".into());
+        assert_eq!(ui.get_url_input().lines().count(), 2);
+
+        ui.set_search_results(Rc::new(slint::VecModel::from(rows)).into());
                             ui.set_download_status(format!("{count} results").as_str().into());
                         }
                         Err(message) => ui.set_download_status(message.as_str().into()),
@@ -1216,6 +1224,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let jobs = jobs.clone();
         let jobs_model = jobs_model.clone();
         let job_labels = job_labels.clone();
+        let pending_downloads = pending_downloads.clone();
+        let active_download = active_download.clone();
         let errors_model = errors_model.clone();
         let error_entries = error_entries.clone();
         let media_state: Rc<RefCell<Option<(String, bool, u64)>>> = Rc::new(RefCell::new(None));
@@ -1369,6 +1379,10 @@ fn main() -> Result<(), slint::PlatformError> {
                         if matches!(job.state, luno_core::contracts::types::JobState::Succeeded) {
                             ui.set_download_status("Download complete".into());
                         }
+                        if app::job_terminal(job.state) && active_download.borrow().as_deref() == Some(job.id.0.as_str()) {
+                            *active_download.borrow_mut() = None;
+                            start_next_download(&state, &pending_downloads, &active_download, &job_labels, &ui);
+                        }
                     }
                     Event::VideoState { state: video } => {
                         if video_enabled.get() {
@@ -1508,6 +1522,74 @@ fn stop_video_decoder(
     }
     *started_at_slot.borrow_mut() = None;
     ui.set_video_frame(slint::Image::default());
+}
+
+type PendingDownload = (String, String, String); // source, destination, label
+
+fn queued_job_id() -> String {
+    format!(
+        "native-dl-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_millis())
+            .unwrap_or(0)
+    )
+}
+
+/// Starts the next queued download when no job is active. Downloads are
+/// serialized like the web shell: one job at a time, next on terminal state.
+fn start_next_download(
+    state: &std::sync::Arc<luno_core::state::AppState>,
+    pending: &Rc<RefCell<std::collections::VecDeque<PendingDownload>>>,
+    active: &Rc<RefCell<Option<String>>>,
+    labels: &std::sync::Arc<std::sync::Mutex<HashMap<String, String>>>,
+    ui: &MainWindow,
+) {
+    if active.borrow().is_some() {
+        return;
+    }
+    let Some(bin) = app::managed_bin_dir() else {
+        ui.set_download_status("Managed media binaries are missing".into());
+        return;
+    };
+    loop {
+        let Some((source, destination, label)) = pending.borrow_mut().pop_front() else {
+            return;
+        };
+        let job_id = queued_job_id();
+        labels
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(job_id.clone(), label);
+        let envelope = CommandEnvelope {
+            version: CONTRACT_VERSION,
+            request_id: "native-start-download".into(),
+            command: Command::StartDownload {
+                job_id: JobId(job_id.clone()),
+                destination,
+                helper: bin.join("luno-download-helper").display().to_string(),
+                source,
+            },
+        };
+        match state.dispatch(envelope) {
+            Ok(_) => {
+                *active.borrow_mut() = Some(job_id);
+                let remaining = pending.borrow().len();
+                let status = if remaining > 0 {
+                    format!("Downloading… {remaining} queued")
+                } else {
+                    "Downloading…".to_string()
+                };
+                ui.set_download_status(status.as_str().into());
+                return;
+            }
+            Err(error) => {
+                eprintln!("[luno-native] download start failed: {}", error.message);
+                ui.set_download_status(error.message.as_str().into());
+                // Try the next entry; a bad URL must not wedge the queue.
+            }
+        }
+    }
 }
 
 fn metadata_of(snapshot: &LibrarySnapshot) -> HashMap<String, app::TrackMeta> {
@@ -1674,6 +1756,9 @@ mod tests {
         ui.on_pick_playlist(move |playlist, detail, mode| *recorded_add.borrow_mut() = Some((playlist.to_string(), format!("{detail}/{mode}"))));
         ui.invoke_pick_playlist("p".into(), "a".into(), "add".into());
         assert_eq!(added.borrow().as_ref(), Some(&("p".to_string(), "a/add".to_string())));
+
+        ui.set_url_input("https://example.test/a\nhttps://example.test/b".into());
+        assert_eq!(ui.get_url_input().lines().count(), 2);
 
         ui.set_search_results(Rc::new(slint::VecModel::from(vec![
             SearchRow { title: "Song".into(), artist: "Artist".into(), duration: "3:28".into(), index: 0 },

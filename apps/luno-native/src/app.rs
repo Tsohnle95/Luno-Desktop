@@ -392,6 +392,27 @@ pub fn download_filename(artist: &str, title: &str) -> String {
     }
 }
 
+/// Filename for a URL-batch download: the URL's last path segment (query and
+/// fragment stripped), sanitized like any other destination name. Falls back to
+/// a positional name when the URL has no usable segment.
+pub fn url_download_filename(url: &str, index: usize) -> String {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let segment = path.trim_end_matches('/').rsplit('/').next().unwrap_or_default().trim();
+    if segment.is_empty() {
+        return format!("download-{}.m4a", index + 1);
+    }
+    let stem = segment.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(segment);
+    if stem.is_empty() || stem == "." || stem == ".." {
+        return format!("download-{}.m4a", index + 1);
+    }
+    let name = download_filename("", stem);
+    if name == "download.m4a" {
+        format!("download-{}.m4a", index + 1)
+    } else {
+        name
+    }
+}
+
 /// The Last.fm key the Tauri shell stores beside the app's data.
 pub fn load_discovery_key(dir: &std::path::Path) -> Option<String> {
     let key = std::fs::read_to_string(dir.join("lastfm-key")).ok()?;
@@ -810,6 +831,14 @@ mod tests {
         assert_eq!(rows_for_scope(&snapshot, "album:LP").len(), 2);
         assert_eq!(rows_for_scope(&snapshot, "unsorted").len(), 1);
         assert!(scopes(&snapshot).iter().any(|entry| entry.id == "album:LP" && entry.count == 2));
+    }
+
+    #[test]
+    fn url_batch_filenames_are_derived_and_sanitized() {
+        assert_eq!(url_download_filename("https://example.test/track/abc", 0), "abc.m4a");
+        assert_eq!(url_download_filename("https://example.test/a/b/song.mp4?x=1", 1), "song.m4a");
+        assert_eq!(url_download_filename("https://example.test/", 2), "example.m4a");
+        assert_eq!(url_download_filename("https://example.test/..%2Fescape", 3), "download-4.m4a");
     }
 
     #[test]
