@@ -129,6 +129,7 @@ export component MainWindow inherits Window {
     in property <string> download-status: "";
     in property <string> discover-status: "";
     in property <string> preview-status: "";
+    in-out property <bool> discover-mode: false;
     in-out property <bool> queue-visible: false;
     in-out property <string> scope-id: "all";
     in property <string> scope-name: "All Music";
@@ -174,7 +175,8 @@ export component MainWindow inherits Window {
     callback pick-playlist(string, string, string);
     callback refresh-discover();
     callback search-downloads(string);
-    callback preview-tap(string);
+    callback play-recommendation(string);
+    callback toggle-discover();
     callback preview-next();
     callback preview-previous();
     callback preview-cancel();
@@ -406,6 +408,10 @@ export component MainWindow inherits Window {
                                 horizontal-stretch: 1;
                             }
                             Button {
+                                text: root.discover-mode ? "Discover on" : "Start Discover";
+                                clicked => { root.toggle-discover(); }
+                            }
+                            Button {
                                 text: "◀";
                                 clicked => { root.preview-previous(); }
                             }
@@ -452,7 +458,7 @@ export component MainWindow inherits Window {
                                     }
                                     Button {
                                         text: "Play";
-                                        clicked => { root.preview-tap(rec.key); }
+                                        clicked => { root.play-recommendation(rec.key); }
                                     }
                                     Button {
                                         text: "Save";

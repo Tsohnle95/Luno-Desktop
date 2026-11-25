@@ -526,13 +526,66 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // Previews: audition recommendations before saving.
+    // Previews and Discover mode: audition recommendations, or hand the queue
+    // to the engine's rolling Discover projection.
+    let discover_active = Rc::new(Cell::new(false));
     {
         let state = state.clone();
         let recommendations = recommendations.clone();
+        let discover_active = discover_active.clone();
         let ui_weak = ui.as_weak();
-        ui.on_preview_tap(move |key| {
+        ui.on_toggle_discover(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
+            if discover_active.get() {
+                app::transport(&state, Command::DiscoverDisable);
+                discover_active.set(false);
+                ui.set_discover_mode(false);
+                ui.set_discover_status("Discover mode stopped".into());
+                return;
+            }
+            let seeds = app::preview_seeds(&recommendations.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone());
+            if seeds.is_empty() {
+                ui.set_discover_status("No recommendations to enable Discover mode".into());
+                return;
+            }
+            discover_active.set(true);
+            ui.set_discover_mode(true);
+            ui.set_discover_status("Discover mode: preparing…".into());
+            let state = state.clone();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-discover-enable".into(),
+                    command: Command::DiscoverEnable { seeds },
+                };
+                if let Err(error) = state.dispatch(envelope) {
+                    eprintln!("[luno-native] discover enable failed: {}", error.message);
+                }
+            });
+        });
+    }
+    {
+        let state = state.clone();
+        let recommendations = recommendations.clone();
+        let discover_active = discover_active.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_play_recommendation(move |key| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            if discover_active.get() {
+                let state = state.clone();
+                std::thread::spawn(move || {
+                    let envelope = CommandEnvelope {
+                        version: CONTRACT_VERSION,
+                        request_id: "native-discover-select".into(),
+                        command: Command::DiscoverSelect { key: TrackId(key.to_string()) },
+                    };
+                    if let Err(error) = state.dispatch(envelope) {
+                        eprintln!("[luno-native] discover select failed: {}", error.message);
+                    }
+                });
+                ui.set_preview_status("Discover: switching…".into());
+                return;
+            }
             let seeds = app::preview_seeds(&recommendations.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone());
             if seeds.is_empty() {
                 ui.set_preview_status("No recommendations to preview".into());
@@ -555,15 +608,41 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let state = state.clone();
-        ui.on_preview_next(move || app::transport(&state, Command::PreviewNext));
+        let discover_active = discover_active.clone();
+        ui.on_preview_next(move || {
+            if discover_active.get() {
+                app::transport(&state, Command::DiscoverAdvance);
+            } else {
+                app::transport(&state, Command::PreviewNext);
+            }
+        });
     }
     {
         let state = state.clone();
-        ui.on_preview_previous(move || app::transport(&state, Command::PreviewPrevious));
+        let discover_active = discover_active.clone();
+        ui.on_preview_previous(move || {
+            if discover_active.get() {
+                app::transport(&state, Command::Previous);
+            } else {
+                app::transport(&state, Command::PreviewPrevious);
+            }
+        });
     }
     {
         let state = state.clone();
-        ui.on_preview_cancel(move || app::transport(&state, Command::PreviewCancel));
+        let discover_active = discover_active.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_preview_cancel(move || {
+            if discover_active.get() {
+                app::transport(&state, Command::DiscoverDisable);
+                discover_active.set(false);
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_discover_mode(false);
+                }
+            } else {
+                app::transport(&state, Command::PreviewCancel);
+            }
+        });
     }
 
     // Downloader: search results stay in Rust (the UI passes indexes), jobs
@@ -702,6 +781,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let last_current = last_current.clone();
         let current_track = current_track.clone();
         let recommendations = recommendations.clone();
+        let discover_active = discover_active.clone();
         let jobs = jobs.clone();
         let jobs_model = jobs_model.clone();
         let media_state: Rc<RefCell<Option<(String, bool, u64)>>> = Rc::new(RefCell::new(None));
@@ -796,6 +876,17 @@ fn main() -> Result<(), slint::PlatformError> {
                         if matches!(job.state, luno_core::contracts::types::JobState::Succeeded) {
                             ui.set_download_status("Download complete".into());
                         }
+                    }
+                    Event::DiscoverSnapshot { snapshot: discover } => {
+                        discover_active.set(discover.enabled);
+                        ui.set_discover_mode(discover.enabled);
+                        let status = app::discover_status(
+                            discover.enabled,
+                            discover.ready,
+                            discover.window.len(),
+                            discover.queued,
+                        );
+                        ui.set_discover_status(status.as_str().into());
                     }
                     Event::PreviewSnapshot { snapshot: preview } => {
                         if preview.active {
@@ -1032,9 +1123,16 @@ mod tests {
         assert_eq!(ui.get_jobs().row_count(), 1);
         let preview_tapped = Rc::new(RefCell::new(None::<String>));
         let recorded_tap = preview_tapped.clone();
-        ui.on_preview_tap(move |key| *recorded_tap.borrow_mut() = Some(key.to_string()));
-        ui.invoke_preview_tap("Bonobo-Kong".into());
+        ui.on_play_recommendation(move |key| *recorded_tap.borrow_mut() = Some(key.to_string()));
+        ui.invoke_play_recommendation("Bonobo-Kong".into());
         assert_eq!(preview_tapped.borrow().as_deref(), Some("Bonobo-Kong"));
+        let discover_toggled = Rc::new(Cell::new(0u32));
+        let recorded_toggle = discover_toggled.clone();
+        ui.on_toggle_discover(move || recorded_toggle.set(recorded_toggle.get() + 1));
+        ui.invoke_toggle_discover();
+        assert_eq!(discover_toggled.get(), 1);
+        ui.set_discover_mode(true);
+        assert!(ui.get_discover_mode());
         let preview_actions = Rc::new(Cell::new(0u32));
         let recorded_actions = preview_actions.clone();
         ui.on_preview_next(move || recorded_actions.set(recorded_actions.get() + 1));

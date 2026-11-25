@@ -400,6 +400,9 @@ Format: `date | item | evidence`. Append only.
   `preview prepare: active=true prepared=2 unavailable=0` (with
   `LUNO_PREVIEW_DIR` pointing at a writable dir; the default `~/.luno_previews`
   is blocked inside the agent sandbox only). 20 native tests.
+- 2026-11-24 | A4c done | Discover mode: toggle (DiscoverEnable with seeds),
+  Play→DiscoverSelect, Prev/Next→DiscoverAdvance/Previous, Stop→DiscoverDisable;
+  DiscoverSnapshot drives the toggle + status line. 21 native tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

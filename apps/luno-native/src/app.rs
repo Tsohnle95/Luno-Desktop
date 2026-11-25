@@ -430,6 +430,14 @@ pub fn preview_seeds(recommendations: &[Recommendation]) -> Vec<luno_core::contr
         .collect()
 }
 
+/// Human-readable Discover-mode status from the engine snapshot.
+pub fn discover_status(enabled: bool, ready: usize, window: usize, queued: usize) -> String {
+    if !enabled {
+        return String::new();
+    }
+    format!("Discover mode · {ready}/{window} ready · {queued} queued")
+}
+
 /// Preferences persisted in `$HOME/.luno_config.json` (the file the engine
 /// reads and writes). Only the fields the native settings pane exposes.
 #[derive(Debug, Clone, PartialEq)]
@@ -725,6 +733,12 @@ mod tests {
         assert_eq!(download_filename("..", "../../escape"), ".. - ..-..-escape.m4a");
         assert!(!download_filename("A", "B\nC").contains('\n'), "control characters are stripped");
         assert_eq!(download_filename("", ""), "download.m4a");
+    }
+
+    #[test]
+    fn discover_status_reports_window_readiness() {
+        assert_eq!(discover_status(false, 0, 0, 0), "");
+        assert_eq!(discover_status(true, 3, 5, 5), "Discover mode · 3/5 ready · 5 queued");
     }
 
     #[test]
