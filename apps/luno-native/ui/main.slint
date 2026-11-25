@@ -1,0 +1,127 @@
+// Luno native shell — first vertical slice (library list + transport).
+// No webview: one process, typed models, 256 px artwork later in P3.4.
+
+import { Button, ListView } from "std-widgets.slint";
+
+export struct TrackRow {
+    id: string,
+    title: string,
+    artist: string,
+    album: string,
+}
+
+export component MainWindow inherits Window {
+    title: "Luno";
+    preferred-width: 1000px;
+    preferred-height: 680px;
+    background: #121212;
+
+    in property <[TrackRow]> tracks: [];
+    in property <string> now-playing: "—";
+    in property <bool> playing: false;
+    in property <string> status: "";
+
+    callback play-track(string);
+    callback toggle-play();
+    callback next-track();
+    callback previous-track();
+
+    VerticalLayout {
+        spacing: 0px;
+
+        // Header
+        Rectangle {
+            height: 64px;
+            background: #181818;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 14px;
+                alignment: start;
+                Text {
+                    text: "Luno";
+                    color: #1db954;
+                    font-size: 22px;
+                    font-weight: 900;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.status;
+                    color: #b3b3b3;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Track list
+        ListView {
+            for row[i] in root.tracks : Rectangle {
+                height: 48px;
+                background: hover.has-hover ? #232323 : transparent;
+                hover := TouchArea {
+                    clicked => { root.play-track(row.id); }
+                }
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 12px;
+                    Text {
+                        text: "\{i + 1}";
+                        color: #535353;
+                        font-size: 12px;
+                        width: 28px;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: row.title;
+                            color: #ffffff;
+                            font-size: 14px;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: row.artist;
+                            color: #b3b3b3;
+                            font-size: 11px;
+                            overflow: elide;
+                        }
+                    }
+                    Text {
+                        text: row.album;
+                        color: #b3b3b3;
+                        font-size: 12px;
+                        width: 220px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        // Player bar
+        Rectangle {
+            height: 76px;
+            background: #181818;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 12px;
+                alignment: start;
+                Text {
+                    text: root.now-playing;
+                    color: #ffffff;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Button { text: "◀◀"; clicked => { root.previous-track(); } }
+                Button { text: root.playing ? "Pause" : "Play"; clicked => { root.toggle-play(); } }
+                Button { text: "▶▶"; clicked => { root.next-track(); } }
+            }
+        }
+    }
+}

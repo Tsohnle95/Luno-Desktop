@@ -146,11 +146,23 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
 
 ### Phase 3 — Slint shell, vertical slice
 
-- [ ] P3.1 Window chrome, routing, sidebar, virtualized library table (56 px).
-- [ ] P3.2 Transport bar, queue panel, seek/volume/favorite.
-- [ ] P3.3 Playback wiring through typed commands; now-playing updates.
+- [~] P3.1 Window chrome, routing, sidebar, virtualized library table (56 px).
+  *First slice*: dark window chrome, header, virtualized (Slint `ListView`)
+  track list bound to the real library, 48 px rows with title/artist/album,
+  row-click → play. Sidebar, routes and the 56 px contract still pending.
+- [~] P3.2 Transport bar, queue panel, seek/volume/favorite.
+  *First slice*: play/pause toggle, next, previous, now-playing label.
+  Queue panel, seek, volume and favorite controls pending.
+- [~] P3.3 Playback wiring through typed commands; now-playing updates.
+  Done: row click dispatches `PlayWithContext` over the full library order;
+  transport dispatches `Pause`/`Resume`/`Next`/`Previous`; a 150 ms Slint
+  timer drains typed `Event`s (`PlaybackSnapshot` → now-playing + playing
+  state) and acknowledges them. No JSON, no webview.
 - [ ] P3.4 Artwork grid/mosaic parity.
-- [ ] P3.5 Slice benchmark vs control; parity checklist rows A1–A3.
+- [~] P3.5 Slice benchmark vs control; parity checklist rows A1–A3.
+  Engine-only baseline measured: `luno-native --self-check` on the owner's
+  4,317-track library → 35.6 MB peak RSS, 0.12 s warm start (debug build).
+  Full GUI benchmark still requires an owner run.
 - [~] P3.6 Headless/screenshot UI tests (Slint testing harness) + model tests.
   *Foundation proven early (2026-11-24): `i-slint-backend-testing`
   `init_no_event_loop()` instantiates the component with no display and
@@ -268,6 +280,14 @@ Format: `date | item | evidence`. Append only.
   hero 512, backed by a 24 MiB byte-budget LRU with per-track invalidation;
   `raw_image_from_data_url` keeps small art byte-identical. 3 new tests
   (downscale, byte-identical, eviction); core suite 316 passed.
+- 2026-11-24 | P3.1–P3.3 first slice | `apps/luno-native` now opens a real
+  library window: Slint `ListView` over 4,317 tracks, click-to-play, transport
+  buttons, typed-event pump for now-playing. Headless tests: row mapping,
+  missing-root error, model + callback wiring (3 passed). `--self-check` runs
+  the engine without a window.
+- 2026-11-24 | P3.5 partial | engine-only peak RSS 35.6 MB and 0.12 s warm
+  start for 4,317 tracks (debug binary, no UI): the engine is not the memory
+  problem; the webview was.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
