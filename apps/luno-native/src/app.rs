@@ -447,6 +447,35 @@ pub fn should_resync(estimated_ms: u64, audible_ms: u64) -> bool {
     estimated_ms.abs_diff(audible_ms) > 2_000
 }
 
+/// Human-readable job detail: current item and the finalizing phase, so a
+/// 95–97% job cannot look stalled.
+pub fn job_detail(job: &luno_core::contracts::types::DownloadJob) -> String {
+    let mut parts = Vec::new();
+    if let Some(item) = job.current_item.as_deref().map(str::trim).filter(|item| !item.is_empty()) {
+        parts.push(item.to_string());
+    }
+    if job.phase == Some(luno_core::contracts::types::DownloadPhase::Finalizing) {
+        parts.push("finalizing".to_string());
+    }
+    parts.join(" · ")
+}
+
+pub fn job_terminal(state: luno_core::contracts::types::JobState) -> bool {
+    matches!(
+        state,
+        luno_core::contracts::types::JobState::Succeeded
+            | luno_core::contracts::types::JobState::Failed
+            | luno_core::contracts::types::JobState::Cancelled
+    )
+}
+
+pub fn job_retryable(state: luno_core::contracts::types::JobState) -> bool {
+    matches!(
+        state,
+        luno_core::contracts::types::JobState::Failed | luno_core::contracts::types::JobState::Cancelled
+    )
+}
+
 /// Human-readable Discover-mode status from the engine snapshot.
 pub fn discover_status(enabled: bool, ready: usize, window: usize, queued: usize) -> String {
     if !enabled {
@@ -750,6 +779,35 @@ mod tests {
         assert_eq!(download_filename("..", "../../escape"), ".. - ..-..-escape.m4a");
         assert!(!download_filename("A", "B\nC").contains('\n'), "control characters are stripped");
         assert_eq!(download_filename("", ""), "download.m4a");
+    }
+
+    #[test]
+    fn job_detail_and_controls_reflect_job_state() {
+        use luno_core::contracts::types::{DownloadJob, DownloadKind, DownloadPhase, Generation, JobId, JobState};
+        let mut job = DownloadJob {
+            id: JobId("native-dl-1".into()),
+            kind: DownloadKind::Single,
+            state: JobState::Running,
+            track_id: None,
+            progress: Some(0.5),
+            phase: None,
+            current_item: Some("Bonobo - Kong".into()),
+            generation: Generation(1),
+        };
+        assert_eq!(job_detail(&job), "Bonobo - Kong");
+        job.phase = Some(DownloadPhase::Finalizing);
+        assert_eq!(job_detail(&job), "Bonobo - Kong · finalizing");
+        assert!(!job_terminal(job.state));
+        assert!(!job_retryable(job.state));
+
+        job.state = JobState::Failed;
+        job.current_item = None;
+        job.phase = None;
+        assert_eq!(job_detail(&job), "");
+        assert!(job_terminal(job.state));
+        assert!(job_retryable(job.state));
+        assert!(job_terminal(JobState::Succeeded));
+        assert!(!job_retryable(JobState::Succeeded));
     }
 
     #[test]

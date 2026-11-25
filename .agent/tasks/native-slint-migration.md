@@ -225,7 +225,10 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   `StartDownload` with the managed helper and a sanitized filename;
   `JobUpdated` events render state + progress, and completion triggers the
   engine rescan (library refreshes through the snapshot loop).
-  CSV/URL queue/playlist sync + retries/cancel UI remain (A5b).
+  A5b done: job rows show a friendly label ("Artist - Title"), live detail
+  (current item · finalizing) and progress, with Cancel (`CancelJob`) while
+  running and Retry (`RetryDownload`) when failed/cancelled. CSV/URL batch
+  queue and playlist sync remain (A5c).
 - [x] A6 Video: song-page video, two-tier staging, fullscreen, PiP if kept,
   long-upload policy, bounded store. (PiP not carried over; the web shell had
   none either. HD-upgrade hot swap deferred to A6c.)
@@ -445,6 +448,10 @@ Format: `date | item | evidence`. Append only.
   on play, restart on track change; fullscreen overlay + `VideoFullscreen`.
   23 native tests; live re-check `staged …GU2PAYSDEMg.mp4` + `decoded 518400
   bytes`.
+- 2026-11-24 | A5b done | job detail (current item/finalizing), friendly
+  labels, Cancel/Retry controls wired to `CancelJob`/`RetryDownload`;
+  `job_detail`/`job_terminal`/`job_retryable` helpers unit-tested. 24 native
+  tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

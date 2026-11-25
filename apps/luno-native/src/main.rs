@@ -320,6 +320,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let recommendations: std::sync::Arc<std::sync::Mutex<Vec<app::Recommendation>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let current_track: Rc<RefCell<Option<TrackId>>> = Rc::new(RefCell::new(None));
+    let job_labels: std::sync::Arc<std::sync::Mutex<HashMap<String, String>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(HashMap::new()));
     let search_results: std::sync::Arc<std::sync::Mutex<Vec<SearchResult>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let context = Rc::new(RefCell::new(Vec::new()));
@@ -445,6 +447,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = state.clone();
         let snapshot = snapshot.clone();
         let search_results = search_results.clone();
+        let job_labels = job_labels.clone();
         ui.on_pick_playlist(move |playlist_id, detail, mode| {
             let playlist_id = PlaylistId(playlist_id.to_string());
             match mode.as_str() {
@@ -477,6 +480,10 @@ fn main() -> Result<(), slint::PlatformError> {
                     let filename = app::download_filename(&artist, &result.title);
                     let destination = std::path::Path::new(&directory).join(filename);
                     let job_id = JobId(format!("native-dl-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|elapsed| elapsed.as_millis()).unwrap_or(0)));
+                    job_labels
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .insert(job_id.0.clone(), format!("{artist} - {}", result.title));
                     let source = result.url.clone().or_else(|| Some(result.query.clone())).unwrap_or_default();
                     let envelope = CommandEnvelope {
                         version: CONTRACT_VERSION,
@@ -603,6 +610,19 @@ fn main() -> Result<(), slint::PlatformError> {
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_route("library".into());
             }
+        });
+    }
+
+    {
+        let state = state.clone();
+        ui.on_cancel_job(move |id| {
+            app::transport(&state, Command::CancelJob { job_id: JobId(id.to_string()) });
+        });
+    }
+    {
+        let state = state.clone();
+        ui.on_retry_job(move |id| {
+            app::transport(&state, Command::RetryDownload { job_id: JobId(id.to_string()) });
         });
     }
 
@@ -1061,6 +1081,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let last_audible_ms = last_audible_ms.clone();
         let jobs = jobs.clone();
         let jobs_model = jobs_model.clone();
+        let job_labels = job_labels.clone();
         let media_state: Rc<RefCell<Option<(String, bool, u64)>>> = Rc::new(RefCell::new(None));
         let duration_ms = duration_ms.clone();
         let snapshot = snapshot.clone();
@@ -1176,9 +1197,19 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                     Event::JobUpdated { job } => {
                         let row = JobRow {
-                            label: job.id.0.clone().into(),
+                            id: job.id.0.clone().into(),
+                            label: job_labels
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                .get(&job.id.0)
+                                .cloned()
+                                .unwrap_or_else(|| job.id.0.clone())
+                                .into(),
+                            detail: app::job_detail(job).into(),
                             state: format!("{:?}", job.state).into(),
                             progress: job.progress.unwrap_or(0.0),
+                            terminal: app::job_terminal(job.state),
+                            retryable: app::job_retryable(job.state),
                         };
                         let mut rows = jobs.borrow_mut();
                         match rows.iter_mut().find(|(id, _)| id == &job.id.0) {
@@ -1502,11 +1533,25 @@ mod tests {
         ])).into());
         assert_eq!(ui.get_search_results().row_count(), 2);
         ui.set_jobs(Rc::new(slint::VecModel::from(vec![JobRow {
+            id: "native-dl-1".into(),
             label: "native-dl-1".into(),
+            detail: "Bonobo - Kong".into(),
             state: "Running".into(),
             progress: 0.4,
+            terminal: false,
+            retryable: false,
         }])).into());
         assert_eq!(ui.get_jobs().row_count(), 1);
+        let cancelled = Rc::new(RefCell::new(None::<String>));
+        let recorded_cancel = cancelled.clone();
+        ui.on_cancel_job(move |id| *recorded_cancel.borrow_mut() = Some(id.to_string()));
+        ui.invoke_cancel_job("native-dl-1".into());
+        assert_eq!(cancelled.borrow().as_deref(), Some("native-dl-1"));
+        let retried = Rc::new(RefCell::new(None::<String>));
+        let recorded_retry = retried.clone();
+        ui.on_retry_job(move |id| *recorded_retry.borrow_mut() = Some(id.to_string()));
+        ui.invoke_retry_job("native-dl-2".into());
+        assert_eq!(retried.borrow().as_deref(), Some("native-dl-2"));
         let preview_tapped = Rc::new(RefCell::new(None::<String>));
         let recorded_tap = preview_tapped.clone();
         ui.on_play_recommendation(move |key| *recorded_tap.borrow_mut() = Some(key.to_string()));
