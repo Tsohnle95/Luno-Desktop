@@ -1,4 +1,4 @@
-// Luno native shell — library surfaces: sidebar scopes, track list, transport.
+// Luno native shell — library surfaces, transport, queue panel.
 // One process, typed models, raw 256 px artwork (no base64, no webview).
 
 import { Button, ListView, Slider } from "std-widgets.slint";
@@ -15,6 +15,13 @@ export struct ScopeRow {
     id: string,
     name: string,
     count: int,
+}
+
+export struct QueueRow {
+    id: string,
+    title: string,
+    artist: string,
+    current: bool,
 }
 
 component SidebarEntry inherits Rectangle {
@@ -47,14 +54,45 @@ component SidebarEntry inherits Rectangle {
     }
 }
 
+component QueueEntry inherits Rectangle {
+    in property <string> title;
+    in property <string> artist;
+    in property <bool> current;
+    callback picked();
+    height: 46px;
+    background: current ? #282828 : (hover.has-hover ? #1a1a1a : transparent);
+    border-radius: 4px;
+    hover := TouchArea { clicked => { root.picked(); } }
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        spacing: 1px;
+        Text {
+            text: root.title;
+            color: root.current ? #1db954 : #ffffff;
+            font-size: 12px;
+            overflow: elide;
+        }
+        Text {
+            text: root.artist;
+            color: #b3b3b3;
+            font-size: 10px;
+            overflow: elide;
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Luno";
-    preferred-width: 1080px;
+    preferred-width: 1180px;
     preferred-height: 720px;
     background: #121212;
 
     in property <[TrackRow]> tracks: [];
     in property <[ScopeRow]> scopes: [];
+    in property <[QueueRow]> queue-rows: [];
+    in-out property <bool> queue-visible: false;
     in-out property <string> scope-id: "all";
     in property <string> scope-name: "All Music";
     in property <string> now-playing: "—";
@@ -68,6 +106,7 @@ export component MainWindow inherits Window {
     // Reads the texture cache only; never writes UI state (pure by contract).
     pure callback artwork-for(string) -> image;
     callback play-track(string);
+    callback play-queue-index(int);
     callback select-scope(string);
     callback toggle-play();
     callback next-track();
@@ -108,182 +147,219 @@ export component MainWindow inherits Window {
             }
         }
 
-        // Main content + player
-        VerticalLayout {
+        HorizontalLayout {
             spacing: 0px;
 
-            Rectangle {
-                height: 64px;
-                background: #181818;
-                HorizontalLayout {
-                    padding-left: 20px;
-                    padding-right: 20px;
-                    spacing: 14px;
-                    alignment: start;
-                    Text {
-                        text: root.scope-name;
-                        color: #ffffff;
-                        font-size: 18px;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                    }
-                    Text {
-                        text: root.status;
-                        color: #b3b3b3;
-                        font-size: 12px;
-                        vertical-alignment: center;
-                    }
-                }
-            }
+            VerticalLayout {
+                spacing: 0px;
 
-            ListView {
-                for row[i] in root.tracks : Rectangle {
-                    height: 56px;
-                    background: hover.has-hover ? #232323 : transparent;
-                    hover := TouchArea {
-                        clicked => { root.play-track(row.id); }
-                    }
+                // Header
+                Rectangle {
+                    height: 64px;
+                    background: #181818;
                     HorizontalLayout {
                         padding-left: 20px;
                         padding-right: 20px;
-                        spacing: 12px;
+                        spacing: 14px;
+                        alignment: start;
                         Text {
-                            text: "\{i + 1}";
-                            color: #535353;
-                            font-size: 12px;
-                            width: 28px;
+                            text: root.scope-name;
+                            color: #ffffff;
+                            font-size: 18px;
+                            font-weight: 700;
                             vertical-alignment: center;
                         }
-                        Rectangle {
-                            width: 40px;
-                            height: 40px;
-                            border-radius: 4px;
-                            background: #282828;
-                            Image {
-                                source: root.artwork-for(row.id);
-                                width: 40px;
-                                height: 40px;
-                                image-fit: cover;
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            spacing: 2px;
-                            Text {
-                                text: row.title;
-                                color: #ffffff;
-                                font-size: 14px;
-                                overflow: elide;
-                            }
-                            Text {
-                                text: row.artist;
-                                color: #b3b3b3;
-                                font-size: 11px;
-                                overflow: elide;
-                            }
-                        }
                         Text {
-                            text: row.album;
+                            text: root.status;
                             color: #b3b3b3;
                             font-size: 12px;
-                            width: 220px;
                             vertical-alignment: center;
-                            overflow: elide;
+                            horizontal-stretch: 1;
                         }
-                        Rectangle {
-                            width: 28px;
-                            background: transparent;
+                        Button {
+                            text: root.queue-visible ? "Hide queue" : "Queue";
+                            clicked => { root.queue-visible = !root.queue-visible; }
+                        }
+                    }
+                }
+
+                // Track list
+                ListView {
+                    for row[i] in root.tracks : Rectangle {
+                        height: 56px;
+                        background: hover.has-hover ? #232323 : transparent;
+                        hover := TouchArea {
+                            clicked => { root.play-track(row.id); }
+                        }
+                        HorizontalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            spacing: 12px;
                             Text {
-                                text: row.favorite ? "★" : "☆";
-                                color: row.favorite ? #1db954 : #535353;
-                                font-size: 14px;
-                                horizontal-alignment: center;
+                                text: "\{i + 1}";
+                                color: #535353;
+                                font-size: 12px;
+                                width: 28px;
                                 vertical-alignment: center;
                             }
-                            TouchArea {
-                                clicked => { root.toggle-favorite(row.id); }
+                            Rectangle {
+                                width: 40px;
+                                height: 40px;
+                                border-radius: 4px;
+                                background: #282828;
+                                Image {
+                                    source: root.artwork-for(row.id);
+                                    width: 40px;
+                                    height: 40px;
+                                    image-fit: cover;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: row.title;
+                                    color: #ffffff;
+                                    font-size: 14px;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: row.artist;
+                                    color: #b3b3b3;
+                                    font-size: 11px;
+                                    overflow: elide;
+                                }
+                            }
+                            Text {
+                                text: row.album;
+                                color: #b3b3b3;
+                                font-size: 12px;
+                                width: 220px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Rectangle {
+                                width: 28px;
+                                background: transparent;
+                                Text {
+                                    text: row.favorite ? "★" : "☆";
+                                    color: row.favorite ? #1db954 : #535353;
+                                    font-size: 14px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    clicked => { root.toggle-favorite(row.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Player bar
+                Rectangle {
+                    height: 96px;
+                    background: #181818;
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 10px;
+                        padding-bottom: 10px;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            Text {
+                                text: root.position-label;
+                                color: #b3b3b3;
+                                font-size: 11px;
+                                width: 48px;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                height: 18px;
+                                horizontal-stretch: 1;
+                                background: transparent;
+                                Rectangle {
+                                    y: 6px;
+                                    height: 6px;
+                                    width: parent.width;
+                                    border-radius: 3px;
+                                    background: #3e3e3e;
+                                }
+                                Rectangle {
+                                    y: 6px;
+                                    height: 6px;
+                                    width: parent.width * root.progress;
+                                    border-radius: 3px;
+                                    background: #1db954;
+                                }
+                                TouchArea {
+                                    clicked => {
+                                        if (self.width > 0) {
+                                            root.seek-to(self.mouse-x / self.width);
+                                        }
+                                    }
+                                }
+                            }
+                            Text {
+                                text: root.duration-label;
+                                color: #b3b3b3;
+                                font-size: 11px;
+                                width: 48px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            Text {
+                                text: root.now-playing;
+                                color: #ffffff;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                            Button { text: "◀◀"; clicked => { root.previous-track(); } }
+                            Button { text: root.playing ? "Pause" : "Play"; clicked => { root.toggle-play(); } }
+                            Button { text: "▶▶"; clicked => { root.next-track(); } }
+                            Text { text: "Vol"; color: #b3b3b3; font-size: 11px; vertical-alignment: center; }
+                            Slider {
+                                width: 120px;
+                                value: root.volume;
+                                changed => { root.set-volume(self.value); }
                             }
                         }
                     }
                 }
             }
 
-            Rectangle {
-                height: 96px;
-                background: #181818;
+            // Queue panel
+            if root.queue-visible : Rectangle {
+                width: 280px;
+                background: #101010;
                 VerticalLayout {
-                    padding-left: 20px;
-                    padding-right: 20px;
-                    padding-top: 10px;
-                    padding-bottom: 10px;
+                    padding-top: 14px;
+                    padding-bottom: 14px;
+                    padding-left: 12px;
+                    padding-right: 12px;
                     spacing: 8px;
-
-                    // Progress: click anywhere on the track to seek.
-                    HorizontalLayout {
-                        spacing: 10px;
-                        alignment: start;
-                        Text {
-                            text: root.position-label;
-                            color: #b3b3b3;
-                            font-size: 11px;
-                            width: 48px;
-                            vertical-alignment: center;
-                        }
-                        Rectangle {
-                            height: 18px;
-                            horizontal-stretch: 1;
-                            background: transparent;
-                            Rectangle {
-                                y: 6px;
-                                height: 6px;
-                                width: parent.width;
-                                border-radius: 3px;
-                                background: #3e3e3e;
-                            }
-                            Rectangle {
-                                y: 6px;
-                                height: 6px;
-                                width: parent.width * root.progress;
-                                border-radius: 3px;
-                                background: #1db954;
-                            }
-                            TouchArea {
-                                clicked => {
-                                    if (self.width > 0) {
-                                        root.seek-to(self.mouse-x / self.width);
-                                    }
-                                }
-                            }
-                        }
-                        Text {
-                            text: root.duration-label;
-                            color: #b3b3b3;
-                            font-size: 11px;
-                            width: 48px;
-                            horizontal-alignment: right;
-                            vertical-alignment: center;
-                        }
+                    Text {
+                        text: "Queue";
+                        color: #ffffff;
+                        font-size: 15px;
+                        font-weight: 700;
                     }
-
-                    HorizontalLayout {
-                        spacing: 10px;
-                        alignment: start;
-                        Text {
-                            text: root.now-playing;
-                            color: #ffffff;
-                            font-size: 13px;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
-                        Button { text: "◀◀"; clicked => { root.previous-track(); } }
-                        Button { text: root.playing ? "Pause" : "Play"; clicked => { root.toggle-play(); } }
-                        Button { text: "▶▶"; clicked => { root.next-track(); } }
-                        Text { text: "Vol"; color: #b3b3b3; font-size: 11px; vertical-alignment: center; }
-                        Slider {
-                            width: 120px;
-                            value: root.volume;
-                            changed => { root.set-volume(self.value); }
+                    ListView {
+                        for entry[i] in root.queue-rows : QueueEntry {
+                            title: entry.title;
+                            artist: entry.artist;
+                            current: entry.current;
+                            picked => { root.play-queue-index(i); }
                         }
                     }
                 }

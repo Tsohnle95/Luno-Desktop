@@ -7,7 +7,7 @@
 mod app;
 mod artwork;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -115,6 +115,11 @@ fn main() -> Result<(), slint::PlatformError> {
         .iter()
         .map(|track| (track.id.0.clone(), track.title.clone()))
         .collect();
+    let lookup: HashMap<String, (String, String)> = snapshot
+        .tracks
+        .iter()
+        .map(|track| (track.id.0.clone(), (track.title.clone(), track.artist.clone().unwrap_or_default())))
+        .collect();
     let scope_rows: Vec<ScopeRow> = app::scopes(&snapshot)
         .into_iter()
         .map(|entry| ScopeRow {
@@ -126,7 +131,11 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let ui = MainWindow::new()?;
     ui.set_scopes(Rc::new(slint::VecModel::from(scope_rows)).into());
+    let queue_model = Rc::new(slint::VecModel::<QueueRow>::from(Vec::new()));
+    ui.set_queue_rows(queue_model.clone().into());
     ui.set_volume(state.volume());
+    let queue_ids: Rc<RefCell<Vec<TrackId>>> = Rc::new(RefCell::new(Vec::new()));
+    let last_current: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
     let context = Rc::new(RefCell::new(Vec::new()));
     let model_handle: Rc<RefCell<Option<Rc<slint::VecModel<TrackRow>>>>> = Rc::new(RefCell::new(None));
     *context.borrow_mut() = apply_scope(&ui, &snapshot, app::ALL_SCOPE, &model_handle);
@@ -177,6 +186,18 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = state.clone();
         ui.on_previous_track(move || app::transport(&state, Command::Previous));
     }
+    // Queue row click: play that queue position within the live queue.
+    {
+        let state = state.clone();
+        let queue_ids = queue_ids.clone();
+        ui.on_play_queue_index(move |index| {
+            let ids = queue_ids.borrow();
+            if let Some(id) = ids.get(index.max(0) as usize) {
+                app::transport(&state, Command::Play { track_id: id.clone() });
+            }
+        });
+    }
+
     // Favorite toggle: flip the row immediately, then persist through the
     // engine (the favorites store, keyed by file path).
     {
@@ -226,6 +247,10 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let state = state.clone();
         let titles = titles.clone();
+        let lookup = lookup.clone();
+        let queue_ids = queue_ids.clone();
+        let queue_model = queue_model.clone();
+        let last_current = last_current.clone();
         let duration_ms = duration_ms.clone();
         let weak = ui.as_weak();
         let timer = slint::Timer::default();
@@ -249,6 +274,29 @@ fn main() -> Result<(), slint::PlatformError> {
                         0.0
                     };
                     ui.set_progress(progress);
+
+                    let current = snapshot.current_index.map(|index| index as usize);
+                    let mut queue_dirty = false;
+                    if let Some(queue) = &snapshot.queue {
+                        if *queue_ids.borrow() != *queue {
+                            *queue_ids.borrow_mut() = queue.clone();
+                            queue_dirty = true;
+                        }
+                    }
+                    if queue_dirty || last_current.get() != current {
+                        last_current.set(current);
+                        let rows = app::queue_rows(&queue_ids.borrow(), &lookup, current);
+                        queue_model.set_vec(
+                            rows.into_iter()
+                                .map(|row| QueueRow {
+                                    id: row.id.into(),
+                                    title: row.title.into(),
+                                    artist: row.artist.into(),
+                                    current: row.current,
+                                })
+                                .collect::<Vec<_>>(),
+                        );
+                    }
                 }
                 state.acknowledge_event(&envelope.event_id);
             }
@@ -264,7 +312,7 @@ fn main() -> Result<(), slint::PlatformError> {
 mod tests {
     use super::*;
     use slint::Model;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     fn row(id: &str, title: &str) -> TrackRow {
         TrackRow { id: id.into(), title: title.into(), artist: "A".into(), album: "LP".into(), favorite: false }
@@ -317,6 +365,19 @@ mod tests {
         ui.on_set_volume(move |level| *recorded_volume.borrow_mut() = Some(level));
         ui.invoke_set_volume(0.35);
         assert_eq!(*volume.borrow(), Some(0.35));
+
+        ui.set_queue_rows(Rc::new(slint::VecModel::from(vec![QueueRow {
+            id: "a".into(),
+            title: "Alpha".into(),
+            artist: "A".into(),
+            current: true,
+        }])).into());
+        assert_eq!(ui.get_queue_rows().row_count(), 1);
+        let picked_index = Rc::new(RefCell::new(None::<i32>));
+        let recorded_index = picked_index.clone();
+        ui.on_play_queue_index(move |index| *recorded_index.borrow_mut() = Some(index));
+        ui.invoke_play_queue_index(0);
+        assert_eq!(*picked_index.borrow(), Some(0));
 
         ui.set_position_label("1:05".into());
         ui.set_duration_label("3:28".into());

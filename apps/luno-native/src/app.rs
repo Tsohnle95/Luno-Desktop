@@ -156,6 +156,33 @@ pub fn mmss(ms: u64) -> String {
     }
 }
 
+/// One entry in the queue panel. `current` marks the audible queue position.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueRowData {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub current: bool,
+}
+
+/// Queue rows resolved against a library lookup (`id -> title/artist`). Ids
+/// missing from the library (transient/removed tracks) still render, using the
+/// id as the title so the queue never silently drops entries.
+pub fn queue_rows(
+    queue: &[TrackId],
+    lookup: &std::collections::HashMap<String, (String, String)>,
+    current: Option<usize>,
+) -> Vec<QueueRowData> {
+    queue
+        .iter()
+        .enumerate()
+        .map(|(index, id)| {
+            let (title, artist) = lookup.get(&id.0).cloned().unwrap_or_else(|| (id.0.clone(), String::new()));
+            QueueRowData { id: id.0.clone(), title, artist, current: current == Some(index) }
+        })
+        .collect()
+}
+
 pub fn play_with_context(state: &AppState, track: &TrackId, context: &[TrackId]) {
     dispatch(
         state,
@@ -270,6 +297,19 @@ mod tests {
         assert_eq!(playlist.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), vec!["b", "a"]);
         assert!(rows_for_scope(&snapshot, "favorites").is_empty());
         assert!(rows_for_scope(&snapshot, "gone").is_empty());
+    }
+
+    #[test]
+    fn queue_rows_mark_the_current_entry_and_keep_unknown_ids() {
+        let mut lookup = std::collections::HashMap::new();
+        lookup.insert("a".to_string(), ("Alpha".to_string(), "Artist A".to_string()));
+        let queue = vec![TrackId("a".into()), TrackId("gone".into())];
+        let rows = queue_rows(&queue, &lookup, Some(1));
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].title, "Alpha");
+        assert!(!rows[0].current);
+        assert_eq!(rows[1].title, "gone", "unknown ids stay visible");
+        assert!(rows[1].current);
     }
 
     #[test]
