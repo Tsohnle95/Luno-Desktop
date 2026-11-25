@@ -988,6 +988,17 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    // Queue reorder: the engine owns the queue; the shell only proposes an
+    // adjacent move and lets `ReorderQueue` validate it.
+    {
+        let state = state.clone();
+        let queue_ids = queue_ids.clone();
+        ui.on_move_queue(move |index, delta| {
+            let len = queue_ids.borrow().len();
+            let Some(target) = app::reorder_target(index.max(0) as usize, len, delta) else { return };
+            app::transport(&state, Command::ReorderQueue { from: index.max(0) as usize, to: target });
+        });
+    }
     // Queue row click: play that queue position within the live queue.
     {
         let state = state.clone();
@@ -2324,6 +2335,12 @@ mod tests {
             favorite: false,
         }])).into());
         assert_eq!(ui.get_collection_rows().row_count(), 1);
+        let moved = Rc::new(RefCell::new(None::<(i32, i32)>));
+        let recorded_move = moved.clone();
+        ui.on_move_queue(move |index, delta| *recorded_move.borrow_mut() = Some((index, delta)));
+        ui.invoke_move_queue(1, -1);
+        assert_eq!(moved.borrow().as_ref(), Some(&(1, -1)));
+
         let collection_opened = Rc::new(RefCell::new(None::<(String, String)>));
         let recorded_collection = collection_opened.clone();
         ui.on_open_collection(move |kind, value| *recorded_collection.borrow_mut() = Some((kind.to_string(), value.to_string())));

@@ -630,6 +630,19 @@ pub fn should_resync(estimated_ms: u64, audible_ms: u64) -> bool {
     estimated_ms.abs_diff(audible_ms) > 2_000
 }
 
+/// Adjacent queue index for a move request; `None` at the edges or for an
+/// out-of-range row (the engine also validates, this keeps the UI honest).
+pub fn reorder_target(index: usize, len: usize, delta: i32) -> Option<usize> {
+    if index >= len {
+        return None;
+    }
+    let target = index as i64 + delta as i64;
+    if target < 0 || target as usize >= len || target as usize == index {
+        return None;
+    }
+    Some(target as usize)
+}
+
 /// Artist/album membership: the row's displayed value, case-insensitive.
 pub fn collection_matches(kind: &str, value: &str, row: &RowData) -> bool {
     match kind {
@@ -1002,6 +1015,16 @@ mod tests {
         assert_eq!(rows_for_scope(&snapshot, "album:LP").len(), 2);
         assert_eq!(rows_for_scope(&snapshot, "unsorted").len(), 1);
         assert!(scopes(&snapshot).iter().any(|entry| entry.id == "album:LP" && entry.count == 2));
+    }
+
+    #[test]
+    fn queue_moves_stay_inside_the_queue() {
+        assert_eq!(reorder_target(0, 3, -1), None, "cannot move above the head");
+        assert_eq!(reorder_target(2, 3, 1), None, "cannot move past the tail");
+        assert_eq!(reorder_target(1, 3, -1), Some(0));
+        assert_eq!(reorder_target(1, 3, 1), Some(2));
+        assert_eq!(reorder_target(5, 3, 1), None, "stale index");
+        assert_eq!(reorder_target(1, 3, 0), None, "no-op is not a move");
     }
 
     #[test]

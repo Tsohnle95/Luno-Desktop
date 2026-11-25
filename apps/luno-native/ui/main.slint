@@ -121,11 +121,35 @@ component QueueEntry inherits Rectangle {
     in property <string> artist;
     in property <bool> current;
     callback picked();
+    callback move-up();
+    callback move-down();
     height: 46px;
     background: current ? #282828 : (hover.has-hover ? #1a1a1a : transparent);
     border-radius: 4px;
     hover := TouchArea {
         clicked => { root.picked(); }
+    }
+    HorizontalLayout {
+        x: parent.width - 64px;
+        y: 0;
+        width: 64px;
+        height: parent.height;
+        alignment: end;
+        spacing: 2px;
+        Text {
+            text: "↑";
+            color: hover.has-hover ? #ffffff : #535353;
+            font-size: 14px;
+            vertical-alignment: center;
+            ta-up := TouchArea { clicked => { root.move-up(); } }
+        }
+        Text {
+            text: "↓";
+            color: hover.has-hover ? #ffffff : #535353;
+            font-size: 14px;
+            vertical-alignment: center;
+            ta-down := TouchArea { clicked => { root.move-down(); } }
+        }
     }
     VerticalLayout {
         padding-left: 10px;
@@ -219,6 +243,7 @@ export component MainWindow inherits Window {
     pure callback artwork-for(string) -> image;
     callback play-track(string);
     callback play-queue-index(int);
+    callback move-queue(int, int);
     callback select-scope(string);
     callback toggle-play();
     callback next-track();
@@ -1185,6 +1210,8 @@ export component MainWindow inherits Window {
                             artist: entry.artist;
                             current: entry.current;
                             picked => { root.play-queue-index(i); }
+                            move-up => { root.move-queue(i, -1); }
+                            move-down => { root.move-queue(i, 1); }
                         }
                     }
                 }

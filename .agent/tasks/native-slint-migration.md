@@ -541,6 +541,9 @@ Format: `date | item | evidence`. Append only.
   with Play (PlayWithContext with the filtered context) and a numbered track
   list. `collection_matches` is pure/tested (case-insensitive, kind-scoped).
   Live: `collection: 13 tracks for artist="Abstract"`. 30 native tests.
+- 2026-11-24 | A2 queue reorder | queue rows gain ↑/↓ controls wired to
+  `ReorderQueue` with adjacent bounds computed by the pure, tested
+  `reorder_target` (edges and stale indexes are no-ops). 31 native tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
