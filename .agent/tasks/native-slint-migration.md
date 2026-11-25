@@ -192,8 +192,14 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   favorites-only, sort, search, duration probing.
 - [ ] A2 Playback: queue, shuffle/repeat, skip-back, crossfade, sleep timer,
   media keys/Now Playing.
-- [ ] A3 Playlist management: create/rename/delete, add/remove tracks,
+- [~] A3 Playlist management: create/rename/delete, add/remove tracks,
   artwork menu, missing-art search.
+  *Slice done*: New-playlist dialog (`CreatePlaylist`), sidebar right-click →
+  delete confirm (`DeletePlaylist`), row menu → "Add to playlist…" picker
+  (`AddTracksToPlaylist`), and the LibrarySnapshot refresh loop: any published
+  snapshot rebuilds the sidebar, titles/lookup and the visible scope. Engine
+  contract has no rename/remove-track commands (web parity has none), so those
+  are not pending work. Artwork menu/missing-art search still open (A3b).
 - [ ] A4 Discovery: Last.fm key, recommendations, previews, save-to-playlist
   (download pipeline), Discover mode.
 - [ ] A5 Downloader: single/CSV/URL queue/playlist sync, progress, retries,
@@ -330,6 +336,11 @@ Format: `date | item | evidence`. Append only.
   and a right-click row menu (scrim + card) dispatching `PlayNext` /
   `AddToQueue`. Headless test covers the menu callback; 9 native tests green;
   headless peak 54.2 MB.
+- 2026-11-24 | A3 slice | playlist create/delete/add wired with modals
+  (`CreatePlaylist`, `DeletePlaylist`, `AddTracksToPlaylist`); LibrarySnapshot
+  events now refresh sidebar scopes, lookups and the active scope. New
+  integration test proves playlist creation republishes the snapshot with the
+  new playlist (10 native tests green). Headless self-check 53.6 MB.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

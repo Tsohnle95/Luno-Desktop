@@ -320,6 +320,36 @@ mod tests {
     }
 
     #[test]
+    fn creating_a_playlist_republishes_the_library_snapshot() {
+        use std::time::Instant;
+        let root = std::env::temp_dir().join(format!("luno-native-playlist-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Unsorted")).unwrap();
+        std::fs::write(root.join("Unsorted/Artist - Song.m4a"), b"audio").unwrap();
+        let state = bootstrap(Some(root.clone())).expect("bootstrap");
+        transport(&state, Command::CreatePlaylist { name: "Native Mix".into() });
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut published = false;
+        while Instant::now() < deadline {
+            for envelope in state.pending_events() {
+                if let luno_core::contracts::events::Event::LibrarySnapshot { snapshot } = &envelope.event {
+                    if snapshot.playlists.iter().any(|playlist| playlist.name == "Native Mix") {
+                        published = true;
+                    }
+                }
+                state.acknowledge_event(&envelope.event_id);
+            }
+            if published {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(published, "playlist creation must republish a LibrarySnapshot with the new playlist");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn missing_music_root_is_reported_not_panicked() {
         let result = bootstrap(Some(PathBuf::from("/definitely/not/a/library")));
         let error = result.err().expect("non-directory root must fail");

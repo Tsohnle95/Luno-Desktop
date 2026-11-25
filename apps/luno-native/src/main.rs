@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use luno_core::contracts::events::{Command, Event};
 use slint::Model;
-use luno_core::contracts::types::{LibrarySnapshot, PlaybackStatus, TrackId};
+use luno_core::contracts::types::{LibrarySnapshot, PlaybackStatus, PlaylistId, TrackId};
 
 slint::include_modules!();
 
@@ -66,7 +66,7 @@ fn apply_scope(
 
 fn main() -> Result<(), slint::PlatformError> {
     let requested_root = music_root_from_args();
-    let state = match app::bootstrap(requested_root.clone()) {
+    let state = match app::bootstrap(requested_root) {
         Ok(state) => state,
         Err(message) => {
             eprintln!("[luno-native] {message}");
@@ -109,36 +109,25 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
 
-    let snapshot = state.library();
-    let titles: HashMap<String, String> = snapshot
-        .tracks
-        .iter()
-        .map(|track| (track.id.0.clone(), track.title.clone()))
-        .collect();
-    let lookup: HashMap<String, (String, String)> = snapshot
-        .tracks
-        .iter()
-        .map(|track| (track.id.0.clone(), (track.title.clone(), track.artist.clone().unwrap_or_default())))
-        .collect();
-    let scope_rows: Vec<ScopeRow> = app::scopes(&snapshot)
-        .into_iter()
-        .map(|entry| ScopeRow {
-            id: entry.id.into(),
-            name: entry.name.into(),
-            count: entry.count as i32,
-        })
-        .collect();
+    let snapshot = Rc::new(RefCell::new(state.library()));
+    let titles = Rc::new(RefCell::new(titles_of(&snapshot.borrow())));
+    let lookup = Rc::new(RefCell::new(lookup_of(&snapshot.borrow())));
+    let current_scope = Rc::new(RefCell::new(app::ALL_SCOPE.to_string()));
 
     let ui = MainWindow::new()?;
-    ui.set_scopes(Rc::new(slint::VecModel::from(scope_rows)).into());
+    let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
+    let playlist_model = Rc::new(slint::VecModel::<ScopeRow>::from(playlist_rows(&snapshot.borrow())));
+    ui.set_scopes(scope_model.clone().into());
+    ui.set_playlists(playlist_model.clone().into());
+
     let queue_model = Rc::new(slint::VecModel::<QueueRow>::from(Vec::new()));
     ui.set_queue_rows(queue_model.clone().into());
     ui.set_volume(state.volume());
     let queue_ids: Rc<RefCell<Vec<TrackId>>> = Rc::new(RefCell::new(Vec::new()));
     let last_current: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
-    let context = Rc::new(RefCell::new(Vec::new()));
     let model_handle: Rc<RefCell<Option<Rc<slint::VecModel<TrackRow>>>>> = Rc::new(RefCell::new(None));
-    *context.borrow_mut() = apply_scope(&ui, &snapshot, app::ALL_SCOPE, &model_handle);
+    let context = Rc::new(RefCell::new(Vec::new()));
+    *context.borrow_mut() = apply_scope(&ui, &snapshot.borrow(), &current_scope.borrow(), &model_handle);
 
     // Sidebar: switch scope, rebuild rows + playback context.
     {
@@ -146,9 +135,11 @@ fn main() -> Result<(), slint::PlatformError> {
         let snapshot = snapshot.clone();
         let context = context.clone();
         let model_handle = model_handle.clone();
+        let current_scope = current_scope.clone();
         ui.on_select_scope(move |scope| {
             let Some(ui) = ui_weak.upgrade() else { return };
-            *context.borrow_mut() = apply_scope(&ui, &snapshot, scope.as_str(), &model_handle);
+            *current_scope.borrow_mut() = scope.to_string();
+            *context.borrow_mut() = apply_scope(&ui, &snapshot.borrow(), scope.as_str(), &model_handle);
         });
     }
     // Row click: play within the active scope's order.
@@ -161,9 +152,8 @@ fn main() -> Result<(), slint::PlatformError> {
             let ids = context.borrow();
             let Some(index) = ids.iter().position(|track| track.0 == id.as_str()) else { return };
             if let Some(ui) = weak.upgrade() {
-                if let Some(title) = titles.get(id.as_str()) {
-                    ui.set_now_playing(title.as_str().into());
-                }
+                let title = titles.borrow().get(id.as_str()).cloned().unwrap_or_else(|| id.to_string());
+                ui.set_now_playing(title.as_str().into());
                 ui.set_playing(true);
             }
             app::play_with_context(&state, &ids[index], &ids);
@@ -199,7 +189,38 @@ fn main() -> Result<(), slint::PlatformError> {
             app::transport(&state, command);
         });
     }
-
+    // Playlist mutations (the engine rescans and republishes the library).
+    {
+        let state = state.clone();
+        ui.on_submit_name(move |name| {
+            let name = name.trim().to_string();
+            if name.is_empty() {
+                return;
+            }
+            app::transport(&state, Command::CreatePlaylist { name });
+        });
+    }
+    {
+        let state = state.clone();
+        ui.on_confirm_delete(move |playlist_id| {
+            app::transport(
+                &state,
+                Command::DeletePlaylist { playlist_id: PlaylistId(playlist_id.to_string()), final_copy_review_id: None },
+            );
+        });
+    }
+    {
+        let state = state.clone();
+        ui.on_pick_playlist(move |playlist_id, track_id| {
+            app::transport(
+                &state,
+                Command::AddTracksToPlaylist {
+                    track_ids: vec![TrackId(track_id.to_string())],
+                    playlist_id: PlaylistId(playlist_id.to_string()),
+                },
+            );
+        });
+    }
     // Queue row click: play that queue position within the live queue.
     {
         let state = state.clone();
@@ -211,9 +232,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
     }
-
-    // Favorite toggle: flip the row immediately, then persist through the
-    // engine (the favorites store, keyed by file path).
+    // Favorite toggle: flip the row immediately, then persist through the engine.
     {
         let state = state.clone();
         let model_handle = model_handle.clone();
@@ -249,7 +268,6 @@ fn main() -> Result<(), slint::PlatformError> {
             app::transport(&state, Command::SetVolume { volume: f32::from(volume).clamp(0.0, 1.0) });
         });
     }
-
     // Row artwork: raw 256 px bytes from the core, decoded once into a
     // budgeted texture cache (no base64, no webview decoder).
     {
@@ -257,7 +275,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let textures = Rc::new(RefCell::new(artwork::ArtworkTextures::new(artwork::TEXTURE_BUDGET_BYTES)));
         ui.on_artwork_for(move |id| textures.borrow_mut().for_track(&state, id.as_str()));
     }
-    // Typed-event pump: no JSON, no webview bridge.
+    // Typed-event pump: playback, queue and library refresh (no JSON).
     {
         let state = state.clone();
         let titles = titles.clone();
@@ -266,60 +284,107 @@ fn main() -> Result<(), slint::PlatformError> {
         let queue_model = queue_model.clone();
         let last_current = last_current.clone();
         let duration_ms = duration_ms.clone();
+        let snapshot = snapshot.clone();
+        let scope_model = scope_model.clone();
+        let playlist_model = playlist_model.clone();
+        let model_handle = model_handle.clone();
+        let current_scope = current_scope.clone();
+        let context = context.clone();
         let weak = ui.as_weak();
         let timer = slint::Timer::default();
         timer.start(slint::TimerMode::Repeated, Duration::from_millis(150), move || {
             let Some(ui) = weak.upgrade() else { return };
             for envelope in state.pending_events() {
-                if let Event::PlaybackSnapshot { snapshot } = &envelope.event {
-                    if let Some(id) = &snapshot.audible_track_id {
-                        if let Some(title) = titles.get(&id.0) {
-                            ui.set_now_playing(title.as_str().into());
+                match &envelope.event {
+                    Event::PlaybackSnapshot { snapshot: playback } => {
+                        if let Some(id) = &playback.audible_track_id {
+                            if let Some(title) = titles.borrow().get(&id.0) {
+                                ui.set_now_playing(title.as_str().into());
+                            }
                         }
-                    }
-                    ui.set_playing(matches!(snapshot.status, PlaybackStatus::Playing));
-                    let duration = snapshot.duration_ms.unwrap_or(0);
-                    duration_ms.set(duration);
-                    ui.set_duration_label(app::mmss(duration).as_str().into());
-                    ui.set_position_label(app::mmss(snapshot.position_ms).as_str().into());
-                    let progress = if duration > 0 {
-                        (snapshot.position_ms.min(duration) as f32) / (duration as f32)
-                    } else {
-                        0.0
-                    };
-                    ui.set_progress(progress);
+                        ui.set_playing(matches!(playback.status, PlaybackStatus::Playing));
+                        let duration = playback.duration_ms.unwrap_or(0);
+                        duration_ms.set(duration);
+                        ui.set_duration_label(app::mmss(duration).as_str().into());
+                        ui.set_position_label(app::mmss(playback.position_ms).as_str().into());
+                        let progress = if duration > 0 {
+                            (playback.position_ms.min(duration) as f32) / (duration as f32)
+                        } else {
+                            0.0
+                        };
+                        ui.set_progress(progress);
 
-                    let current = snapshot.current_index.map(|index| index as usize);
-                    let mut queue_dirty = false;
-                    if let Some(queue) = &snapshot.queue {
-                        if *queue_ids.borrow() != *queue {
-                            *queue_ids.borrow_mut() = queue.clone();
-                            queue_dirty = true;
+                        let current = playback.current_index.map(|index| index as usize);
+                        let mut queue_dirty = false;
+                        if let Some(queue) = &playback.queue {
+                            if *queue_ids.borrow() != *queue {
+                                *queue_ids.borrow_mut() = queue.clone();
+                                queue_dirty = true;
+                            }
+                        }
+                        if queue_dirty || last_current.get() != current {
+                            last_current.set(current);
+                            let rows = app::queue_rows(&queue_ids.borrow(), &lookup.borrow(), current);
+                            queue_model.set_vec(
+                                rows.into_iter()
+                                    .map(|row| QueueRow {
+                                        id: row.id.into(),
+                                        title: row.title.into(),
+                                        artist: row.artist.into(),
+                                        current: row.current,
+                                    })
+                                    .collect::<Vec<_>>(),
+                            );
                         }
                     }
-                    if queue_dirty || last_current.get() != current {
-                        last_current.set(current);
-                        let rows = app::queue_rows(&queue_ids.borrow(), &lookup, current);
-                        queue_model.set_vec(
-                            rows.into_iter()
-                                .map(|row| QueueRow {
-                                    id: row.id.into(),
-                                    title: row.title.into(),
-                                    artist: row.artist.into(),
-                                    current: row.current,
-                                })
-                                .collect::<Vec<_>>(),
-                        );
+                    Event::LibrarySnapshot { snapshot: library } => {
+                        // A library mutation (playlist create/delete/add, scan,
+                        // artwork change) republishes the snapshot: refresh the
+                        // sidebar, lookups and the visible scope.
+                        *snapshot.borrow_mut() = library.clone();
+                        *titles.borrow_mut() = titles_of(library);
+                        *lookup.borrow_mut() = lookup_of(library);
+                        scope_model.set_vec(scope_rows(library));
+                        playlist_model.set_vec(playlist_rows(library));
+                        let scope = current_scope.borrow().clone();
+                        *context.borrow_mut() = apply_scope(&ui, &library, &scope, &model_handle);
                     }
+                    _ => {}
                 }
                 state.acknowledge_event(&envelope.event_id);
             }
         });
-        // Keep the timer alive for the whole event loop.
         std::mem::forget(timer);
     }
 
     ui.run()
+}
+
+fn titles_of(snapshot: &LibrarySnapshot) -> HashMap<String, String> {
+    snapshot.tracks.iter().map(|track| (track.id.0.clone(), track.title.clone())).collect()
+}
+
+fn lookup_of(snapshot: &LibrarySnapshot) -> HashMap<String, (String, String)> {
+    snapshot
+        .tracks
+        .iter()
+        .map(|track| (track.id.0.clone(), (track.title.clone(), track.artist.clone().unwrap_or_default())))
+        .collect()
+}
+
+fn scope_rows(snapshot: &LibrarySnapshot) -> Vec<ScopeRow> {
+    app::scopes(snapshot)
+        .into_iter()
+        .map(|entry| ScopeRow { id: entry.id.into(), name: entry.name.into(), count: entry.count as i32 })
+        .collect()
+}
+
+fn playlist_rows(snapshot: &LibrarySnapshot) -> Vec<ScopeRow> {
+    app::scopes(snapshot)
+        .into_iter()
+        .filter(|entry| entry.id != app::ALL_SCOPE && entry.id != app::FAVORITES_SCOPE)
+        .map(|entry| ScopeRow { id: entry.id.into(), name: entry.name.into(), count: entry.count as i32 })
+        .collect()
 }
 
 #[cfg(test)]
@@ -392,6 +457,31 @@ mod tests {
         ui.on_play_queue_index(move |index| *recorded_index.borrow_mut() = Some(index));
         ui.invoke_play_queue_index(0);
         assert_eq!(*picked_index.borrow(), Some(0));
+
+        ui.set_playlists(Rc::new(slint::VecModel::from(vec![ScopeRow {
+            id: "p".into(),
+            name: "Mix".into(),
+            count: 2,
+        }])).into());
+        assert_eq!(ui.get_playlists().row_count(), 1);
+
+        let created = Rc::new(RefCell::new(None::<String>));
+        let recorded_create = created.clone();
+        ui.on_submit_name(move |name| *recorded_create.borrow_mut() = Some(name.to_string()));
+        ui.invoke_submit_name("Road trip".into());
+        assert_eq!(created.borrow().as_deref(), Some("Road trip"));
+
+        let deleted = Rc::new(RefCell::new(None::<String>));
+        let recorded_delete = deleted.clone();
+        ui.on_confirm_delete(move |id| *recorded_delete.borrow_mut() = Some(id.to_string()));
+        ui.invoke_confirm_delete("p".into());
+        assert_eq!(deleted.borrow().as_deref(), Some("p"));
+
+        let added = Rc::new(RefCell::new(None::<(String, String)>));
+        let recorded_add = added.clone();
+        ui.on_pick_playlist(move |playlist, track| *recorded_add.borrow_mut() = Some((playlist.to_string(), track.to_string())));
+        ui.invoke_pick_playlist("p".into(), "a".into());
+        assert_eq!(added.borrow().as_ref(), Some(&("p".to_string(), "a".to_string())));
 
         let menu = Rc::new(RefCell::new(None::<(String, String)>));
         let recorded_menu = menu.clone();
