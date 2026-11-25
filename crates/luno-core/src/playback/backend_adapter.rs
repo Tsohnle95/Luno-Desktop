@@ -1,11 +1,10 @@
-//! cpal/symphonia implementation of the backend contract (macOS release target).
+//! cpal/symphonia implementation of the backend contract. cpal supplies the
+//! platform host (CoreAudio / WASAPI / ALSA); decoding is platform-neutral.
 //!
 //! Playback is streaming: a producer thread keeps a bounded buffer of decoded
 //! stereo 44.1 kHz frames just ahead of the cpal output callback, so a track
 //! starts in a fraction of a second (no full-file decode upfront) and seeks
 //! land via Symphonia's format seek. Volume is applied by the output callback.
-
-#![cfg(target_os = "macos")]
 
 use crate::playback::backend::{
     AudioBackend, BackendError, OutputFormat, TrackInfo, CHANNELS, SAMPLE_RATE,

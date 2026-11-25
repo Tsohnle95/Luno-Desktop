@@ -62,11 +62,7 @@ pub mod transfer {
 }
 pub mod playback {
     pub mod backend;
-    #[cfg(target_os = "macos")]
     pub mod backend_adapter;
-    #[cfg(not(target_os = "macos"))]
-    pub mod backend_stub;
-    #[cfg(target_os = "macos")]
     pub mod opus;
     pub mod crossfade;
     pub mod clock;

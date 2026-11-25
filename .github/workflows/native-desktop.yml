@@ -52,6 +52,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev libfontconfig1-dev libgl1-mesa-dev
+          # ALSA headers are required by cpal's Linux host; the rest by winit/Slint.
+          sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev libgl1-mesa-dev
       - name: Native shell tests (headless)
         run: cargo test --manifest-path apps/luno-native/Cargo.toml

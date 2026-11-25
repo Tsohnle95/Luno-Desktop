@@ -281,8 +281,13 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
 - [~] P5.1 macOS: Now Playing, MPRemoteCommandCenter, dock/tray, focus.
   *Now Playing + MPRemoteCommandCenter done* in the native shell; dock/tray
   and menu commands remain.
-- [ ] P5.2 Windows: SMTC, taskbar progress, dialogs, registry paths, MSI.
-- [ ] P5.3 Linux: MPRIS (D-Bus), portals, fonts, AppImage/deb.
+- [~] P5.2 Windows: SMTC, taskbar progress, dialogs, registry paths, MSI.
+  *Audio done (compile-level)*: the shared cpal/symphonia backend is no longer
+  macOS-gated; cpal hosts WASAPI on Windows. Runtime output unverified.
+- [~] P5.3 Linux: MPRIS (D-Bus), portals, fonts, AppImage/deb.
+  *Audio done (compile-level)*: same shared backend, cpal host ALSA
+  (`libasound2-dev` in CI). Runtime output unverified. MPRIS/portals/packaging
+  remain.
 - [ ] P5.4 Per-OS app identity/paths; single-instance behavior.
 - [ ] P5.5 Accessibility checklist run per OS.
 
@@ -482,6 +487,12 @@ Format: `date | item | evidence`. Append only.
   `PlaylistSyncIssues` → resolve to the first local match
   (`PlaylistSyncResolveIssue`), with reasons, match counts and retry flags.
   28 native tests (payload parsing incl. unknown fields, callbacks).
+- 2026-11-24 | P5.2/P5.3 audio | the cpal/symphonia backend and the pure-Rust
+  Opus adapter are now compiled on every platform (the backend used no Apple
+  APIs, only a module gate); cpal supplies CoreAudio/WASAPI/ALSA. The silent
+  stub is deleted. macOS: 316 engine tests + 28 native tests + Tauri shell
+  check green. Windows/Linux runtime output awaits CI/real hardware; Linux CI
+  installs `libasound2-dev`.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

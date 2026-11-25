@@ -32,7 +32,6 @@ use crate::playback::{
 #[cfg(all(target_os = "macos", test))]
 use crate::playback::backend::FakeBackend;
 #[cfg(all(target_os = "macos", not(test)))]
-#[cfg(target_os = "macos")]
 use crate::playback::backend_adapter::CpalSymphoniaBackend;
 use crate::process::supervisor::{ProcessRegistry, Supervisor};
 use crate::playback::{clock::PlaybackClock, queue::QueueState, recovery::FailureRecovery};
@@ -3820,10 +3819,8 @@ impl AppState {
             audio: Arc::new(Mutex::new({
                 #[cfg(test)]
                 { Box::new(FakeBackend::new()) as Box<dyn AudioBackend + Send> }
-                #[cfg(all(not(test), target_os = "macos"))]
+                #[cfg(not(test))]
                 { Box::new(CpalSymphoniaBackend::with_volume(volume.clone())) as Box<dyn AudioBackend + Send> }
-                #[cfg(all(not(test), not(target_os = "macos")))]
-                { Box::new(crate::playback::backend_stub::SilentBackend::default()) as Box<dyn AudioBackend + Send> }
             })),
             #[cfg(target_os = "macos")]
             // TESTS ARE ALWAYS SILENT: the harness initializes volume to 0 so

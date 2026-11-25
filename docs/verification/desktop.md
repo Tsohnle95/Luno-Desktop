@@ -40,7 +40,9 @@ The native migration adds a cross-platform gate
 (`.github/workflows/native-desktop.yml`): the engine
 (`cargo test --manifest-path crates/luno-core/Cargo.toml`) and the headless
 Slint shell (`cargo test --manifest-path apps/luno-native/Cargo.toml`) run on
-macOS, Ubuntu and Windows. The native shell has no Node/WebView dependency, so
+macOS, Ubuntu and Windows. Linux needs the ALSA development headers
+(`libasound2-dev`) for cpal's host plus the winit/Slint windowing packages;
+the workflow installs them. The native shell has no Node/WebView dependency, so
 those runners are the authority for the Windows/Linux acceptance criterion;
 local cross-checks on macOS are limited to the host target.
 
