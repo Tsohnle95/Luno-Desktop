@@ -132,6 +132,8 @@ app during the migration, and it is ad-hoc signed: a development artifact, not
 a release. The `com.ty.luno` handover, Developer ID signing/notarization, the
 update path and the Tauri deprecation belong to the Phase 6 cutover; this
 bundle exists so the native shell can be launched and validated from Finder.
+The identifier handover, signing/notarization and rollback plan are recorded
+in `docs/decisions/native-shell-cutover.md`.
 
 Build with Node 26 or newer (the `.node-version` floor) and Rust stable using
 `npm run tauri -- build --bundles app,dmg`. Verify the application inside the

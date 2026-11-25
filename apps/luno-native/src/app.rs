@@ -339,19 +339,45 @@ pub fn mmss(ms: u64) -> String {
     }
 }
 
+/// Data directory per platform convention. Kept pure so the non-host
+/// branches are testable from a single macOS CI run.
+pub fn data_dir_for(
+    platform: &str,
+    home: &std::path::Path,
+    appdata: Option<&std::path::Path>,
+    xdg: Option<&std::path::Path>,
+) -> PathBuf {
+    match platform {
+        "macos" => home.join("Library/Application Support/com.ty.luno"),
+        "windows" => appdata
+            .map(|dir| dir.join("com.ty.luno"))
+            .unwrap_or_else(|| home.join("AppData/Roaming/com.ty.luno")),
+        "linux" => xdg
+            .map(|dir| dir.join("com.ty.luno"))
+            .unwrap_or_else(|| home.join(".local/share/com.ty.luno")),
+        _ => home.join(".luno"),
+    }
+}
+
 /// Per-OS application data directory. macOS matches the Tauri app so the
-/// native shell reads the same config, key and caches (Windows/Linux paths are
-/// provisional until P5.4).
+/// native shell reads the same config, key and caches.
 pub fn app_data_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    #[cfg(target_os = "macos")]
-    {
-        Some(home.join("Library/Application Support/com.ty.luno"))
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        Some(home.join(".luno"))
-    }
+    let platform = if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        "other"
+    };
+    Some(data_dir_for(
+        platform,
+        &home,
+        std::env::var_os("APPDATA").map(PathBuf::from).as_deref(),
+        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).as_deref(),
+    ))
 }
 
 /// Managed media binaries (luno-download-helper, yt-dlp, ffmpeg/ffprobe).
@@ -967,6 +993,22 @@ mod tests {
         assert_eq!(rows_for_scope(&snapshot, "album:LP").len(), 2);
         assert_eq!(rows_for_scope(&snapshot, "unsorted").len(), 1);
         assert!(scopes(&snapshot).iter().any(|entry| entry.id == "album:LP" && entry.count == 2));
+    }
+
+    #[test]
+    fn data_directories_follow_platform_conventions() {
+        let home = PathBuf::from("/home/me");
+        let appdata = PathBuf::from("/home/me/AppData/Roaming");
+        let xdg = PathBuf::from("/home/me/.local/share");
+        assert_eq!(
+            data_dir_for("macos", &home, Some(&appdata), Some(&xdg)),
+            PathBuf::from("/home/me/Library/Application Support/com.ty.luno")
+        );
+        assert_eq!(data_dir_for("windows", &home, Some(&appdata), None), PathBuf::from("/home/me/AppData/Roaming/com.ty.luno"));
+        assert_eq!(data_dir_for("windows", &home, None, None), PathBuf::from("/home/me/AppData/Roaming/com.ty.luno"));
+        assert_eq!(data_dir_for("linux", &home, None, Some(&xdg)), PathBuf::from("/home/me/.local/share/com.ty.luno"));
+        assert_eq!(data_dir_for("linux", &home, None, None), PathBuf::from("/home/me/.local/share/com.ty.luno"));
+        assert_eq!(data_dir_for("other", &home, None, None), PathBuf::from("/home/me/.luno"));
     }
 
     #[test]

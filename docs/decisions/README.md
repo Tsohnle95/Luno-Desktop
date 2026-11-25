@@ -18,6 +18,9 @@ in the architecture overview.
   (`contracts/library-export/v1/README.md`, implemented in
   `src-tauri/src/transfer/`): metadata-only manifests, additive imports,
   fixtures duplicated with Luno Mobile.
+- The native (Slint) shell replaces the Tauri shell behind the same engine;
+  the `com.ty.luno` handover is a single gated release
+  (`native-shell-cutover.md`).
 - This repository is Desktop-only: Luno Mobile lives at
   `https://github.com/Tsohnle95/Luno-Mobile`; the final Python desktop
   generation is frozen under the `legacy-python-desktop-final` tag and

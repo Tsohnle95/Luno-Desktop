@@ -56,3 +56,26 @@ jobs:
           sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev libgl1-mesa-dev
       - name: Native shell tests (headless)
         run: cargo test --manifest-path apps/luno-native/Cargo.toml
+
+  artifact:
+    name: Release artifact (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux windowing dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev libgl1-mesa-dev
+      - name: Build native release binary
+        run: cargo build --release --manifest-path apps/luno-native/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luno-native-${{ matrix.os }}
+          path: apps/luno-native/target/release/luno-native*
+          if-no-files-found: error
