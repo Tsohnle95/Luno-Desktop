@@ -116,6 +116,82 @@ component SidebarEntry inherits Rectangle {
     }
 }
 
+component TrackEntry inherits Rectangle {
+    in property <int> index;
+    in property <TrackRow> track;
+    in property <image> art;
+    callback picked();
+    callback menu();
+    callback open-artist();
+    callback open-album();
+    height: 56px;
+    background: hover.has-hover ? #232323 : transparent;
+    hover := TouchArea {
+        clicked => { root.picked(); }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) {
+                root.menu();
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 12px;
+        Text {
+            text: "\{root.index + 1}";
+            color: #535353;
+            font-size: 12px;
+            width: 28px;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 4px;
+            background: #282828;
+            Image {
+                source: root.art;
+                width: 40px;
+                height: 40px;
+                image-fit: cover;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.track.title;
+                color: #ffffff;
+                font-size: 14px;
+                overflow: elide;
+            }
+            Rectangle {
+                height: 14px;
+                artist-touch := TouchArea { clicked => { root.open-artist(); } }
+                Text {
+                    text: root.track.artist;
+                    color: artist-touch.has-hover ? #ffffff : #b3b3b3;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+            }
+        }
+        Rectangle {
+            width: 220px;
+            height: 18px;
+            album-touch := TouchArea { clicked => { root.open-album(); } }
+            Text {
+                text: root.track.album;
+                color: album-touch.has-hover ? #ffffff : #b3b3b3;
+                font-size: 12px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
 component QueueEntry inherits Rectangle {
     in property <string> title;
     in property <string> artist;
@@ -483,86 +559,22 @@ export component MainWindow inherits Window {
                 }
 
                 if root.route == "library" : ListView {
-                    for row[i] in root.tracks : Rectangle {
-                        height: 56px;
-                        background: hover.has-hover ? #232323 : transparent;
-                        hover := TouchArea {
-                            clicked => { root.play-track(row.id); }
-                            pointer-event(event) => {
-                                if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) {
-                                    root.menu-track = row.id;
-                                    root.menu-title = row.title;
-                                    root.menu-artist = row.artist;
-                                    root.menu-album = row.album;
-                                }
-                            }
+                    for row[i] in root.tracks : TrackEntry {
+                        index: i;
+                        track: row;
+                        art: root.artwork-for(row.id);
+                        picked => { root.play-track(row.id); }
+                        menu => {
+                            root.menu-track = row.id;
+                            root.menu-title = row.title;
+                            root.menu-artist = row.artist;
+                            root.menu-album = row.album;
                         }
-                        HorizontalLayout {
-                            padding-left: 20px;
-                            padding-right: 20px;
-                            spacing: 12px;
-                            Text {
-                                text: "\{i + 1}";
-                                color: #535353;
-                                font-size: 12px;
-                                width: 28px;
-                                vertical-alignment: center;
-                            }
-                            Rectangle {
-                                width: 40px;
-                                height: 40px;
-                                border-radius: 4px;
-                                background: #282828;
-                                Image {
-                                    source: root.artwork-for(row.id);
-                                    width: 40px;
-                                    height: 40px;
-                                    image-fit: cover;
-                                }
-                            }
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: 2px;
-                                Text {
-                                    text: row.title;
-                                    color: #ffffff;
-                                    font-size: 14px;
-                                    overflow: elide;
-                                }
-                                Text {
-                                    text: row.artist;
-                                    color: #b3b3b3;
-                                    font-size: 11px;
-                                    overflow: elide;
-                                }
-                            }
-                            Text {
-                                text: row.album;
-                                color: #b3b3b3;
-                                font-size: 12px;
-                                width: 220px;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            Rectangle {
-                                width: 28px;
-                                background: transparent;
-                                Text {
-                                    text: row.favorite ? "★" : "☆";
-                                    color: row.favorite ? #1db954 : #535353;
-                                    font-size: 14px;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                                TouchArea {
-                                    clicked => { root.toggle-favorite(row.id); }
-                                }
-                            }
-                        }
+                        open-artist => { root.open-collection("artist", row.artist); }
+                        open-album => { root.open-collection("album", row.album); }
                     }
                 }
 
-                // Discover pane
                 if root.route == "discover" : Rectangle {
                     background: #121212;
                     VerticalLayout {

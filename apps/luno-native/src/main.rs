@@ -438,7 +438,6 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = state.clone();
         let metadata = metadata.clone();
         let context = context.clone();
-        let missing_art_model = missing_art_model.clone();
         let ui_weak = ui.as_weak();
         ui.on_scan_artwork(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
@@ -808,8 +807,6 @@ fn main() -> Result<(), slint::PlatformError> {
         let job_labels = job_labels.clone();
         let pending_downloads = pending_downloads.clone();
         let active_download = active_download.clone();
-        let errors_model = errors_model.clone();
-        let error_entries = error_entries.clone();
         let ui_weak = ui.as_weak();
         ui.on_pick_playlist(move |playlist_id, detail, mode| {
             let Some(ui) = ui_weak.upgrade() else { return };

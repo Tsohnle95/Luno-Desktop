@@ -546,10 +546,14 @@ Format: `date | item | evidence`. Append only.
   `reorder_target` (edges and stale indexes are no-ops). 31 native tests.
 - 2026-11-24 | A1 collection hero | the artist/album pane shows the first
   row's artwork at 120 px (reusing the existing 32 MiB artwork texture budget)
-  beside the title/count. Clickable artist/album text inside library rows is
-  deferred: the inline row is a single hit target, so making the metadata text
-  its own target needs a row-component refactor (the right-click menu already
-  reaches the same collections). 31 native tests.
+  beside the title/count. Clickable artist/album text is done too: the library
+  row was extracted into a `TrackEntry` component so the metadata text has its
+  own hit targets (with hover feedback) while the rest of the row still plays
+  and right-click opens the menu. 31 native tests.
+- 2026-11-24 | A1 clickable metadata | library rows extracted into
+  `TrackEntry`: clicking the artist name opens the artist collection, the album
+  name the album, the rest of the row plays, right-click opens the menu. Also
+  removed three unused module-model clones. 31 native tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
