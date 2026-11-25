@@ -137,7 +137,10 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
 - [ ] P3.3 Playback wiring through typed commands; now-playing updates.
 - [ ] P3.4 Artwork grid/mosaic parity.
 - [ ] P3.5 Slice benchmark vs control; parity checklist rows A1–A3.
-- [ ] P3.6 Headless/screenshot UI tests (Slint testing harness) + model tests.
+- [~] P3.6 Headless/screenshot UI tests (Slint testing harness) + model tests.
+  *Foundation proven early (2026-11-24): `i-slint-backend-testing`
+  `init_no_event_loop()` instantiates the component with no display and
+  `cargo test -p luno-native` runs it green — CI-safe UI wiring tests.*
 
 ### Phase 4 — Feature parity slices
 
@@ -225,6 +228,9 @@ Format: `date | item | evidence`. Append only.
 - 2026-11-24 | P1.2 scoped | engine inventory: 7 Tauri references outside
   `src/main.rs` (six `tauri::http::Response` uses in `video/stream.rs`, one doc
   comment); `AppState::new` is Tauri-free — the core is already portable.
+- 2026-11-24 | P3.6 start | headless Slint component test added
+  (`apps/luno-native/src/main.rs`, `i-slint-backend-testing`), passing without
+  a window server; `cargo test -p luno-native` green.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

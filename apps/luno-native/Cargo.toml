@@ -13,3 +13,7 @@ slint = "1.19.1"
 # Spike: prove the engine links and runs without a Tauri runtime.
 # P1 replaces this with `luno-core` (Tauri-free crate).
 luno-desktop = { path = "../../src-tauri" }
+
+[dev-dependencies]
+# Headless platform so UI wiring is testable without a display (CI-safe).
+i-slint-backend-testing = "1.19.1"

@@ -3954,6 +3954,7 @@ dependencies = [
 name = "luno-native"
 version = "0.0.0"
 dependencies = [
+ "i-slint-backend-testing",
  "luno-desktop",
  "slint",
 ]

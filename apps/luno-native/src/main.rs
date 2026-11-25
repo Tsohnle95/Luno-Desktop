@@ -43,3 +43,17 @@ fn main() -> Result<(), slint::PlatformError> {
     window.set_engine_status(status.as_str().into());
     window.run()
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::SpikeWindow;
+
+    /// Headless component instantiation: proves the UI layer is testable in CI
+    /// without a window server (foundation for the parity/screenshot suites).
+    #[test]
+    fn window_instantiates_without_a_display() {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = SpikeWindow::new().expect("spike window instantiates");
+        assert_eq!(window.get_engine_status(), "starting");
+    }
+}
