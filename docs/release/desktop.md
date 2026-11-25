@@ -123,6 +123,16 @@ or notarized; an ad-hoc linker signature is not a trusted developer signature.
 The signed CI workflow and stable-release requirements above remain in force.
 Do not present this preview as a signed stable release or an Intel/universal app.
 
+## Native shell development bundle
+
+`scripts/package-native-app.sh` assembles `dist-native/Luno Native.app` from the
+native release binary, the pinned managed media binaries and the app icon. It
+uses the distinct identifier `com.ty.luno.native` so it coexists with the Tauri
+app during the migration, and it is ad-hoc signed: a development artifact, not
+a release. The `com.ty.luno` handover, Developer ID signing/notarization, the
+update path and the Tauri deprecation belong to the Phase 6 cutover; this
+bundle exists so the native shell can be launched and validated from Finder.
+
 Build with Node 26 or newer (the `.node-version` floor) and Rust stable using
 `npm run tauri -- build --bundles app,dmg`. Verify the application inside the
 mounted DMG with `scripts/verify-desktop-bundle.sh`, check its application

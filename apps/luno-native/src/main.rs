@@ -722,10 +722,20 @@ fn main() -> Result<(), slint::PlatformError> {
         let active_download = active_download.clone();
         let errors_model = errors_model.clone();
         let error_entries = error_entries.clone();
+        let ui_weak = ui.as_weak();
         ui.on_pick_playlist(move |playlist_id, detail, mode| {
+            let Some(ui) = ui_weak.upgrade() else { return };
             let playlist_id = PlaylistId(playlist_id.to_string());
+            let directory = snapshot
+                .borrow()
+                .playlists
+                .iter()
+                .find(|playlist| playlist.id.0 == playlist_id.0)
+                .and_then(|playlist| playlist.path.clone());
             match mode.as_str() {
-                "save" => app::transport(&state, Command::Save { key: TrackId(detail.to_string()), playlist_id }),
+                "save" => {
+                    app::transport(&state, Command::Save { key: TrackId(detail.to_string()), playlist_id });
+                }
                 "download" => {
                     let index: usize = detail.parse().unwrap_or(usize::MAX);
                     let result = {
@@ -736,42 +746,101 @@ fn main() -> Result<(), slint::PlatformError> {
                         eprintln!("[luno-native] download result {detail} is gone");
                         return;
                     };
-                    let directory = snapshot
-                        .borrow()
-                        .playlists
-                        .iter()
-                        .find(|playlist| playlist.id.0 == playlist_id.0)
-                        .and_then(|playlist| playlist.path.clone());
                     let Some(directory) = directory else {
                         eprintln!("[luno-native] playlist {} has no folder", playlist_id.0);
-                        return;
-                    };
-                    let Some(bin_dir) = app::managed_bin_dir() else {
-                        eprintln!("[luno-native] managed media binaries are missing");
                         return;
                     };
                     let artist = result.artist.clone().unwrap_or_default();
                     let filename = app::download_filename(&artist, &result.title);
                     let destination = std::path::Path::new(&directory).join(filename);
-                    let job_id = JobId(format!("native-dl-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|elapsed| elapsed.as_millis()).unwrap_or(0)));
-                    job_labels
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .insert(job_id.0.clone(), format!("{artist} - {}", result.title));
                     let source = result.url.clone().or_else(|| Some(result.query.clone())).unwrap_or_default();
+                    pending_downloads.borrow_mut().push_back((
+                        source,
+                        destination.display().to_string(),
+                        format!("{artist} - {}", result.title),
+                    ));
+                    start_next_download(&state, &pending_downloads, &active_download, &job_labels, &ui);
+                }
+                "urls" => {
+                    let urls: Vec<String> = ui
+                        .get_url_input()
+                        .to_string()
+                        .lines()
+                        .map(str::trim)
+                        .filter(|line| !line.is_empty())
+                        .map(str::to_owned)
+                        .collect();
+                    if urls.is_empty() {
+                        ui.set_download_status("Paste at least one URL".into());
+                        return;
+                    }
+                    let Some(directory) = directory else {
+                        eprintln!("[luno-native] playlist {} has no folder", playlist_id.0);
+                        return;
+                    };
                     let envelope = CommandEnvelope {
                         version: CONTRACT_VERSION,
-                        request_id: "native-start-download".into(),
-                        command: Command::StartDownload {
-                            job_id,
-                            destination: destination.display().to_string(),
-                            helper: bin_dir.join("luno-download-helper").display().to_string(),
-                            source,
-                        },
+                        request_id: "native-queue-urls".into(),
+                        command: Command::QueueUrls { urls },
                     };
-                    if let Err(error) = state.dispatch(envelope) {
-                        eprintln!("[luno-native] download start failed: {}", error.message);
+                    let accepted: Vec<String> = match state.dispatch(envelope) {
+                        Ok(value) => value
+                            .get("accepted")
+                            .and_then(|accepted| accepted.as_array())
+                            .map(|accepted| accepted.iter().filter_map(|url| url.as_str().map(str::to_owned)).collect())
+                            .unwrap_or_default(),
+                        Err(error) => {
+                            ui.set_download_status(error.message.as_str().into());
+                            return;
+                        }
+                    };
+                    if accepted.is_empty() {
+                        ui.set_download_status("No valid http(s) URLs".into());
+                        return;
                     }
+                    {
+                        let mut queue = pending_downloads.borrow_mut();
+                        for (index, url) in accepted.iter().enumerate() {
+                            let filename = app::url_download_filename(url, index);
+                            queue.push_back((
+                                url.clone(),
+                                std::path::Path::new(&directory).join(&filename).display().to_string(),
+                                filename,
+                            ));
+                        }
+                    }
+                    start_next_download(&state, &pending_downloads, &active_download, &job_labels, &ui);
+                }
+                "csv" => {
+                    let rows = app::parse_csv(&ui.get_csv_input().to_string());
+                    if rows.is_empty() {
+                        ui.set_download_status("No usable rows in this CSV".into());
+                        return;
+                    }
+                    let Some(directory) = directory else {
+                        eprintln!("[luno-native] playlist {} has no folder", playlist_id.0);
+                        return;
+                    };
+                    let mut queued = 0usize;
+                    {
+                        let mut queue = pending_downloads.borrow_mut();
+                        for row in &rows {
+                            let Some(source) = app::csv_source(row) else { continue };
+                            let filename = app::download_filename(row.artist.as_deref().unwrap_or(""), &row.title);
+                            let label = match row.artist.as_deref() {
+                                Some(artist) if !artist.is_empty() => format!("{artist} - {}", row.title),
+                                _ => row.title.clone(),
+                            };
+                            queue.push_back((
+                                source,
+                                std::path::Path::new(&directory).join(&filename).display().to_string(),
+                                label,
+                            ));
+                            queued += 1;
+                        }
+                    }
+                    ui.set_download_status(format!("Queued {queued} CSV rows").as_str().into());
+                    start_next_download(&state, &pending_downloads, &active_download, &job_labels, &ui);
                 }
                 _ => app::transport(
                     &state,

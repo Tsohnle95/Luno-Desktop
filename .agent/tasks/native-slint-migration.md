@@ -293,7 +293,14 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
 
 ### Phase 6 — Release, CI, deprecation
 
-- [ ] P6.1 Packaging per OS + signing/notarization; update mechanism.
+- [~] P6.1 Packaging per OS + signing/notarization; update mechanism.
+  *macOS dev bundle done*: `scripts/package-native-app.sh` assembles
+  `dist-native/Luno Native.app` (release binary + pinned managed binaries +
+  icon), identifier `com.ty.luno.native` so it coexists with the Tauri app,
+  ad-hoc signed and verified. Headless smoke from inside the bundle scans
+  4,317 tracks using `Contents/Resources/bin` (bundle-first discovery).
+  Developer ID signing/notarization, Windows/Linux packaging and the update
+  path remain (P6.2+).
 - [ ] P6.2 CI matrix (macOS/Windows/Linux, Rust stable) + memory regression job.
 - [ ] P6.3 Bundle verification scripts per OS.
 - [ ] P6.4 Docs updated (AGENTS router, module docs, release/verification).
@@ -493,6 +500,11 @@ Format: `date | item | evidence`. Append only.
   stub is deleted. macOS: 316 engine tests + 28 native tests + Tauri shell
   check green. Windows/Linux runtime output awaits CI/real hardware; Linux CI
   installs `libasound2-dev`.
+- 2026-11-24 | P6.1 macOS bundle | `package-native-app.sh` builds and signs
+  `dist-native/Luno Native.app` (146 MB with the pinned media binaries),
+  identifier `com.ty.luno.native`, ad-hoc signature verified; bundled
+  headless self-check passes and resolves `Contents/Resources/bin` first
+  (managed-binary discovery reordered bundle-first; yt-dlp worker configured).
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

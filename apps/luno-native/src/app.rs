@@ -278,7 +278,10 @@ pub fn bootstrap(music_root: Option<PathBuf>) -> Result<Arc<AppState>, String> {
         let video_root = std::env::var_os("LUNO_VIDEO_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| app_data_dir().unwrap_or_else(std::env::temp_dir).join("videos"));
-        state.set_video_runtime(video_root, Some(dir.join("yt-dlp")), Some(dir));
+        state.set_video_runtime(video_root, Some(dir.join("yt-dlp")), Some(dir.clone()));
+        // One long-lived yt-dlp worker (same as the Tauri shell) keeps video
+        // staging from paying the multi-second CLI startup per request.
+        luno_core::process::ytdlp_worker::configure(luno_core::process::ytdlp_worker::YtdlpWorker::discover(Some(&dir)));
     }
     if let Some(dir) = app_data_dir() {
         if let Some(key) = load_discovery_key(&dir) {
@@ -359,12 +362,13 @@ pub fn managed_bin_dir() -> Option<PathBuf> {
     if let Some(explicit) = std::env::var_os("LUNO_BIN_DIR") {
         candidates.push(PathBuf::from(explicit));
     }
-    candidates.push(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/resources/bin"));
+    // A packaged app must use its OWN resources; the repo path is a dev fallback.
     if let Ok(executable) = std::env::current_exe() {
         if let Some(macos) = executable.parent() {
             candidates.push(macos.join("../Resources/bin"));
         }
     }
+    candidates.push(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/resources/bin"));
     candidates
         .into_iter()
         .find(|dir| dir.join("luno-download-helper").is_file())

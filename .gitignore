@@ -12,6 +12,7 @@ env/
 # Build outputs
 build/
 dist/
+dist-native/
 node_modules/
 src-tauri/target/
 apps/luno-native/target/
