@@ -226,16 +226,20 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   `JobUpdated` events render state + progress, and completion triggers the
   engine rescan (library refreshes through the snapshot loop).
   CSV/URL queue/playlist sync + retries/cancel UI remain (A5b).
-- [~] A6 Video: song-page video, two-tier staging, fullscreen, PiP if kept,
-  long-upload policy, bounded store.
+- [x] A6 Video: song-page video, two-tier staging, fullscreen, PiP if kept,
+  long-upload policy, bounded store. (PiP not carried over; the web shell had
+  none either. HD-upgrade hot swap deferred to A6c.)
   *Slice done*: `set_video_runtime` in bootstrap (store + yt-dlp/ffmpeg,
   `LUNO_VIDEO_DIR` override), Video toggle stages the current track
   (`SetVideoMode` + `VideoStage`), `VideoState` drives staging progress /
   Ready / Unavailable, and a native FFmpeg frame decoder renders 480x270 RGBA
   frames into a Slint image at 12 fps (video audio ignored — the engine owns
   playback, matching the web shell's muted <video>).
-  Remaining (A6b): frame/position sync, pause/resume of the decoder, seek,
-  fullscreen, and the upgrade-revision hot swap.
+  A6b done: the decoder starts at the audible position (`-ss`), restarts on a
+  >2 s drift (seek/stall), stops while paused (frame kept), resumes on play,
+  and restarts on track change; Fullscreen overlay + `VideoFullscreen` wired.
+  Only the HD-upgrade revision hot swap remains (the decoder keeps the old
+  inode until the next restart, which is harmless).
 - [~] A7 Settings: music root, volume, auto-discovery, video mode, YouTube
   cookies, sleep timer, artwork manager, error log.
   *Slice done*: in-app settings route prefilled from `$HOME/.luno_config.json`
@@ -436,6 +440,11 @@ Format: `date | item | evidence`. Append only.
   evidence: `video check: staged .../current-GU2PAYSDEMg.mp4` + `decoded
   518400 bytes`. 22 native tests (incl. a real clip decode). Sync/fullscreen
   remain (A6b).
+- 2026-11-24 | A6b done | video follows audio: `-ss` start at the audible
+  position, restart on >2 s drift, stop while paused (frame retained), resume
+  on play, restart on track change; fullscreen overlay + `VideoFullscreen`.
+  23 native tests; live re-check `staged …GU2PAYSDEMg.mp4` + `decoded 518400
+  bytes`.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

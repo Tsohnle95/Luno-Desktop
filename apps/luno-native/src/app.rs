@@ -436,6 +436,17 @@ pub fn preview_seeds(recommendations: &[Recommendation]) -> Vec<luno_core::contr
         .collect()
 }
 
+/// Estimated video position from the decoder's start offset and wall clock.
+pub fn estimate_video_position(start_ms: u64, elapsed_ms: u64) -> u64 {
+    start_ms.saturating_add(elapsed_ms)
+}
+
+/// Restart the decoder when the picture and the audio disagree by more than
+/// two seconds (a seek, a long stall, or a stale decode).
+pub fn should_resync(estimated_ms: u64, audible_ms: u64) -> bool {
+    estimated_ms.abs_diff(audible_ms) > 2_000
+}
+
 /// Human-readable Discover-mode status from the engine snapshot.
 pub fn discover_status(enabled: bool, ready: usize, window: usize, queued: usize) -> String {
     if !enabled {
@@ -739,6 +750,15 @@ mod tests {
         assert_eq!(download_filename("..", "../../escape"), ".. - ..-..-escape.m4a");
         assert!(!download_filename("A", "B\nC").contains('\n'), "control characters are stripped");
         assert_eq!(download_filename("", ""), "download.m4a");
+    }
+
+    #[test]
+    fn video_sync_restarts_only_on_real_drift() {
+        assert_eq!(estimate_video_position(1_000, 500), 1_500);
+        assert_eq!(estimate_video_position(0, 0), 0);
+        assert!(!should_resync(1_500, 1_800), "small drift is tolerated");
+        assert!(should_resync(1_500, 5_000), "a seek forces a restart");
+        assert!(should_resync(6_000, 1_000), "a jump back forces a restart");
     }
 
     #[test]

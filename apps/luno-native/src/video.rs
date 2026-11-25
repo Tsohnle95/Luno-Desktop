@@ -28,12 +28,16 @@ pub struct FrameSource {
 }
 
 impl FrameSource {
-    pub fn spawn(ffmpeg: &Path, video: &Path) -> Result<Self, String> {
+    /// Starts decoding at `start_ms` (fast input seek). Callers restart the
+    /// decoder rather than seeking it, so pause/resume/seek stay simple.
+    pub fn spawn(ffmpeg: &Path, video: &Path, start_ms: u64) -> Result<Self, String> {
         let filter = format!(
             "fps={FRAME_FPS},scale={FRAME_WIDTH}:{FRAME_HEIGHT}:force_original_aspect_ratio=decrease,pad={FRAME_WIDTH}:{FRAME_HEIGHT}:(ow-iw)/2:(oh-ih)/2"
         );
         let mut child = Command::new(ffmpeg)
-            .args(["-v", "error", "-re", "-i"])
+            .args(["-v", "error", "-re"])
+            .args(["-ss", &format!("{:.3}", start_ms as f64 / 1000.0)])
+            .arg("-i")
             .arg(video)
             .args(["-vf", &filter, "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
             .stdout(Stdio::piped())
@@ -120,7 +124,7 @@ mod tests {
         assert!(status.success(), "test clip encodes");
         assert!(clip.is_file());
 
-        let mut source = FrameSource::spawn(&ffmpeg, &clip).expect("decoder starts");
+        let mut source = FrameSource::spawn(&ffmpeg, &clip, 0).expect("decoder starts");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut frame = None;
         while std::time::Instant::now() < deadline {
