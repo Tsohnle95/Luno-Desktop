@@ -17,6 +17,13 @@ export struct ScopeRow {
     count: int,
 }
 
+export struct RecRow {
+    artist: string,
+    title: string,
+    key: string,
+    score: string,
+}
+
 export struct QueueRow {
     id: string,
     title: string,
@@ -102,6 +109,8 @@ export component MainWindow inherits Window {
     in property <[TrackRow]> tracks: [];
     in property <[ScopeRow]> scopes: [];
     in property <[QueueRow]> queue-rows: [];
+    in property <[RecRow]> recommendations: [];
+    in property <string> discover-status: "";
     in-out property <bool> queue-visible: false;
     in-out property <string> scope-id: "all";
     in property <string> scope-name: "All Music";
@@ -117,7 +126,7 @@ export component MainWindow inherits Window {
     // "" | "create" | "delete" | "add"
     in-out property <string> dialog: "";
     in-out property <string> dialog-title: "";
-    in-out property <string> dialog-track: "";
+    in-out property <string> dialog-detail: "";
     in-out property <string> dialog-target: "";
     in-out property <string> name-input: "";
     in property <[ScopeRow]> playlists: [];
@@ -144,7 +153,8 @@ export component MainWindow inherits Window {
     callback menu-action(string, string);
     callback submit-name(string);
     callback confirm-delete(string);
-    callback pick-playlist(string, string);
+    callback pick-playlist(string, string, string);
+    callback refresh-discover();
     callback search(string);
     callback apply-settings();
     callback close-settings();
@@ -252,6 +262,14 @@ export component MainWindow inherits Window {
                             clicked => { root.queue-visible = !root.queue-visible; }
                         }
                         Button {
+                            text: "Library";
+                            clicked => { root.route = "library"; }
+                        }
+                        Button {
+                            text: "Discover";
+                            clicked => { root.route = "discover"; root.refresh-discover(); }
+                        }
+                        Button {
                             text: "Settings";
                             clicked => { root.route = "settings"; }
                         }
@@ -331,6 +349,71 @@ export component MainWindow inherits Window {
                                 }
                                 TouchArea {
                                     clicked => { root.toggle-favorite(row.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Discover pane
+                if root.route == "discover" : Rectangle {
+                    background: #121212;
+                    VerticalLayout {
+                        padding-left: 28px;
+                        padding-right: 28px;
+                        padding-top: 20px;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text {
+                                text: "Discover";
+                                color: #ffffff;
+                                font-size: 20px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: root.discover-status;
+                                color: #b3b3b3;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Button {
+                                text: "Refresh for current track";
+                                clicked => { root.refresh-discover(); }
+                            }
+                        }
+                        ListView {
+                            for rec in root.recommendations : Rectangle {
+                                height: 56px;
+                                background: rec-hover.has-hover ? #232323 : transparent;
+                                rec-hover := TouchArea { }
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 12px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 2px;
+                                        Text { text: rec.title; color: #ffffff; font-size: 14px; overflow: elide; }
+                                        Text { text: rec.artist; color: #b3b3b3; font-size: 11px; overflow: elide; }
+                                    }
+                                    Text {
+                                        text: rec.score;
+                                        color: #535353;
+                                        font-size: 11px;
+                                        width: 60px;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
+                                    Button {
+                                        text: "Save";
+                                        clicked => {
+                                            root.dialog = "save";
+                                            root.dialog-title = rec.title;
+                                            root.dialog-detail = rec.key;
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -564,7 +647,7 @@ export component MainWindow inherits Window {
                             clicked => {
                                 root.dialog = "add";
                                 root.dialog-title = root.menu-title;
-                                root.dialog-track = root.menu-track;
+                                root.dialog-detail = root.menu-track;
                                 root.menu-track = "";
                             }
                         }
@@ -631,10 +714,10 @@ export component MainWindow inherits Window {
                             text: "Delete playlist";
                             clicked => { root.confirm-delete(root.dialog-target); root.dialog = ""; }
                         }
-                        if root.dialog == "add" : ListView {
+                        if root.dialog == "add" || root.dialog == "save" : ListView {
                             for playlist in root.playlists : Button {
                                 text: playlist.name;
-                                clicked => { root.pick-playlist(playlist.id, root.dialog-track); root.dialog = ""; }
+                                clicked => { root.pick-playlist(playlist.id, root.dialog-detail, root.dialog); root.dialog = ""; }
                             }
                         }
                         Button {

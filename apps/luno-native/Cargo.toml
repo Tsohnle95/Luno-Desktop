@@ -20,6 +20,7 @@ luno-core = { path = "../../crates/luno-core" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 unicode-normalization = "0.1"
 serde_json = "1"
+serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 # Headless platform so UI wiring is testable without a display (CI-safe).

@@ -118,6 +118,35 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             println!("artwork: {decoded}/{sample} first rows decoded ({bytes_total} raw bytes)");
         }
+        // Optional live check of the Discover path (Last.fm key + network).
+        if std::env::args().any(|arg| arg == "--discover") {
+            let args: Vec<String> = std::env::args().collect();
+            let value_of = |flag: &str| args.iter().position(|arg| arg == flag).and_then(|index| args.get(index + 1).cloned());
+            let (artist, title) = match (value_of("--discover-artist"), value_of("--discover-title")) {
+                (Some(artist), Some(title)) => (artist, title),
+                _ => match snapshot.tracks.first() {
+                    Some(first) => (first.artist.clone().unwrap_or_default(), first.title.clone()),
+                    None => (String::new(), String::new()),
+                },
+            };
+            if !title.is_empty() {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "self-check-discover".into(),
+                    command: Command::Discover { artist: artist.clone(), title: title.clone(), limit: 5 },
+                };
+                match state.dispatch(envelope) {
+                    Ok(value) => {
+                        let count = value.as_array().map(Vec::len).unwrap_or(0);
+                        println!("discover: {count} recommendations for {title} — {artist}");
+                        if let Some(item) = value.as_array().and_then(|items| items.first()) {
+                            println!("first rec: {item}");
+                        }
+                    }
+                    Err(error) => println!("discover failed: {}", error.message),
+                }
+            }
+        }
         return Ok(());
     }
 
@@ -273,14 +302,15 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let state = state.clone();
-        ui.on_pick_playlist(move |playlist_id, track_id| {
-            app::transport(
-                &state,
-                Command::AddTracksToPlaylist {
-                    track_ids: vec![TrackId(track_id.to_string())],
-                    playlist_id: PlaylistId(playlist_id.to_string()),
-                },
-            );
+        ui.on_pick_playlist(move |playlist_id, detail, mode| {
+            let playlist_id = PlaylistId(playlist_id.to_string());
+            match mode.as_str() {
+                "save" => app::transport(&state, Command::Save { key: TrackId(detail.to_string()), playlist_id }),
+                _ => app::transport(
+                    &state,
+                    Command::AddTracksToPlaylist { track_ids: vec![TrackId(detail.to_string())], playlist_id },
+                ),
+            }
         });
     }
     // Queue row click: play that queue position within the live queue.
@@ -390,6 +420,60 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    // Discover: fetch recommendations for the audible track off the UI thread,
+    // then publish them back on the Slint event loop.
+    let current_track: Rc<RefCell<Option<TrackId>>> = Rc::new(RefCell::new(None));
+    {
+        let state = state.clone();
+        let metadata = metadata.clone();
+        let current_track = current_track.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_refresh_discover(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let Some(track_id) = current_track.borrow().clone() else {
+                ui.set_discover_status("Play a track first".into());
+                return;
+            };
+            let Some(meta) = metadata.borrow().get(&track_id.0).cloned() else {
+                ui.set_discover_status("Track metadata is unavailable".into());
+                return;
+            };
+            ui.set_discover_status("Searching Last.fm…".into());
+            let state = state.clone();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-discover".into(),
+                    command: Command::Discover { artist: meta.artist, title: meta.title, limit: 20 },
+                };
+                let result = state.dispatch(envelope);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match result {
+                        Ok(value) => match serde_json::from_value::<Vec<app::Recommendation>>(value) {
+                            Ok(items) => {
+                                let rows: Vec<RecRow> = items
+                                    .iter()
+                                    .map(|item| RecRow {
+                                        artist: item.artist.clone().into(),
+                                        title: item.title.clone().into(),
+                                        key: app::preview_key(&item.artist, &item.title).into(),
+                                        score: format!("{:.0}%", item.match_score * 100.0).into(),
+                                    })
+                                    .collect();
+                                ui.set_recommendations(Rc::new(slint::VecModel::from(rows)).into());
+                                ui.set_discover_status(format!("{} recommendations", items.len()).as_str().into());
+                            }
+                            Err(error) => ui.set_discover_status(format!("Bad discovery payload: {error}").as_str().into()),
+                        },
+                        Err(error) => ui.set_discover_status(error.message.as_str().into()),
+                    }
+                });
+            });
+        });
+    }
+
     // macOS media keys: hardware/Control Center transport routes into the
     // engine's status-aware handler; Now Playing metadata is published by the
     // pump below.
@@ -408,6 +492,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let queue_ids = queue_ids.clone();
         let queue_model = queue_model.clone();
         let last_current = last_current.clone();
+        let current_track = current_track.clone();
         let media_state: Rc<RefCell<Option<(String, bool, u64)>>> = Rc::new(RefCell::new(None));
         let duration_ms = duration_ms.clone();
         let snapshot = snapshot.clone();
@@ -426,6 +511,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 match &envelope.event {
                     Event::PlaybackSnapshot { snapshot: playback } => {
                         if let Some(id) = &playback.audible_track_id {
+                            *current_track.borrow_mut() = Some(id.clone());
                             if let Some(meta) = metadata.borrow().get(&id.0) {
                                 ui.set_now_playing(meta.title.as_str().into());
                             }
@@ -481,6 +567,19 @@ fn main() -> Result<(), slint::PlatformError> {
                                     })
                                     .collect::<Vec<_>>(),
                             );
+                        }
+                    }
+                    Event::SaveState { state: save } => {
+                        match save.state {
+                            luno_core::contracts::types::SaveStateKind::Saved => {
+                                let message = format!("Saved to {}", save.playlist_id.0);
+                                ui.set_discover_status(message.as_str().into());
+                            }
+                            luno_core::contracts::types::SaveStateKind::Failed => {
+                                let message = format!("Save failed: {}", save.error.clone().unwrap_or_default());
+                                ui.set_discover_status(message.as_str().into());
+                            }
+                            _ => {}
                         }
                     }
                     Event::LibrarySnapshot { snapshot: library } => {
@@ -667,9 +766,17 @@ mod tests {
 
         let added = Rc::new(RefCell::new(None::<(String, String)>));
         let recorded_add = added.clone();
-        ui.on_pick_playlist(move |playlist, track| *recorded_add.borrow_mut() = Some((playlist.to_string(), track.to_string())));
-        ui.invoke_pick_playlist("p".into(), "a".into());
-        assert_eq!(added.borrow().as_ref(), Some(&("p".to_string(), "a".to_string())));
+        ui.on_pick_playlist(move |playlist, detail, mode| *recorded_add.borrow_mut() = Some((playlist.to_string(), format!("{detail}/{mode}"))));
+        ui.invoke_pick_playlist("p".into(), "a".into(), "add".into());
+        assert_eq!(added.borrow().as_ref(), Some(&("p".to_string(), "a/add".to_string())));
+
+        ui.set_recommendations(Rc::new(slint::VecModel::from(vec![RecRow {
+            artist: "RecArtist".into(),
+            title: "RecSong".into(),
+            key: "RecArtist-RecSong".into(),
+            score: "90%".into(),
+        }])).into());
+        assert_eq!(ui.get_recommendations().row_count(), 1);
 
         let menu = Rc::new(RefCell::new(None::<(String, String)>));
         let recorded_menu = menu.clone();

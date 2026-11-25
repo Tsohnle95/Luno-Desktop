@@ -261,6 +261,11 @@ pub fn bootstrap(music_root: Option<PathBuf>) -> Result<Arc<AppState>, String> {
         }
     }
     let state = AppState::new(8);
+    if let Some(dir) = app_data_dir() {
+        if let Some(key) = load_discovery_key(&dir) {
+            state.set_discovery_key(Some(key));
+        }
+    }
     if let Some(home) = std::env::var_os("HOME") {
         let envelope = CommandEnvelope {
             version: CONTRACT_VERSION,
@@ -310,6 +315,44 @@ pub fn mmss(ms: u64) -> String {
     } else {
         format!("{minutes}:{seconds:02}")
     }
+}
+
+/// Per-OS application data directory. macOS matches the Tauri app so the
+/// native shell reads the same config, key and caches (Windows/Linux paths are
+/// provisional until P5.4).
+pub fn app_data_dir() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    #[cfg(target_os = "macos")]
+    {
+        Some(home.join("Library/Application Support/com.ty.luno"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Some(home.join(".luno"))
+    }
+}
+
+/// The Last.fm key the Tauri shell stores beside the app's data.
+pub fn load_discovery_key(dir: &std::path::Path) -> Option<String> {
+    let key = std::fs::read_to_string(dir.join("lastfm-key")).ok()?;
+    let key = key.trim().to_string();
+    (!key.is_empty()).then_some(key)
+}
+
+/// Canonical preview/save key for a recommendation, matching
+/// `previewKey()` in the web contracts and `PreviewAssetStore::safe_key`.
+pub fn preview_key(artist: &str, title: &str) -> String {
+    luno_core::preview::assets::safe_key(&format!("{}-{}", artist.trim(), title.trim())).unwrap_or_default()
+}
+
+/// One recommendation returned by the engine's Discover command.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct Recommendation {
+    pub artist: String,
+    pub title: String,
+    pub match_score: f64,
+    #[serde(default)]
+    pub artwork_url: Option<String>,
 }
 
 /// Preferences persisted in `$HOME/.luno_config.json` (the file the engine
@@ -597,6 +640,40 @@ mod tests {
         assert_eq!(rows_for_scope(&snapshot, "album:LP").len(), 2);
         assert_eq!(rows_for_scope(&snapshot, "unsorted").len(), 1);
         assert!(scopes(&snapshot).iter().any(|entry| entry.id == "album:LP" && entry.count == 2));
+    }
+
+    #[test]
+    fn recommendations_deserialize_from_the_engine_payload() {
+        let payload = serde_json::json!([
+            {"artist": "Bonobo", "title": "Kiara", "match_score": 0.75, "artwork_url": "https://img/x.jpg"},
+            {"artist": "Bonobo", "title": "Kong", "match_score": 1.0}
+        ]);
+        let items: Vec<Recommendation> = serde_json::from_value(payload).expect("engine payload parses");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].artist, "Bonobo");
+        assert!((items[0].match_score - 0.75).abs() < 1e-9);
+        assert_eq!(items[0].artwork_url.as_deref(), Some("https://img/x.jpg"));
+        assert!(items[1].artwork_url.is_none(), "artwork is optional");
+    }
+
+    #[test]
+    fn preview_keys_match_the_web_contract() {
+        assert_eq!(preview_key("Artist", "Song"), "Artist-Song");
+        assert_eq!(preview_key("  Björk ", "Jóga"), "Bj_rk-J_ga");
+        assert_eq!(preview_key("AC/DC", "T.N.T."), "AC_DC-T_N_T_");
+    }
+
+    #[test]
+    fn discovery_key_is_trimmed_and_empty_is_none() {
+        let dir = std::env::temp_dir().join(format!("luno-native-key-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(load_discovery_key(&dir), None);
+        std::fs::write(dir.join("lastfm-key"), b"  abc123  \n").unwrap();
+        assert_eq!(load_discovery_key(&dir).as_deref(), Some("abc123"));
+        std::fs::write(dir.join("lastfm-key"), b"   ").unwrap();
+        assert_eq!(load_discovery_key(&dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

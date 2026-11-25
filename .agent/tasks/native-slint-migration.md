@@ -210,8 +210,14 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   snapshot rebuilds the sidebar, titles/lookup and the visible scope. Engine
   contract has no rename/remove-track commands (web parity has none), so those
   are not pending work. Artwork menu/missing-art search still open (A3b).
-- [ ] A4 Discovery: Last.fm key, recommendations, previews, save-to-playlist
+- [~] A4 Discovery: Last.fm key, recommendations, previews, save-to-playlist
   (download pipeline), Discover mode.
+  *Slice done*: Last.fm key loaded from the app-data `lastfm-key` file during
+  bootstrap; Discover route fetches recommendations for the audible track off
+  the UI thread (`Command::Discover`, canonical `preview_key`), lists
+  title/artist/score, and Save opens the playlist picker → `Command::Save`
+  (durable download path). `SaveState` events surface Saved/Failed status.
+  Previews (tap/next audio) and Discover mode remain (A4b).
 - [ ] A5 Downloader: single/CSV/URL queue/playlist sync, progress, retries,
   errors, markers, duplicate handling, transfer of results.
 - [ ] A6 Video: song-page video, two-tier staging, fullscreen, PiP if kept,
@@ -374,6 +380,10 @@ Format: `date | item | evidence`. Append only.
   the live config with safe defaults (media keys on). Apply persists and
   live-applies root/volume/video mode; 15 native tests green (preferences +
   settings callbacks). Headless peak 55.3 MB.
+- 2026-11-24 | A4 slice | Discover route + recommendations list + save-to-
+  playlist picker. Live evidence from the native binary: 4 recommendations
+  for Bonobo — Kong (and 0 for an obscure first track, matching Last.fm's
+  data). 18 native tests (payload parsing, preview-key parity, callbacks).
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
