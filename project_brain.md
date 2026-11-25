@@ -30,7 +30,7 @@ Python/Android brain is preserved at
 ## Repository map
 
 ```text
-├── src/                         # React application and typed frontend bridge
+├── src/                         # React shell (legacy; parity reference) + typed bridge
 │   ├── app/                     # shell, bridge, and smoke probes
 │   ├── components/              # reusable player/library/download UI
 │   ├── state/                   # frontend projections and bounded caches
@@ -39,11 +39,12 @@ Python/Android brain is preserved at
 │   └── test/                    # Vitest component, bridge, and smoke tests
 ├── crates/luno-core/            # Rust engine: library, playback, downloads,
 │   └── src/                     # discovery, video, transfer (Tauri-free)
-├── src-tauri/                   # Tauri 2 shell for the React frontend
+├── src-tauri/                   # Tauri 2 shell for the React frontend (retired at cutover)
 │   ├── src/main.rs              # command/event bridge and webview protocol
 │   ├── resources/bin/           # managed helper and provisioned binaries
 │   └── tauri.conf.json          # product, identifier, bundle resources
-├── apps/luno-native/            # native Slint shell (migration in progress)
+├── apps/luno-native/            # native Slint shell (migration target)
+├── crates/luno-download-helper/ # native download helper (same contract as the script)
 ├── contracts/library-export/v1/ # language-neutral transfer schema and fixtures
 ├── release/                     # pinned binary manifest and notices
 ├── release-input/               # reviewed local binary input for provisioning
@@ -60,8 +61,19 @@ Python/Android brain is preserved at
 
 `crates/luno-core/src/state.rs` owns `AppState` (session state, library roots,
 event publication, playback queue, task registry, settings, migration,
-download jobs, discovery, preview, artwork, video) and
-`src-tauri/src/main.rs` creates the Tauri command boundary over it.
+download jobs, discovery, preview, artwork, video). It is the single engine and
+is Tauri-free: `crates/luno-core` carries no `tauri` dependency.
+
+Two shells dispatch the same typed `Command`/`Event` boundary over it:
+
+- `src-tauri/src/main.rs` — the Tauri 2 + React shell. It is the shipped app
+  today and the parity reference; it is retired in the cutover release
+  (`docs/decisions/native-shell-cutover.md`). JSON appears only at this
+  boundary/mobile contract edge, never inside the engine.
+- `apps/luno-native/` — the native Slint shell and migration target. It
+  dispatches typed commands directly (no JSON), renders from `Event` payloads,
+  keeps heavy work off the UI thread, and uses the same `com.ty.luno` data
+  directory (settings, key, caches) as the Tauri app.
 the session state, configured library roots, event publication, playback queue,
 task registry, settings, migration status, download jobs, discovery, preview,
 artwork, and video state. Synchronous work is dispatched through the existing
@@ -98,6 +110,32 @@ The transfer codec implements `luno.library.export` v1. Manifests are
 versioned, path-free, strictly validated, and merged additively. Fixtures in
 `contracts/library-export/v1/` are part of the compatibility contract with
 Luno Mobile and must remain identical in both repositories.
+
+## Native shell (migration target)
+
+`apps/luno-native` is a single binary over `luno-core` with a declarative Slint
+UI (`ui/main.slint`, compiled by `slint-build`). It owns no library, queue or
+download policy: it renders snapshots and dispatches commands. Heavy work
+(scan, search, downloads, provider lookups, artwork search, transfers) runs on
+worker threads and publishes back with `slint::invoke_from_event_loop`; models
+are swapped whole rather than mutated per row.
+
+Memory is bounded by construction: raw artwork bytes are decoded into a byte
+budget (`ArtworkTextures`, 32 MiB) instead of base64/data URLs, the artwork
+cache in the engine is a 24 MiB LRU, and video is decoded by the bundled FFmpeg
+into a single 480x270 RGBA frame at 12 fps rather than decoded in-process.
+
+Headless probes (`--self-check` plus opt-in `--discover`, `--preview-prepare`,
+`--video-check`, `--download-check`, `--artwork-check`, `--transfer-export`,
+`--collection`, `--search`) exercise the engine wiring without a window; live
+GUI appearance, device playback and the memory budgets remain owner-run
+(`scripts/bench-memory.sh`, P0.4/P0.7).
+
+`scripts/package-native-app.sh` builds the macOS development bundle
+(`com.ty.luno.native`, ad-hoc signed, pinned managed binaries, bundled-first
+resource discovery); `scripts/package-native-portable.sh` assembles
+Windows/Linux layouts, and `scripts/verify-native-binaries.sh` fails closed on
+unprovisioned or unpinned binaries.
 
 ## Persistence and migration
 

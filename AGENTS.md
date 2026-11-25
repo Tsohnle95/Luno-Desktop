@@ -1,11 +1,13 @@
 # AGENTS.md — Luno Desktop Agent Entry Point
 
-Luno Desktop is a desktop music app: React + TypeScript + Vite frontend in
-`src/` talking to a Rust runtime in `src-tauri/` through a typed
-command/event bridge (Tauri 2). Rust owns library, playback, downloads,
-discovery, artwork, video, persistence, and migration. Stable app
-identifier: `com.ty.luno`. Audio output is normalized to 44.1 kHz through
-the reviewed FFmpeg path.
+Luno Desktop is a desktop music app: the Rust engine `crates/luno-core` owns
+library, playback, downloads, discovery, artwork, video, persistence and
+migration. Two shells sit on it: the legacy React + TypeScript + Vite shell in
+`src/` through the Tauri 2 bridge in `src-tauri/`, and the native Slint shell
+in `apps/luno-native/` (the migration target; see
+`docs/decisions/native-shell-cutover.md`). Stable app identifier:
+`com.ty.luno`. Audio output is normalized to 44.1 kHz through the reviewed
+FFmpeg path.
 
 ## Start here
 
@@ -27,6 +29,8 @@ npm run typecheck
 npm test                                   # vitest: src/test/**
 npm run verify                             # typecheck + tests + docs check
 cargo test --manifest-path crates/luno-core/Cargo.toml
+cargo test --manifest-path apps/luno-native/Cargo.toml
+cargo test --manifest-path crates/luno-download-helper/Cargo.toml
 npm run build                              # tsc + vite build
 npx tauri build                            # production bundle (macOS)
 ./scripts/verify-desktop-bundle.sh "src-tauri/target/release/bundle/macos/Luno Desktop.app"
@@ -43,7 +47,9 @@ signing/notarization verify only in CI.
 | Area | Implementation | Responsibility |
 |---|---|---|
 | Bridge + contracts | `src/shared/contracts.ts`, `src/app/bridge.ts`, `crates/luno-core/src/contracts/`, `crates/luno-core/src/state.rs`, `src-tauri/src/main.rs` | Typed commands/events, AppState dispatch, transfer v1 codec |
-| Frontend | `src/app/`, `src/views/`, `src/components/`, `src/state/` | Shell/routes, views, projections, bounded caches |
+| Frontend (React, legacy) | `src/app/`, `src/views/`, `src/components/`, `src/state/` | Shell/routes, views, projections, bounded caches |
+| Native shell (target) | `apps/luno-native/ui/main.slint`, `apps/luno-native/src/app.rs` | Slint UI, command dispatch, artwork textures, headless probes |
+| Native download helper | `crates/luno-download-helper/` | Cross-platform replacement for the POSIX shell helper |
 | Library + persistence | `crates/luno-core/src/library/`, `crates/luno-core/src/persistence/`, `crates/luno-core/src/migration/`, `crates/luno-core/src/domain/` | Scanning, identity keys, mutations, artwork, compat readers |
 | Playback + video | `crates/luno-core/src/playback/`, `crates/luno-core/src/video/`, `crates/luno-core/src/media_keys.rs`, `crates/luno-core/src/platform/` | Queue policy, clock, audio backend, video pipeline, media keys |
 | Downloads + discovery | `crates/luno-core/src/download/`, `crates/luno-core/src/discovery/`, `crates/luno-core/src/preview/`, `crates/luno-core/src/process/`, `crates/luno-core/src/runtime/` | Downloader, recommendations, previews, managed binaries, tasks |
@@ -96,12 +102,13 @@ continue from known-good state.
 
 ## Architecture summary
 
-The React frontend renders snapshots and sends typed commands; it never
-recreates backend policy. `AppState` in `crates/luno-core/src/state.rs` owns session state and
-dispatches every command through a blocking-worker boundary so the
-Tauri/UI thread stays responsive; results return as versioned event
-envelopes over `backend-event`. Library scans derive stable media keys
-from filename metadata and publish generation-guarded snapshots. Playback
+Both shells render snapshots and send typed commands; neither recreates
+backend policy. `AppState` in `crates/luno-core/src/state.rs` owns session
+state and dispatches every command through a blocking-worker boundary so the UI
+thread stays responsive. The Tauri shell receives versioned event envelopes over `backend-event`; the
+native shell consumes typed `Event`s directly (no JSON). Library scans derive
+stable media keys from filename metadata and publish generation-guarded
+snapshots. Playback
 owns the authoritative queue and clock. Downloads promote atomically
 inside the library root via the bundled helper. The only cross-repository
 contract is the path-free `luno.library.export` v1 manifest shared with

@@ -5,6 +5,13 @@ route views, reusable components, and frontend state projections. It owns
 what the UI renders and how it talks to the backend — never backend
 policy.
 
+Migration note: this document owns the **React/Tauri shell**, which remains the
+shipped parity reference until the cutover. The migration target is the native
+Slint shell in `apps/luno-native/` (architecture in `project_brain.md`
+"Native shell (migration target)"; cutover in
+`docs/decisions/native-shell-cutover.md`). The 56 px virtual-list row contract
+and the "UI never owns backend policy" rule apply to both shells.
+
 ## What this owns
 
 - `Shell.tsx` route selection and command orchestration.
