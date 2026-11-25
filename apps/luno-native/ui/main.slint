@@ -24,6 +24,10 @@ export struct SearchRow {
     index: int,
 }
 
+export struct ErrorRow {
+    message: string,
+}
+
 export struct JobRow {
     id: string,
     label: string,
@@ -129,6 +133,7 @@ export component MainWindow inherits Window {
     in property <[RecRow]> recommendations: [];
     in property <[SearchRow]> search-results: [];
     in property <[JobRow]> jobs: [];
+    in property <[ErrorRow]> errors: [];
     in-out property <string> download-query: "";
     in property <string> download-status: "";
     in property <string> discover-status: "";
@@ -163,6 +168,7 @@ export component MainWindow inherits Window {
     in-out property <string> search-input: "";
     in-out property <string> route: "library";
     in-out property <string> music-root: "";
+    in-out property <string> cookie-browser: "";
     in-out property <bool> auto-discovery: false;
     in-out property <bool> global-keys: true;
     in-out property <bool> video-mode: false;
@@ -192,6 +198,7 @@ export component MainWindow inherits Window {
     callback toggle-video-fullscreen();
     callback cancel-job(string);
     callback retry-job(string);
+    callback clear-errors();
     callback transfer-export();
     callback transfer-preview();
     callback transfer-apply();
@@ -323,6 +330,10 @@ export component MainWindow inherits Window {
                         Button {
                             text: "Transfer";
                             clicked => { root.route = "transfer"; }
+                        }
+                        Button {
+                            text: "Errors";
+                            clicked => { root.route = "errors"; }
                         }
                         Button {
                             text: "Settings";
@@ -613,6 +624,43 @@ export component MainWindow inherits Window {
                     }
                 }
 
+                // Error log pane (engine errors reported to the shell).
+                if root.route == "errors" : Rectangle {
+                    background: #121212;
+                    VerticalLayout {
+                        padding-left: 28px;
+                        padding-right: 28px;
+                        padding-top: 20px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text {
+                                text: "Errors";
+                                color: #ffffff;
+                                font-size: 20px;
+                                font-weight: 700;
+                                horizontal-stretch: 1;
+                            }
+                            Button { text: "Clear"; clicked => { root.clear-errors(); } }
+                        }
+                        ListView {
+                            for entry in root.errors : Rectangle {
+                                height: 36px;
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    Text {
+                                        text: entry.message;
+                                        color: #f59e0b;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Transfer pane (path-free v1 manifest)
                 if root.route == "transfer" : Rectangle {
                     background: #121212;
@@ -717,6 +765,21 @@ export component MainWindow inherits Window {
                             CheckBox {
                                 checked: root.video-mode;
                                 toggled => { root.video-mode = self.checked; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text { text: "YouTube cookies browser"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
+                            LineEdit {
+                                width: 240px;
+                                text <=> root.cookie-browser;
+                                placeholder-text: "chrome / firefox / none";
+                            }
+                            Text {
+                                text: "empty = unchanged";
+                                color: #535353;
+                                font-size: 11px;
+                                vertical-alignment: center;
                             }
                         }
                         HorizontalLayout {

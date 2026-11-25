@@ -250,7 +250,9 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   through `SaveSettings` (merge semantics, favorites preserved by the engine),
   then live-applies `RegisterRoot` + rescan, `SetVolume`, `SetVideoMode`; the
   media-keys toggle is live-applied by `save_settings`.
-  Cookies browser, sleep timer, artwork manager and error log remain (A7b).
+  A7b partial: YouTube cookies-browser preference (empty = unchanged, `none`
+  clears) and an in-memory error log (bounded 200 entries, engine `Error`
+  events, Clear). Sleep timer and the artwork manager remain (A7c).
 - [~] A8 Transfer: export/import v1, drag/drop destination, round-trip with
   Luno Mobile contract fixtures.
   *UI done*: Transfer route (manifest editor, destination, Export/Preview/
@@ -452,6 +454,9 @@ Format: `date | item | evidence`. Append only.
   labels, Cancel/Retry controls wired to `CancelJob`/`RetryDownload`;
   `job_detail`/`job_terminal`/`job_retryable` helpers unit-tested. 24 native
   tests.
+- 2026-11-24 | A7b partial | cookies-browser setting plumbed through
+  `SaveSettings` (`cookie_browser_choice` semantics tested) and an error-log
+  route fed by `Event::Error` (cap 200, Clear). 24 native tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

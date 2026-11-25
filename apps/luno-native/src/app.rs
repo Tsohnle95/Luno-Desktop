@@ -493,11 +493,19 @@ pub struct Preferences {
     pub auto_discovery: bool,
     pub global_keys: bool,
     pub video_mode: bool,
+    pub youtube_cookies_browser: Option<String>,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { music_root: None, volume: None, auto_discovery: false, global_keys: true, video_mode: false }
+        Self {
+            music_root: None,
+            volume: None,
+            auto_discovery: false,
+            global_keys: true,
+            video_mode: false,
+            youtube_cookies_browser: None,
+        }
     }
 }
 
@@ -510,6 +518,23 @@ pub fn load_preferences(home: &std::path::Path) -> Preferences {
         auto_discovery: value.get("auto_discovery").and_then(|flag| flag.as_bool()).unwrap_or(false),
         global_keys: value.get("global_keys").and_then(|flag| flag.as_bool()).unwrap_or(true),
         video_mode: value.get("video_mode").and_then(|flag| flag.as_bool()).unwrap_or(false),
+        youtube_cookies_browser: value
+            .get("youtube_cookies_browser")
+            .and_then(|browser| browser.as_str())
+            .map(str::to_owned),
+    }
+}
+
+/// Settings text → `youtube_cookies_browser` payload. Empty means "leave
+/// unchanged" (the engine treats `None` that way); `none` explicitly clears.
+pub fn cookie_browser_choice(input: &str) -> Option<String> {
+    let input = input.trim();
+    if input.is_empty() {
+        None
+    } else if input.eq_ignore_ascii_case("none") {
+        Some("none".into())
+    } else {
+        Some(input.to_ascii_lowercase())
     }
 }
 
@@ -885,7 +910,7 @@ mod tests {
 
         std::fs::write(
             home.join(".luno_config.json"),
-            br#"{"music_root":"/music","volume":0.35,"auto_discovery":true,"global_keys":false,"video_mode":true}"#,
+            br#"{"music_root":"/music","volume":0.35,"auto_discovery":true,"global_keys":false,"video_mode":true,"youtube_cookies_browser":"firefox"}"#,
         )
         .unwrap();
         let loaded = load_preferences(&home);
@@ -894,6 +919,10 @@ mod tests {
         assert!(loaded.auto_discovery);
         assert!(!loaded.global_keys);
         assert!(loaded.video_mode);
+        assert_eq!(loaded.youtube_cookies_browser.as_deref(), Some("firefox"));
+        assert_eq!(cookie_browser_choice(""), None, "empty leaves the setting alone");
+        assert_eq!(cookie_browser_choice(" none ").as_deref(), Some("none"));
+        assert_eq!(cookie_browser_choice("Chrome").as_deref(), Some("chrome"));
         let _ = std::fs::remove_dir_all(&home);
     }
 

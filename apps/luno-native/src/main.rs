@@ -314,12 +314,24 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_auto_discovery(preferences.auto_discovery);
     ui.set_global_keys(preferences.global_keys);
     ui.set_video_mode(preferences.video_mode);
+    ui.set_cookie_browser(preferences.youtube_cookies_browser.clone().unwrap_or_default().as_str().into());
     let queue_ids: Rc<RefCell<Vec<TrackId>>> = Rc::new(RefCell::new(Vec::new()));
     let last_current: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
     let model_handle: Rc<RefCell<Option<Rc<slint::VecModel<TrackRow>>>>> = Rc::new(RefCell::new(None));
     let recommendations: std::sync::Arc<std::sync::Mutex<Vec<app::Recommendation>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let current_track: Rc<RefCell<Option<TrackId>>> = Rc::new(RefCell::new(None));
+    let errors_model = Rc::new(slint::VecModel::<ErrorRow>::from(Vec::new()));
+    let error_entries: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    ui.set_errors(errors_model.clone().into());
+    {
+        let errors_model = errors_model.clone();
+        let error_entries = error_entries.clone();
+        ui.on_clear_errors(move || {
+            error_entries.borrow_mut().clear();
+            errors_model.set_vec(Vec::new());
+        });
+    }
     let job_labels: std::sync::Arc<std::sync::Mutex<HashMap<String, String>>> =
         std::sync::Arc::new(std::sync::Mutex::new(HashMap::new()));
     let search_results: std::sync::Arc<std::sync::Mutex<Vec<SearchResult>>> =
@@ -448,6 +460,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let snapshot = snapshot.clone();
         let search_results = search_results.clone();
         let job_labels = job_labels.clone();
+        let errors_model = errors_model.clone();
+        let error_entries = error_entries.clone();
         ui.on_pick_playlist(move |playlist_id, detail, mode| {
             let playlist_id = PlaylistId(playlist_id.to_string());
             match mode.as_str() {
@@ -581,7 +595,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     global_keys: Some(global_keys),
                     favorite_songs: Vec::new(),
                     video_mode: Some(video_mode),
-                    youtube_cookies_browser: None,
+                    youtube_cookies_browser: app::cookie_browser_choice(&ui.get_cookie_browser()),
                 };
                 let envelope = CommandEnvelope {
                     version: CONTRACT_VERSION,
@@ -1082,6 +1096,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let jobs = jobs.clone();
         let jobs_model = jobs_model.clone();
         let job_labels = job_labels.clone();
+        let errors_model = errors_model.clone();
+        let error_entries = error_entries.clone();
         let media_state: Rc<RefCell<Option<(String, bool, u64)>>> = Rc::new(RefCell::new(None));
         let duration_ms = duration_ms.clone();
         let snapshot = snapshot.clone();
@@ -1194,6 +1210,18 @@ fn main() -> Result<(), slint::PlatformError> {
                                     .collect::<Vec<_>>(),
                             );
                         }
+                    }
+                    Event::Error { error } => {
+                        let message = format!("{:?}: {}", error.code, error.message);
+                        let mut entries = error_entries.borrow_mut();
+                        entries.push(message);
+                        if entries.len() > 200 {
+                            let overflow = entries.len() - 200;
+                            entries.drain(0..overflow);
+                        }
+                        errors_model.set_vec(
+                            entries.iter().map(|message| ErrorRow { message: message.as_str().into() }).collect::<Vec<_>>(),
+                        );
                     }
                     Event::JobUpdated { job } => {
                         let row = JobRow {
@@ -1542,6 +1570,16 @@ mod tests {
             retryable: false,
         }])).into());
         assert_eq!(ui.get_jobs().row_count(), 1);
+        ui.set_errors(Rc::new(slint::VecModel::from(vec![ErrorRow { message: "Unavailable: test".into() }])).into());
+        assert_eq!(ui.get_errors().row_count(), 1);
+        let cleared = Rc::new(Cell::new(0u32));
+        let recorded_clear = cleared.clone();
+        ui.on_clear_errors(move || recorded_clear.set(recorded_clear.get() + 1));
+        ui.invoke_clear_errors();
+        assert_eq!(cleared.get(), 1);
+        ui.set_cookie_browser("firefox".into());
+        assert_eq!(ui.get_cookie_browser(), "firefox");
+
         let cancelled = Rc::new(RefCell::new(None::<String>));
         let recorded_cancel = cancelled.clone();
         ui.on_cancel_job(move |id| *recorded_cancel.borrow_mut() = Some(id.to_string()));
