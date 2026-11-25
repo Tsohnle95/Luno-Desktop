@@ -56,6 +56,8 @@ if [ -n "$BIN_DIR" ]; then
     echo "refusing to copy the pinned macOS binaries onto $PLATFORM; pass --bin-dir with platform binaries" >&2
     exit 1
   fi
+  echo "Verifying $BIN_DIR_ABS against the pinned $PLATFORM manifest…"
+  "$REPO/scripts/verify-native-binaries.sh" --platform "$PLATFORM" --bin-dir "$BIN_DIR_ABS"
   for name in ffmpeg ffprobe yt-dlp luno-download-helper; do
     source_file="$BIN_DIR_ABS/$name"
     [ "$PLATFORM" = "windows" ] && source_file="$source_file.exe"

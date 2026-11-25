@@ -518,6 +518,12 @@ Format: `date | item | evidence`. Append only.
   engine correctly refuses to edit ("temporary recommendations cannot be
   edited in the queue"). The test now removes the physical replacement track
   by id; 5/5 runs green, full suite 316.
+- 2026-11-24 | P5.5 platform pinning | windows/linux manifests added as
+  fail-closed `unprovisioned` templates (native helper + pinned ffmpeg/yt-dlp/
+  worker still required), and `scripts/verify-native-binaries.sh` verifies a
+  bin dir against the platform manifest (sha256, exec bit, onedir entry point);
+  portable packaging now verifies before copying. Evidence: macOS verifies
+  (incl. the onedir worker), windows/linux refuse with the reason.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

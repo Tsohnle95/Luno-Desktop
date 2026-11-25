@@ -1,0 +1,47 @@
+{
+  "manifest_version": 1,
+  "status": "unprovisioned",
+  "architectures": [
+    "x86_64"
+  ],
+  "update_policy": "Pinned binaries are changed only in a reviewed release commit.",
+  "notes": "Linux needs a pinned ffmpeg build (LGPL-only), a yt-dlp release, a POSIX helper (the macOS script is portable) and a Linux worker build before this manifest can be provisioned.",
+  "artifacts": [
+    {
+      "name": "ffmpeg",
+      "version": "7.1.1",
+      "source": "pending: ffmpeg.org 7.1.1 LGPL-only build",
+      "sha256": null,
+      "license_notice": "THIRD_PARTY_NOTICES.md#ffmpeg"
+    },
+    {
+      "name": "ffprobe",
+      "version": "7.1.1",
+      "source": "pending: ffmpeg.org 7.1.1 LGPL-only build",
+      "sha256": null,
+      "license_notice": "THIRD_PARTY_NOTICES.md#ffmpeg"
+    },
+    {
+      "name": "yt-dlp",
+      "version": "2026.08.19",
+      "source": "pending: official yt-dlp release for this platform",
+      "sha256": null,
+      "license_notice": "THIRD_PARTY_NOTICES.md#yt-dlp"
+    },
+    {
+      "name": "luno-download-helper",
+      "version": "0.0.0",
+      "source": "pending: native port; the macOS helper is a POSIX shell script",
+      "sha256": null,
+      "license_notice": "THIRD_PARTY_NOTICES.md#luno"
+    },
+    {
+      "name": "luno-ytdlp-worker",
+      "version": "0.0.0",
+      "source": "pending: platform build of the worker (macOS ships a Mach-O arm64 binary)",
+      "sha256": null,
+      "license_notice": "THIRD_PARTY_NOTICES.md#luno"
+    }
+  ],
+  "platform": "linux"
+}

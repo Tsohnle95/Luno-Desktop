@@ -135,6 +135,21 @@ bundle exists so the native shell can be launched and validated from Finder.
 The identifier handover, signing/notarization and rollback plan are recorded
 in `docs/decisions/native-shell-cutover.md`.
 
+Per-platform managed binaries are pinned separately:
+`release/desktop-binaries.json` (macOS, provisioned) plus
+`release/desktop-binaries.windows.json` and `.linux.json`, which are
+deliberately `"status": "unprovisioned"` templates: Windows needs a native
+download helper (the macOS one is a POSIX shell script) and both platforms
+need pinned ffmpeg/yt-dlp/worker builds and license notices. No package may
+consume them until they are provisioned.
+
+`scripts/verify-native-binaries.sh --platform <os> --bin-dir <dir>` fails
+closed: an unprovisioned manifest, a missing `sha256`, a hash mismatch, a
+missing binary or a missing exec bit is an error. For `kind: "onedir-zip"`
+artifacts (the yt-dlp worker) the pinned hash covers the source ZIP, which is
+not kept in `bin/`; the verifier checks the documented entry point and says
+plainly that the ZIP pin is not re-checkable.
+
 `scripts/package-native-portable.sh` assembles the Windows/Linux layouts
 (`luno-native-<version>-<platform>-x86_64/` with the release binary, an empty
 `bin/` for managed binaries, a README and a `.desktop` entry on Linux). It
