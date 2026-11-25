@@ -299,6 +299,7 @@ export component MainWindow inherits Window {
     in property <string> collection-subtitle: "";
     in property <[TrackRow]> collection-rows: [];
     in property <[TrackRow]> recent-rows: [];
+    in property <TrackRow> song: { id: "", title: "", artist: "", album: "", favorite: false };
     in property <string> collection-art-id: "";
     // "" | "create" | "delete" | "add"
     in-out property <string> dialog: "";
@@ -344,6 +345,7 @@ export component MainWindow inherits Window {
     callback open-sync-log(string);
     callback refresh-recent();
     callback clear-recent();
+    callback open-song(string);
     callback submit-name(string);
     callback confirm-delete(string);
     callback pick-playlist(string, string, string);
@@ -515,6 +517,45 @@ export component MainWindow inherits Window {
                 }
 
                 // Track list
+                // Song page: hero artwork, metadata and the track's actions.
+                if root.route == "song" : Rectangle {
+                    background: #121212;
+                    VerticalLayout {
+                        padding-left: 28px;
+                        padding-right: 28px;
+                        padding-top: 22px;
+                        spacing: 12px;
+                        Rectangle {
+                            width: 200px;
+                            height: 200px;
+                            border-radius: 8px;
+                            background: #282828;
+                            Image {
+                                source: root.artwork-for(root.song.id);
+                                width: 200px;
+                                height: 200px;
+                                image-fit: cover;
+                            }
+                        }
+                        Text { text: root.song.title; color: #ffffff; font-size: 26px; font-weight: 700; overflow: elide; }
+                        Text { text: root.song.artist; color: #b3b3b3; font-size: 14px; overflow: elide; }
+                        Text { text: root.song.album; color: #535353; font-size: 12px; overflow: elide; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Button { text: "Play"; clicked => { root.play-track(root.song.id); } }
+                            Button {
+                                text: root.song.favorite ? "Remove favorite" : "Favorite";
+                                clicked => { root.toggle-favorite(root.song.id); }
+                            }
+                            Button { text: "Edit metadata"; clicked => { root.menu-action("edit", root.song.id); } }
+                            Button { text: "Delete"; clicked => { root.menu-action("delete", root.song.id); } }
+                            Button { text: "Artist"; clicked => { root.open-collection("artist", root.song.artist); } }
+                            Button { text: "Album"; clicked => { root.open-collection("album", root.song.album); } }
+                            Button { text: "Back"; clicked => { root.route = "library"; } }
+                        }
+                    }
+                }
+
                 // Recently played.
                 if root.route == "recent" : Rectangle {
                     background: #121212;
@@ -1348,6 +1389,10 @@ export component MainWindow inherits Window {
                                 root.dialog-detail = root.menu-track;
                                 root.menu-track = "";
                             }
+                        }
+                        Button {
+                            text: "Song page";
+                            clicked => { root.open-song(root.menu-track); root.menu-track = ""; }
                         }
                         Button {
                             text: "Edit metadata…";

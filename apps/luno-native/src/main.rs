@@ -1197,6 +1197,28 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
     }
+    // Song page: one track's metadata and actions.
+    {
+        let snapshot = snapshot.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_open_song(move |id| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let target = id.to_string();
+            let Some(row) = app::track_rows(&snapshot.borrow()).into_iter().find(|row| row.id == target) else {
+                ui.set_status("That track is no longer in the library".into());
+                return;
+            };
+            ui.set_song(TrackRow {
+                id: row.id.as_str().into(),
+                title: row.title.as_str().into(),
+                artist: row.artist.as_str().into(),
+                album: row.album.as_str().into(),
+                favorite: row.favorite,
+            });
+            ui.set_route("song".into());
+        });
+    }
+
     // Recently played: engine history resolved against the current library.
     {
         let state = state.clone();
@@ -2656,6 +2678,14 @@ mod tests {
             favorite: false,
         }])).into());
         assert_eq!(ui.get_collection_rows().row_count(), 1);
+        let opened_song = Rc::new(RefCell::new(None::<String>));
+        let recorded_song = opened_song.clone();
+        ui.on_open_song(move |id| *recorded_song.borrow_mut() = Some(id.to_string()));
+        ui.invoke_open_song("s1".into());
+        assert_eq!(opened_song.borrow().as_deref(), Some("s1"));
+        ui.set_song(TrackRow { id: "s1".into(), title: "Song".into(), artist: "Artist".into(), album: "Album".into(), favorite: true });
+        assert_eq!(ui.get_song().title, "Song");
+
         ui.set_recent_rows(Rc::new(slint::VecModel::from(vec![TrackRow {
             id: "r1".into(),
             title: "Recent".into(),

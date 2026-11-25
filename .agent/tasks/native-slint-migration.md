@@ -340,7 +340,8 @@ The web shell ships these surfaces the native shell does not have yet:
       Issue candidates (`PlaylistSyncCandidates`/`PlaylistSyncSelectSource`) remain.
 - [x] Recent view (`GetRecent`): header entry, rows via `TrackEntry`,
       click-to-play, Clear. Home summary remains.
-- [ ] Song page (`SongPageView`: artwork, video, metadata, actions).
+- [x] Song page: 200 px hero artwork, title/artist/album, Play, Favorite,
+      Edit metadata, Delete, artist/album links. (Video stays a global pane.)
 - [x] Playlist delete final-copy review: `DeletePlaylist` result drives the same
       confirm dialog before re-issuing with the review id.
 - [ ] Per-sync auth (YouTube cookies browser) dialog — currently only the
@@ -597,6 +598,9 @@ Format: `date | item | evidence`. Append only.
 - 2026-11-24 | A10 recent view | "Recent" route: `GetRecent` resolved against
   the library snapshot, rendered with the shared `TrackEntry` (click to play,
   artist/album links, row menu) and a Clear action. 32 native tests.
+- 2026-11-24 | A10 song page | row menu → "Song page": 200 px hero art,
+  metadata, and the track's actions reusing the existing callbacks (Play,
+  Favorite, Edit metadata, Delete, artist/album links). 32 native tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
