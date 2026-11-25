@@ -265,6 +265,13 @@ What it does not own: library snapshots and track identity
 - Media keys control Luno via MPRemoteCommandCenter instead of falling
   through to Apple Music; test-harness volume is zeroed to keep `cargo
   test` silent on the production audio path.
+- Platform media keys are an explicit seam
+  (`apps/luno-native/src/media_keys.rs`): macOS installs the engine handler and
+  reports "Media keys: active". Windows (SMTC message-only window) and Linux
+  (MPRIS over the session bus, `mpris`/`zbus`) are not implemented yet, so the
+  shell reports "unavailable" instead of silently dropping transport keys.
+  Every platform must map transport events to `AppState::handle_media_key`,
+  which owns the status-aware policy; platform code must not reimplement it.
 - `AppState::publish_playback` publishes truthful Now Playing metadata
   (title/artist/album/duration/elapsed) plus
   `MPNowPlayingInfoCenter.playbackState` (Playing/Paused) on every snapshot.

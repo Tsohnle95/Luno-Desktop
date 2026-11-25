@@ -554,6 +554,12 @@ Format: `date | item | evidence`. Append only.
   `TrackEntry`: clicking the artist name opens the artist collection, the album
   name the album, the rest of the row plays, right-click opens the menu. Also
   removed three unused module-model clones. 31 native tests.
+- 2026-11-24 | P5.2/P5.3 media-key seam | media keys moved behind
+  `apps/luno-native/src/media_keys.rs`: macOS installs the engine handler and
+  the shell shows "Media keys: active"; Windows/Linux return an explicit
+  "unavailable" with the integration points documented (SMTC message window,
+  MPRIS/zbus). Settings shows the status, so the gap is truthful. 32 native
+  tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

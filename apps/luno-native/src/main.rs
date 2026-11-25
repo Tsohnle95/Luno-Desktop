@@ -6,6 +6,7 @@
 
 mod app;
 mod artwork;
+mod media_keys;
 mod video;
 
 use std::cell::{Cell, RefCell};
@@ -1595,11 +1596,9 @@ fn main() -> Result<(), slint::PlatformError> {
     // macOS media keys: hardware/Control Center transport routes into the
     // engine's status-aware handler; Now Playing metadata is published by the
     // pump below.
-    #[cfg(target_os = "macos")]
     {
-        let key_state = state.clone();
-        let keys = luno_core::media_keys::MediaKeys::install(std::sync::Arc::new(move |key| key_state.handle_media_key(key)));
-        std::mem::forget(keys);
+        let status = media_keys::install(&state);
+        ui.set_media_keys_status(status.label().into());
     }
 
     // Typed-event pump: playback, queue and library refresh (no JSON).

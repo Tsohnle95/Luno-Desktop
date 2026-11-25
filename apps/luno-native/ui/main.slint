@@ -310,6 +310,7 @@ export component MainWindow inherits Window {
     in-out property <string> route: "library";
     in-out property <string> music-root: "";
     in-out property <string> cookie-browser: "";
+    in property <string> media-keys-status: "";
     in-out property <bool> auto-discovery: false;
     in-out property <bool> global-keys: true;
     in-out property <bool> video-mode: false;
@@ -1080,6 +1081,11 @@ export component MainWindow inherits Window {
                                 checked: root.video-mode;
                                 toggled => { root.video-mode = self.checked; }
                             }
+                        }
+                        Text {
+                            text: root.media-keys-status;
+                            color: #535353;
+                            font-size: 11px;
                         }
                         HorizontalLayout {
                             spacing: 10px;
