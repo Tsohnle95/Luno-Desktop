@@ -630,6 +630,15 @@ pub fn should_resync(estimated_ms: u64, audible_ms: u64) -> bool {
     estimated_ms.abs_diff(audible_ms) > 2_000
 }
 
+/// Artist/album membership: the row's displayed value, case-insensitive.
+pub fn collection_matches(kind: &str, value: &str, row: &RowData) -> bool {
+    match kind {
+        "artist" => row.artist.eq_ignore_ascii_case(value),
+        "album" => row.album.eq_ignore_ascii_case(value),
+        _ => false,
+    }
+}
+
 /// Compact candidate label for the artwork manager: release · artist · year,
 /// with the match score appended.
 pub fn candidate_label(candidate: &luno_core::library::artwork_search::ArtworkCandidate) -> String {
@@ -993,6 +1002,15 @@ mod tests {
         assert_eq!(rows_for_scope(&snapshot, "album:LP").len(), 2);
         assert_eq!(rows_for_scope(&snapshot, "unsorted").len(), 1);
         assert!(scopes(&snapshot).iter().any(|entry| entry.id == "album:LP" && entry.count == 2));
+    }
+
+    #[test]
+    fn collection_membership_is_case_insensitive_and_kind_scoped() {
+        let row = RowData { id: "t1".into(), title: "Song".into(), artist: "Bonobo".into(), album: "Black Sands".into(), favorite: false, added_ms: None, duration_ms: None };
+        assert!(collection_matches("artist", "bonobo", &row));
+        assert!(collection_matches("album", "BLACK SANDS", &row));
+        assert!(!collection_matches("album", "Bonobo", &row), "an artist is not an album");
+        assert!(!collection_matches("label", "Bonobo", &row), "unknown kinds never match");
     }
 
     #[test]

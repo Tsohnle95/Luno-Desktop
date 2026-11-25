@@ -536,6 +536,11 @@ Format: `date | item | evidence`. Append only.
   reports the result. Live: `job=Succeeded file=11087385 bytes`, then
   `library 1 tracks`. The download pipeline now has the same live proof as
   video/preview/discovery.
+- 2026-11-24 | A1 artist/album detail | collection pane: right-click a row →
+  "Go to artist"/"Go to album" filters the library projection, shows a header
+  with Play (PlayWithContext with the filtered context) and a numbered track
+  list. `collection_matches` is pure/tested (case-insensitive, kind-scoped).
+  Live: `collection: 13 tracks for artist="Abstract"`. 30 native tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

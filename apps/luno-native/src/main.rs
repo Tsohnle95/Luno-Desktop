@@ -259,6 +259,15 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
 
+        // Optional live check of the artist/album projection.
+        if let Some(index) = std::env::args().position(|arg| arg == "--collection") {
+            if let (Some(kind), Some(value)) = (std::env::args().nth(index + 1), std::env::args().nth(index + 2)) {
+                let rows = app::track_rows(&state.library());
+                let count = rows.iter().filter(|row| app::collection_matches(&kind, &value, row)).count();
+                println!("collection: {count} tracks for {kind}={value:?}");
+            }
+        }
+
         // Optional end-to-end download check: a throwaway music root, the real
         // engine queue, the native helper, promotion, then a rescan.
         if std::env::args().any(|arg| arg == "--download-check") {
@@ -928,6 +937,57 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
     }
+    // Artist/album detail: a filtered projection of the library snapshot.
+    let collection_ids: Rc<RefCell<Vec<TrackId>>> = Rc::new(RefCell::new(Vec::new()));
+    {
+        let snapshot = snapshot.clone();
+        let collection_ids = collection_ids.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_open_collection(move |kind, value| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let kind = kind.to_string();
+            let value = value.to_string();
+            let matched: Vec<app::RowData> = app::track_rows(&snapshot.borrow())
+                .into_iter()
+                .filter(|row| app::collection_matches(&kind, &value, row))
+                .collect();
+            let rows: Vec<TrackRow> = matched
+                .iter()
+                .map(|row| TrackRow {
+                    id: row.id.as_str().into(),
+                    title: row.title.as_str().into(),
+                    artist: row.artist.as_str().into(),
+                    album: row.album.as_str().into(),
+                    favorite: row.favorite,
+                })
+                .collect();
+            if rows.is_empty() {
+                ui.set_status("Nothing found for that selection".into());
+                return;
+            }
+            *collection_ids.borrow_mut() = matched.iter().map(|row| TrackId(row.id.clone())).collect();
+            let count = rows.len();
+            let kind_label = if kind == "album" { "Album" } else { "Artist" };
+            ui.set_collection_kind(kind_label.into());
+            ui.set_collection_title(value.as_str().into());
+            ui.set_collection_subtitle(format!("{count} tracks").as_str().into());
+            ui.set_collection_rows(Rc::new(slint::VecModel::from(rows)).into());
+            ui.set_route("collection".into());
+        });
+    }
+    {
+        let state = state.clone();
+        let collection_ids = collection_ids.clone();
+        ui.on_play_collection(move |index| {
+            let ids = collection_ids.borrow().clone();
+            let Some(track) = ids.get(index.max(0) as usize) else { return };
+            app::transport(
+                &state,
+                Command::PlayWithContext { track_id: track.clone(), context: ids.clone() },
+            );
+        });
+    }
+
     // Queue row click: play that queue position within the live queue.
     {
         let state = state.clone();
@@ -2256,6 +2316,25 @@ mod tests {
         assert_eq!(ui.get_recommendations().row_count(), 1);
 
         let menu = Rc::new(RefCell::new(None::<(String, String)>));
+        ui.set_collection_rows(Rc::new(slint::VecModel::from(vec![TrackRow {
+            id: "t1".into(),
+            title: "Song".into(),
+            artist: "Artist".into(),
+            album: "Album".into(),
+            favorite: false,
+        }])).into());
+        assert_eq!(ui.get_collection_rows().row_count(), 1);
+        let collection_opened = Rc::new(RefCell::new(None::<(String, String)>));
+        let recorded_collection = collection_opened.clone();
+        ui.on_open_collection(move |kind, value| *recorded_collection.borrow_mut() = Some((kind.to_string(), value.to_string())));
+        ui.invoke_open_collection("artist".into(), "Artist".into());
+        assert_eq!(collection_opened.borrow().as_ref(), Some(&("artist".to_string(), "Artist".to_string())));
+        let played_index = Rc::new(Cell::new(-1i32));
+        let recorded_play = played_index.clone();
+        ui.on_play_collection(move |index| recorded_play.set(index));
+        ui.invoke_play_collection(0);
+        assert_eq!(played_index.get(), 0);
+
         let recorded_menu = menu.clone();
         ui.on_menu_action(move |action, track| *recorded_menu.borrow_mut() = Some((action.to_string(), track.to_string())));
         ui.set_menu_track("a".into());
