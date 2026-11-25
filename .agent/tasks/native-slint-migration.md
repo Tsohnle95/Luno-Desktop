@@ -696,6 +696,12 @@ Format: `date | item | evidence`. Append only.
   the tree: 31 items done, 21 partial, 14 open (platform/accessibility/release
   and the three owner gates). Added a status snapshot and an explicit "Owner
   gates" section with the exact commands and evidence each gate needs.
+- 2026-11-24 | first-run onboarding | `bootstrap_windowed` keeps the window
+  open when no music root is configured (first run / broken config) instead of
+  exiting; the library route shows an empty state with "Open Settings" and
+  `library_empty` tracks the snapshot. Evidence: with an empty HOME the binary
+  prints `self-check ok: 0 tracks` + `library-empty: true`; normal run prints
+  4,317 + false. 33 native tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

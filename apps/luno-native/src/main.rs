@@ -78,12 +78,16 @@ fn refresh_visible(
 
 fn main() -> Result<(), slint::PlatformError> {
     let requested_root = music_root_from_args();
-    let state = match app::bootstrap(requested_root) {
-        Ok(state) => state,
-        Err(message) => {
-            eprintln!("[luno-native] {message}");
-            std::process::exit(1);
-        }
+    let (state, startup_warning) = match app::bootstrap(requested_root) {
+        Ok(state) => (state, None),
+        Err(message) => match app::bootstrap_windowed() {
+            // First run / broken config: keep the window open with onboarding.
+            Ok(state) => (state, Some(message)),
+            Err(fatal) => {
+                eprintln!("[luno-native] {fatal}");
+                std::process::exit(1);
+            }
+        },
     };
 
     // Headless smoke: engine link + scan + artwork extraction, no window.
@@ -93,6 +97,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let roots = state.scan_roots();
         let root_label = roots.first().map(|root| root.display().to_string()).unwrap_or_default();
         println!("self-check ok: {} tracks from {}", rows.len(), root_label);
+        println!("library-empty: {}", rows.is_empty());
         if let Some(first) = rows.first() {
             println!("first row: {} — {}", first.title, first.artist);
         }
@@ -258,6 +263,34 @@ fn main() -> Result<(), slint::PlatformError> {
                     println!("preview prepare: timed out ({last})");
                 }
                 Err(error) => println!("preview prepare failed: {}", error.message),
+            }
+        }
+
+        // Optional model benchmark: row build, every sort, and a search over
+        // the real library — the per-snapshot cost the UI pays.
+        if std::env::args().any(|arg| arg == "--model-bench") {
+            let snapshot = state.library();
+            let started = std::time::Instant::now();
+            let rows = app::track_rows(&snapshot);
+            println!("model-bench: {} rows built in {:?}", rows.len(), started.elapsed());
+            for key in [
+                app::SortKey::Collection,
+                app::SortKey::Title,
+                app::SortKey::TitleDesc,
+                app::SortKey::RecentlyAdded,
+                app::SortKey::OldestAdded,
+                app::SortKey::Duration,
+                app::SortKey::LongestDuration,
+            ] {
+                let mut sorted = rows.clone();
+                let started = std::time::Instant::now();
+                app::sort_rows(&mut sorted, key);
+                println!("model-bench: sort {:?} in {:?}", key, started.elapsed());
+            }
+            for query in ["abstract", "the", "zzz-no-match"] {
+                let started = std::time::Instant::now();
+                let hits = app::filter_rows(&rows, query).len();
+                println!("model-bench: search {query:?} → {hits} hits in {:?}", started.elapsed());
             }
         }
 
@@ -693,6 +726,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let search_results: std::sync::Arc<std::sync::Mutex<Vec<SearchResult>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     ui.set_sort_label(sort.get().label().into());
+    ui.set_library_empty(snapshot.borrow().tracks.is_empty());
+    if let Some(warning) = &startup_warning {
+        ui.set_status(warning.as_str().into());
+    }
     *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), &current_scope.borrow(), &search.borrow(), sort.get(), &model_handle);
 
     // Sidebar: switch scope, rebuild rows + playback context.
@@ -738,6 +775,10 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = ui_weak.upgrade() else { return };
             sort.set(sort.get().next());
             ui.set_sort_label(sort.get().label().into());
+    ui.set_library_empty(snapshot.borrow().tracks.is_empty());
+    if let Some(warning) = &startup_warning {
+        ui.set_status(warning.as_str().into());
+    }
             let scope = current_scope.borrow().clone();
             *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), &scope, &search.borrow(), sort.get(), &model_handle);
         });
@@ -2833,6 +2874,11 @@ mod tests {
         assert_eq!(opened_song.borrow().as_deref(), Some("s1"));
         ui.set_song(TrackRow { id: "s1".into(), title: "Song".into(), artist: "Artist".into(), album: "Album".into(), favorite: true });
         assert_eq!(ui.get_song().title, "Song");
+
+        ui.set_library_empty(true);
+        assert!(ui.get_library_empty());
+        ui.set_library_empty(false);
+        assert!(!ui.get_library_empty());
 
         ui.set_home_summary("10 tracks · 2 playlists · 3 favorites".into());
         assert_eq!(ui.get_home_summary(), "10 tracks · 2 playlists · 3 favorites");

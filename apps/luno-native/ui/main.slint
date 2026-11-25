@@ -310,6 +310,7 @@ export component MainWindow inherits Window {
     in property <[TrackRow]> home-recent: [];
     in property <[TrackRow]> home-favorites: [];
     in property <string> home-summary: "";
+    in property <bool> library-empty: false;
     in property <TrackRow> song: { id: "", title: "", artist: "", album: "", favorite: false };
     in property <string> collection-art-id: "";
     // "" | "create" | "delete" | "add"
@@ -711,7 +712,23 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                if root.route == "library" : ListView {
+                if root.route == "library" && root.library-empty : Rectangle {
+                    background: #121212;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        Text { text: "No music yet"; color: #ffffff; font-size: 24px; font-weight: 700; horizontal-alignment: center; }
+                        Text {
+                            text: "Choose a music folder in Settings and Luno will scan it.";
+                            color: #b3b3b3;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                        }
+                        Button { text: "Open Settings"; clicked => { root.route = "settings"; } }
+                    }
+                }
+
+                if root.route == "library" && !root.library-empty : ListView {
                     for row[i] in root.tracks : TrackEntry {
                         index: i;
                         track: row;

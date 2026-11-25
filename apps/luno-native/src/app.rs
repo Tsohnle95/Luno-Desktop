@@ -255,6 +255,16 @@ pub fn rows_for_scope(snapshot: &LibrarySnapshot, scope: &str) -> Vec<RowData> {
 /// volume and the configured music root match the Tauri app, then scan.
 /// An explicit `music_root` (CLI/env) overrides the configured one.
 pub fn bootstrap(music_root: Option<PathBuf>) -> Result<Arc<AppState>, String> {
+    bootstrap_with(music_root, true)
+}
+
+/// Bootstrap without requiring a library root: a first run (or a broken
+/// config) opens the window with onboarding instead of exiting.
+pub fn bootstrap_windowed() -> Result<Arc<AppState>, String> {
+    bootstrap_with(None, false)
+}
+
+fn bootstrap_with(music_root: Option<PathBuf>, require_root: bool) -> Result<Arc<AppState>, String> {
     if let Some(root) = music_root.as_ref() {
         if !root.is_dir() {
             return Err(format!("music root is not a directory: {}", root.display()));
@@ -302,7 +312,10 @@ pub fn bootstrap(music_root: Option<PathBuf>) -> Result<Arc<AppState>, String> {
         state.set_scan_roots(vec![root]);
     }
     if state.scan_roots().is_empty() {
-        return Err("no music root configured: pass --music-root <path> or set one in Settings".into());
+        if require_root {
+            return Err("no music root configured: pass --music-root <path> or set one in Settings".into());
+        }
+        return Ok(Arc::new(state));
     }
     state.scan_async().map_err(|error| format!("library scan could not start: {error:?}"))?;
     let deadline = Instant::now() + Duration::from_secs(30);
