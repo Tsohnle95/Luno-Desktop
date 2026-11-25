@@ -136,6 +136,14 @@ What it does not own: library snapshots and track identity
   temporary items as its audio window. Video and audio failures remain
   independent, and selecting an item adopts its prefetched video instead of
   downloading it again.
+- Interactive video work outranks speculative work on the single yt-dlp
+  worker: a manual stage request cancels any in-flight successor prefetch (and
+  the previous track's upgrade) before queueing its download, and successors
+  are re-kicked only after the current video publishes. The order is therefore
+  current quick → current HD → successors; a future song never delays the
+  video being watched. Uploads longer than 15 minutes skip the HD replacement
+  and stay on the quick tier — a 51-minute 1080p upgrade is ~1.7 GB and would
+  starve the interactive fetch.
 - The staged-video store is a bounded session cache, not a library: startup
   wipes it (`VideoStage::at` → `cleanup`), and every Current-slot adoption runs
   `evict_after_current`, which keeps the adopted MP4, the predecessor it

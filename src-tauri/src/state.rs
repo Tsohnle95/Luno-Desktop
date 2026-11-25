@@ -2382,6 +2382,56 @@ exit 1
     /// RED repro (2026-08-23 evening): with video mode ON the song page sat on
     /// "Loading video preview..." forever even though the staging store held
     /// the fully downloaded MP4. Drives the REAL pipeline: play a queued
+    #[test]
+    fn long_uploads_skip_the_background_hd_upgrade() {
+        // A 51-minute mix at 1080p is ~1.7 GB and shares the single download
+        // worker with the video the user is watching, so long uploads stay on
+        // the quick tier.
+        assert!(video_should_upgrade(Some(4 * 60 * 1000)), "a music video upgrades");
+        assert!(video_should_upgrade(None), "unknown duration keeps upgrading");
+        assert!(!video_should_upgrade(Some(51 * 60 * 1000)), "a long mix must not pull a multi-GB upgrade");
+    }
+
+    /// REGRESSION (2026-11-24): the interactive video download queued behind a
+    /// successor (future-song) prefetch on the single yt-dlp worker, so the
+    /// video the user was waiting on appeared minutes late. A stage request
+    /// must abort the background pass before submitting its own download.
+    #[test]
+    fn interactive_stage_preempts_successor_prefetch_before_downloading() {
+        let state = AppState::new(4);
+        let root = std::env::temp_dir().join(format!("luno-video-preempt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let playlist = root.join("Unsorted");
+        std::fs::create_dir_all(&playlist).unwrap();
+        let file = playlist.join("Artist - Song.m4a");
+        std::fs::write(&file, b"placeholder audio").unwrap();
+        let snapshot = state.replace_library(
+            Generation(1),
+            BTreeMap::from([("Unsorted".to_string(), vec![file])]),
+        );
+        let track = snapshot.tracks[0].id.clone();
+        state.set_video_runtime(root.join("videos"), Some(std::path::PathBuf::from("/nonexistent/yt-dlp")), None);
+        *state.video_prefetch_running.lock().unwrap_or_else(|e| e.into_inner()) = true;
+
+        state
+            .dispatch(crate::contracts::CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "preempt".into(),
+                command: Command::VideoStage { track_id: track },
+            })
+            .expect("stage request accepted");
+
+        assert!(
+            state.video_prefetch_cancel.lock().unwrap_or_else(|e| e.into_inner()).load(Ordering::Acquire),
+            "interactive staging must abort an in-flight successor prefetch"
+        );
+        assert!(
+            !*state.video_prefetch_running.lock().unwrap_or_else(|e| e.into_inner()),
+            "the cancelled pass must not keep the running gate closed"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// track, kick the video-mode pipeline exactly as the play hook does, and
     /// require the current track to reach Ready. Network-dependent,
     /// hence #[ignore] — run explicitly:
@@ -3548,6 +3598,17 @@ fn track_id_matches_path_candidate(existing: &TrackId, candidate: &TrackId, path
 /// launches a yt-dlp search/download for tracks the user is flying past.
 const VIDEO_AUTO_STAGE_SETTLE: Duration = Duration::from_millis(700);
 pub const VIDEO_PREFETCH_DEPTH: usize = 5;
+/// Long-form uploads (mixes, live sets) stay on the viewable quick tier: a
+/// 51-minute 1080p upgrade is ~1.7 GB and shares the single download worker
+/// with the video the user is waiting on. Upgrading a video nobody watches
+/// frame-by-frame is not worth minutes of background transfer.
+const VIDEO_UPGRADE_MAX_DURATION_MS: u64 = 15 * 60 * 1000;
+
+/// Whether the background 1080p replacement should run for a staged video.
+/// Unknown duration keeps the existing behaviour (upgrade).
+fn video_should_upgrade(duration_ms: Option<u64>) -> bool {
+    duration_ms.is_none_or(|duration| duration <= VIDEO_UPGRADE_MAX_DURATION_MS)
+}
 
 /// Task-registry pressure at which video staging DEFERS instead of spawning
 /// (registry cap is 32; keeping slots free guarantees playback-load,
@@ -4030,6 +4091,15 @@ impl AppState {
     /// VideoSource/VideoStage entry point: fast-path an already-staged track,
     /// otherwise publish `loading` and spawn the resolve+download worker.
     fn video_stage_track(&self, track_id: TrackId) -> Result<Value, ContractError> {
+        // Manual/UI requests own the download worker and may abort speculative
+        // successor work; the pipeline's own current-item pass must not cancel
+        // itself (see `video_stage_track_inner`).
+        self.video_stage_track_inner(track_id, true)
+    }
+
+    /// `preempt_background` is false only for the prefetch pass staging the
+    /// audible item it is coordinating — that pass must keep running.
+    fn video_stage_track_inner(&self, track_id: TrackId, preempt_background: bool) -> Result<Value, ContractError> {
         {
             let current = self.video_current.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if let Some(video) = current {
@@ -4076,17 +4146,18 @@ impl AppState {
                 retryable: true,
             });
         }
-        let (artist, title) = {
+        let (artist, title, duration_ms) = {
             let snapshot = self.library();
             let track = snapshot.tracks.iter().find(|track| track.id == track_id);
             match track {
-                Some(track) => (track.artist.clone(), track.title.clone()),
+                Some(track) => (track.artist.clone(), track.title.clone(), track.duration_ms),
                 None => match self.seed_for(&track_id.0) {
-                    Some(seed) => (Some(seed.artist), seed.title),
+                    Some(seed) => (Some(seed.artist), seed.title, None),
                     None => return Err(ContractError { code: ErrorCode::NotFound, message: "track metadata is unavailable".into(), retryable: false }),
                 },
             }
         };
+        let upgrade_worthwhile = video_should_upgrade(duration_ms);
         eprintln!("[luno-video] stage request {track_id:?} artist={artist:?} title={title:?}");
         // Dedupe concurrent kicks for the SAME track: whoever is already
         // staging it will publish Loading → Ready/Unavailable; piling a second
@@ -4115,6 +4186,16 @@ impl AppState {
             generation: Generation(generation),
         });
         self.publish_video_state();
+        if preempt_background {
+            // PRIORITY (2026-11-24): the interactive video owns the single
+            // yt-dlp worker. A successor prefetch already queued there is a
+            // FUTURE song and must never delay the video the user is waiting
+            // on — abort it now (the previous track's upgrade is already
+            // cancelled by video_cancel above). Prefetch resumes once this
+            // stage publishes.
+            self.video_prefetch_cancel.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::Release);
+            *self.video_prefetch_running.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        }
 
         let state = self.clone();
         // The worker gets its own copy of the id so a failed spawn below can
@@ -4228,6 +4309,7 @@ impl AppState {
                 crate::video::runtime::VideoOutcome::Unavailable(_) => None,
             };
             let needs_upgrade = matches!(&outcome, crate::video::runtime::VideoOutcome::Staged { needs_upgrade: true, .. });
+            let schedule_upgrade = needs_upgrade && upgrade_worthwhile;
             // A newer request superseded this one while we worked. If the
             // slot now belongs to a DIFFERENT track, that request owns the
             // UI — return silently. If OUR track is still published as
@@ -4269,7 +4351,7 @@ impl AppState {
                 // Clones for the background upgrade BEFORE the move below.
                 let upgrade_source = source_url.clone();
                 let upgrade_path = staged_path.clone();
-                if needs_upgrade {
+                if schedule_upgrade {
                     // Advertise the upgrade before publishing Ready. The
                     // successor worker can observe the Ready transition and
                     // must still yield its heavy slot to this upgrade.
@@ -4295,7 +4377,7 @@ impl AppState {
                 // NEXT stage request, so skipping tracks aborts the upgrade at
                 // its checkpoints; the ownership check keeps a superseded
                 // upgrade from ever touching another request's slot.
-                if needs_upgrade {
+                if schedule_upgrade {
                     let upgrade_state = state.clone();
                     let upgrade_helper = helper.clone();
                     let upgrade_cancel = Arc::clone(&cancel);
@@ -4398,6 +4480,13 @@ impl AppState {
                     if upgrade_spawned.is_err() {
                         state.video_upgrade_waiting.store(false, Ordering::Release);
                     }
+                }
+                // Interactive work is settled: speculative successor work may
+                // resume. It yields to the upgrade through
+                // `video_upgrade_waiting`, so the order stays
+                // current-quick → current-HD → successors.
+                if state.video_mode_enabled() && state.video_surface_active.load(Ordering::Acquire) {
+                    state.kick_video_pipeline();
                 }
             }
         });
@@ -4671,7 +4760,9 @@ impl AppState {
                 // manual request so the UI sees Loading → Ready events.
                 let is_current = current_id.as_ref() == Some(&track_id);
                 if is_current {
-                    let _ = state.video_stage_track(track_id.clone());
+                    // Coordinated: this pass owns the current item, so staging
+                    // it must not cancel the pass itself.
+                    let _ = state.video_stage_track_inner(track_id.clone(), false);
                 } else {
                     // Current-first priority: do not steal the staging lock
                     // while the CURRENT track's video is still Loading. Its
