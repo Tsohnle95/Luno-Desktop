@@ -453,6 +453,141 @@ fn main() -> Result<(), slint::PlatformError> {
             errors_model.set_vec(Vec::new());
         });
     }
+    // Playlist-sync review: summary → issues → resolve to a local match.
+    let sync_issues: std::sync::Arc<std::sync::Mutex<Vec<(String, app::SyncIssue)>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    {
+        let state = state.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_refresh_sync(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.set_sync_status("Loading sync summary…".into());
+            let state = state.clone();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-sync-summary".into(),
+                    command: Command::PlaylistSyncReviewSummary,
+                };
+                let outcome: Result<Vec<app::SyncSummaryEntry>, String> = state
+                    .dispatch(envelope)
+                    .map_err(|error| error.message.clone())
+                    .and_then(|value| serde_json::from_value::<app::SyncEntries<app::SyncSummaryEntry>>(value).map(|entries| entries.entries).map_err(|error| format!("bad sync payload: {error}")));
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(entries) => {
+                            let count = entries.len();
+                            let rows: Vec<SyncPlaylistRow> = entries
+                                .iter()
+                                .map(|entry| SyncPlaylistRow {
+                                    id: entry.playlist_id.as_str().into(),
+                                    name: entry.name.as_str().into(),
+                                    unresolved: entry.unresolved_count as i32,
+                                })
+                                .collect();
+                            ui.set_sync_playlists(Rc::new(slint::VecModel::from(rows)).into());
+                            ui.set_sync_status(format!("{count} playlists with sync state").as_str().into());
+                        }
+                        Err(message) => ui.set_sync_status(message.as_str().into()),
+                    }
+                });
+            });
+        });
+    }
+    {
+        let state = state.clone();
+        let sync_issues = sync_issues.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_open_sync_issues(move |playlist_id| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.set_sync_status("Loading issues…".into());
+            let state = state.clone();
+            let playlist_id = playlist_id.to_string();
+            let store = sync_issues.clone();
+            let ui_weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let envelope = CommandEnvelope {
+                    version: CONTRACT_VERSION,
+                    request_id: "native-sync-issues".into(),
+                    command: Command::PlaylistSyncIssues { playlist_id: PlaylistId(playlist_id.clone()) },
+                };
+                let outcome: Result<Vec<app::SyncIssue>, String> = state
+                    .dispatch(envelope)
+                    .map_err(|error| error.message.clone())
+                    .and_then(|value| serde_json::from_value::<app::SyncEntries<app::SyncIssue>>(value).map(|entries| entries.entries).map_err(|error| format!("bad sync payload: {error}")));
+                if let Ok(issues) = &outcome {
+                    let mut store = store.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                    store.retain(|(playlist, _)| playlist != &playlist_id);
+                    for issue in issues {
+                        store.push((playlist_id.clone(), issue.clone()));
+                    }
+                }
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match outcome {
+                        Ok(issues) => {
+                            let count = issues.len();
+                            let rows: Vec<SyncIssueRow> = issues
+                                .iter()
+                                .map(|issue| SyncIssueRow {
+                                    playlist: playlist_id.as_str().into(),
+                                    video: issue.video_id.as_str().into(),
+                                    title: issue.title.as_str().into(),
+                                    detail: format!(
+                                        "{} · {} local match(es){}",
+                                        issue.reason,
+                                        issue.local_matches.len(),
+                                        if issue.retry_pending { " · retry pending" } else { "" }
+                                    )
+                                    .as_str()
+                                    .into(),
+                                    can_resolve: !issue.local_matches.is_empty(),
+                                })
+                                .collect();
+                            ui.set_sync_issues(Rc::new(slint::VecModel::from(rows)).into());
+                            ui.set_sync_status(format!("{count} unresolved entries").as_str().into());
+                        }
+                        Err(message) => ui.set_sync_status(message.as_str().into()),
+                    }
+                });
+            });
+        });
+    }
+    {
+        let state = state.clone();
+        let sync_issues = sync_issues.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_resolve_sync_issue(move |playlist_id, video_id| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let replacement = sync_issues
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .iter()
+                .find(|(playlist, issue)| playlist == playlist_id.as_str() && issue.video_id == video_id.as_str())
+                .and_then(|(_, issue)| issue.local_matches.first().map(|matched| matched.track_id.clone()));
+            let Some(replacement) = replacement else {
+                ui.set_sync_status("No local copy is available for this entry".into());
+                return;
+            };
+            ui.set_sync_status("Resolving with the local copy…".into());
+            let envelope = CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "native-sync-resolve".into(),
+                command: Command::PlaylistSyncResolveIssue {
+                    playlist_id: PlaylistId(playlist_id.to_string()),
+                    video_id: video_id.to_string(),
+                    replacement_track_id: Some(TrackId(replacement)),
+                },
+            };
+            match state.dispatch(envelope) {
+                Ok(_) => ui.set_sync_status("Resolved with the local copy".into()),
+                Err(error) => ui.set_sync_status(error.message.as_str().into()),
+            }
+        });
+    }
+
     let pending_downloads: Rc<RefCell<std::collections::VecDeque<PendingDownload>>> =
         Rc::new(RefCell::new(std::collections::VecDeque::new()));
     let active_download: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
@@ -1132,7 +1267,37 @@ fn main() -> Result<(), slint::PlatformError> {
                                     index: index as i32,
                                 })
                                 .collect();
-                            ui.set_csv_input("Track Name,Artist Name(s)\nSong,Artist\n".into());
+                            ui.set_sync_playlists(Rc::new(slint::VecModel::from(vec![SyncPlaylistRow {
+            id: "p1".into(),
+            name: "Mix".into(),
+            unresolved: 2,
+        }])).into());
+        ui.set_sync_issues(Rc::new(slint::VecModel::from(vec![SyncIssueRow {
+            playlist: "p1".into(),
+            video: "v1".into(),
+            title: "Song".into(),
+            detail: "unavailable · 1 local match(es)".into(),
+            can_resolve: true,
+        }])).into());
+        assert_eq!(ui.get_sync_playlists().row_count(), 1);
+        assert_eq!(ui.get_sync_issues().row_count(), 1);
+        let refreshed = Rc::new(Cell::new(0u32));
+        let recorded_refresh = refreshed.clone();
+        ui.on_refresh_sync(move || recorded_refresh.set(recorded_refresh.get() + 1));
+        ui.invoke_refresh_sync();
+        let opened = Rc::new(RefCell::new(None::<String>));
+        let recorded_open = opened.clone();
+        ui.on_open_sync_issues(move |id| *recorded_open.borrow_mut() = Some(id.to_string()));
+        ui.invoke_open_sync_issues("p1".into());
+        let resolved = Rc::new(RefCell::new(None::<(String, String)>));
+        let recorded_resolve = resolved.clone();
+        ui.on_resolve_sync_issue(move |playlist, video| *recorded_resolve.borrow_mut() = Some((playlist.to_string(), video.to_string())));
+        ui.invoke_resolve_sync_issue("p1".into(), "v1".into());
+        assert_eq!(refreshed.get(), 1);
+        assert_eq!(opened.borrow().as_deref(), Some("p1"));
+        assert_eq!(resolved.borrow().as_ref(), Some(&("p1".to_string(), "v1".to_string())));
+
+        ui.set_csv_input("Track Name,Artist Name(s)\nSong,Artist\n".into());
         assert_eq!(ui.get_csv_input().lines().count(), 2);
         let synced = Rc::new(RefCell::new(None::<String>));
         let recorded_sync = synced.clone();
@@ -1772,6 +1937,36 @@ mod tests {
         ui.on_pick_playlist(move |playlist, detail, mode| *recorded_add.borrow_mut() = Some((playlist.to_string(), format!("{detail}/{mode}"))));
         ui.invoke_pick_playlist("p".into(), "a".into(), "add".into());
         assert_eq!(added.borrow().as_ref(), Some(&("p".to_string(), "a/add".to_string())));
+
+        ui.set_sync_playlists(Rc::new(slint::VecModel::from(vec![SyncPlaylistRow {
+            id: "p1".into(),
+            name: "Mix".into(),
+            unresolved: 2,
+        }])).into());
+        ui.set_sync_issues(Rc::new(slint::VecModel::from(vec![SyncIssueRow {
+            playlist: "p1".into(),
+            video: "v1".into(),
+            title: "Song".into(),
+            detail: "unavailable · 1 local match(es)".into(),
+            can_resolve: true,
+        }])).into());
+        assert_eq!(ui.get_sync_playlists().row_count(), 1);
+        assert_eq!(ui.get_sync_issues().row_count(), 1);
+        let refreshed = Rc::new(Cell::new(0u32));
+        let recorded_refresh = refreshed.clone();
+        ui.on_refresh_sync(move || recorded_refresh.set(recorded_refresh.get() + 1));
+        ui.invoke_refresh_sync();
+        let opened = Rc::new(RefCell::new(None::<String>));
+        let recorded_open = opened.clone();
+        ui.on_open_sync_issues(move |id| *recorded_open.borrow_mut() = Some(id.to_string()));
+        ui.invoke_open_sync_issues("p1".into());
+        let resolved = Rc::new(RefCell::new(None::<(String, String)>));
+        let recorded_resolve = resolved.clone();
+        ui.on_resolve_sync_issue(move |playlist, video| *recorded_resolve.borrow_mut() = Some((playlist.to_string(), video.to_string())));
+        ui.invoke_resolve_sync_issue("p1".into(), "v1".into());
+        assert_eq!(refreshed.get(), 1);
+        assert_eq!(opened.borrow().as_deref(), Some("p1"));
+        assert_eq!(resolved.borrow().as_ref(), Some(&("p1".to_string(), "v1".to_string())));
 
         ui.set_csv_input("Track Name,Artist Name(s)\nSong,Artist\n".into());
         assert_eq!(ui.get_csv_input().lines().count(), 2);

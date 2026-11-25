@@ -392,6 +392,40 @@ pub fn download_filename(artist: &str, title: &str) -> String {
     }
 }
 
+/// Playlist-sync review payloads (path-free JSON from the engine).
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct SyncSummaryEntry {
+    pub playlist_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    pub unresolved_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct SyncLocalMatch {
+    pub track_id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct SyncIssue {
+    pub video_id: String,
+    pub title: String,
+    #[serde(default)]
+    pub channel: Option<String>,
+    pub reason: String,
+    #[serde(default)]
+    pub retry_pending: bool,
+    #[serde(default)]
+    pub local_matches: Vec<SyncLocalMatch>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct SyncEntries<T> {
+    pub entries: Vec<T>,
+}
+
 /// One row of an imported CSV (Exportify-style headers or plain rows).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CsvRow {
@@ -929,6 +963,27 @@ mod tests {
         assert_eq!(rows_for_scope(&snapshot, "album:LP").len(), 2);
         assert_eq!(rows_for_scope(&snapshot, "unsorted").len(), 1);
         assert!(scopes(&snapshot).iter().any(|entry| entry.id == "album:LP" && entry.count == 2));
+    }
+
+    #[test]
+    fn sync_review_payloads_parse_from_engine_json() {
+        let summary: SyncEntries<SyncSummaryEntry> = serde_json::from_value(serde_json::json!({
+            "entries": [{"playlist_id": "p1", "name": "Mix", "url": "https://youtube.test/list", "unresolved_count": 2}]
+        }))
+        .expect("summary parses");
+        assert_eq!(summary.entries.len(), 1);
+        assert_eq!(summary.entries[0].unresolved_count, 2);
+
+        let issues: SyncEntries<SyncIssue> = serde_json::from_value(serde_json::json!({
+            "entries": [{
+                "video_id": "v1", "title": "Song", "channel": "Chan", "reason": "unavailable",
+                "retry_pending": false,
+                "local_matches": [{"track_id": "t1", "title": "Song"}],
+                "ignored_extra": true
+            }]
+        }))
+        .expect("issues parse");
+        assert_eq!(issues.entries[0].local_matches[0].track_id, "t1");
     }
 
     #[test]

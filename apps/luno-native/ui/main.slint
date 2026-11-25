@@ -24,6 +24,20 @@ export struct SearchRow {
     index: int,
 }
 
+export struct SyncPlaylistRow {
+    id: string,
+    name: string,
+    unresolved: int,
+}
+
+export struct SyncIssueRow {
+    playlist: string,
+    video: string,
+    title: string,
+    detail: string,
+    can-resolve: bool,
+}
+
 export struct ArtRow {
     id: string,
     title: string,
@@ -147,6 +161,9 @@ export component MainWindow inherits Window {
     in property <[JobRow]> jobs: [];
     in property <[ErrorRow]> errors: [];
     in property <[ArtRow]> missing-art: [];
+    in property <[SyncPlaylistRow]> sync-playlists: [];
+    in property <[SyncIssueRow]> sync-issues: [];
+    in property <string> sync-status: "";
     in property <[ArtCandidateRow]> art-candidates: [];
     in property <string> art-status: "";
     in-out property <string> download-query: "";
@@ -217,6 +234,9 @@ export component MainWindow inherits Window {
     callback retry-job(string);
     callback sync-playlist(string);
     callback clear-errors();
+    callback refresh-sync();
+    callback open-sync-issues(string);
+    callback resolve-sync-issue(string, string);
     callback scan-artwork();
     callback find-artwork(string);
     callback apply-artwork(string, string);
@@ -355,6 +375,10 @@ export component MainWindow inherits Window {
                         Button {
                             text: "Errors";
                             clicked => { root.route = "errors"; }
+                        }
+                        Button {
+                            text: "Sync review";
+                            clicked => { root.route = "sync"; root.refresh-sync(); }
                         }
                         Button {
                             text: "Artwork";
@@ -698,6 +722,55 @@ export component MainWindow inherits Window {
                                     if !job.terminal : Button {
                                         text: "Cancel";
                                         clicked => { root.cancel-job(job.id); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Playlist-sync review: unresolved entries and local matches.
+                if root.route == "sync" : Rectangle {
+                    background: #121212;
+                    VerticalLayout {
+                        padding-left: 28px;
+                        padding-right: 28px;
+                        padding-top: 20px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { text: "Sync review"; color: #ffffff; font-size: 20px; font-weight: 700; }
+                            Text { text: root.sync-status; color: #b3b3b3; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                            Button { text: "Refresh"; clicked => { root.refresh-sync(); } }
+                        }
+                        ListView {
+                            for playlist in root.sync-playlists : Rectangle {
+                                height: 44px;
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    spacing: 10px;
+                                    Text { text: playlist.name; color: #ffffff; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                    Text { text: "\{playlist.unresolved} unresolved"; color: #b3b3b3; font-size: 11px; vertical-alignment: center; }
+                                    Button { text: "Open"; clicked => { root.open-sync-issues(playlist.id); } }
+                                }
+                            }
+                        }
+                        Text { text: "Issues"; color: #b3b3b3; font-size: 12px; font-weight: 700; }
+                        ListView {
+                            for issue in root.sync-issues : Rectangle {
+                                height: 44px;
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 1px;
+                                        Text { text: issue.title; color: #ffffff; font-size: 12px; overflow: elide; }
+                                        Text { text: issue.detail; color: #b3b3b3; font-size: 10px; overflow: elide; }
+                                    }
+                                    if issue.can-resolve : Button {
+                                        text: "Use local copy";
+                                        clicked => { root.resolve-sync-issue(issue.playlist, issue.video); }
                                     }
                                 }
                             }
