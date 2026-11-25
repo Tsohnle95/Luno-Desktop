@@ -186,6 +186,20 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = state.clone();
         ui.on_previous_track(move || app::transport(&state, Command::Previous));
     }
+    // Row action menu: "Play next" / "Add to queue" for the clicked track.
+    {
+        let state = state.clone();
+        ui.on_menu_action(move |action, track_id| {
+            let id = TrackId(track_id.to_string());
+            let command = match action.as_str() {
+                "next" => Command::PlayNext { track_ids: vec![id] },
+                "queue" => Command::AddToQueue { track_ids: vec![id] },
+                _ => return,
+            };
+            app::transport(&state, command);
+        });
+    }
+
     // Queue row click: play that queue position within the live queue.
     {
         let state = state.clone();
@@ -378,6 +392,14 @@ mod tests {
         ui.on_play_queue_index(move |index| *recorded_index.borrow_mut() = Some(index));
         ui.invoke_play_queue_index(0);
         assert_eq!(*picked_index.borrow(), Some(0));
+
+        let menu = Rc::new(RefCell::new(None::<(String, String)>));
+        let recorded_menu = menu.clone();
+        ui.on_menu_action(move |action, track| *recorded_menu.borrow_mut() = Some((action.to_string(), track.to_string())));
+        ui.set_menu_track("a".into());
+        ui.set_menu_title("Alpha".into());
+        ui.invoke_menu_action("next".into(), "a".into());
+        assert_eq!(menu.borrow().as_ref(), Some(&("next".to_string(), "a".to_string())));
 
         ui.set_position_label("1:05".into());
         ui.set_duration_label("3:28".into());

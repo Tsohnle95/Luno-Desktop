@@ -158,8 +158,10 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   favorite stars that update the row and dispatch `ToggleFavorite`, plus the
   queue panel: the last authoritative queue from `PlaybackSnapshot.queue` is
   resolved to titles with the audible row highlighted, and clicking an entry
-  plays that queue position. Drag-seek and row context actions (play next /
-  add to queue) remain (P3.2b).
+  plays that queue position. Drag-seek works on the progress bar, and a
+  right-click row menu offers Play next / Add to queue (`PlayNext` /
+  `AddToQueue`). P3.2b remaining: nothing on the playback surface; context
+  menu parity with the web app (playlists, artwork, delete) lands with A3.
 - [~] P3.3 Playback wiring through typed commands; now-playing updates.
   Done: row click dispatches `PlayWithContext` over the ACTIVE SCOPE order;
   transport dispatches `Pause`/`Resume`/`Next`/`Previous`; a 150 ms Slint
@@ -324,6 +326,10 @@ Format: `date | item | evidence`. Append only.
   audible entry, and plays a clicked queue position via `Command::Play`.
   9 native tests (queue row resolution incl. unknown ids, index callback).
   Headless peak 54.0 MB.
+- 2026-11-24 | P3.2b done | drag-to-seek via `pointer-event` (press and move),
+  and a right-click row menu (scrim + card) dispatching `PlayNext` /
+  `AddToQueue`. Headless test covers the menu callback; 9 native tests green;
+  headless peak 54.2 MB.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

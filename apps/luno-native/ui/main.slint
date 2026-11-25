@@ -102,6 +102,8 @@ export component MainWindow inherits Window {
     in-out property <float> volume: 1.0;
     in property <string> position-label: "0:00";
     in property <string> duration-label: "0:00";
+    in-out property <string> menu-track: "";
+    in-out property <string> menu-title: "";
 
     // Reads the texture cache only; never writes UI state (pure by contract).
     pure callback artwork-for(string) -> image;
@@ -114,6 +116,11 @@ export component MainWindow inherits Window {
     callback toggle-favorite(string);
     callback seek-to(float);
     callback set-volume(float);
+    callback menu-action(string, string);
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
 
     HorizontalLayout {
         spacing: 0px;
@@ -190,6 +197,12 @@ export component MainWindow inherits Window {
                         background: hover.has-hover ? #232323 : transparent;
                         hover := TouchArea {
                             clicked => { root.play-track(row.id); }
+                            pointer-event(event) => {
+                                if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) {
+                                    root.menu-track = row.id;
+                                    root.menu-title = row.title;
+                                }
+                            }
                         }
                         HorizontalLayout {
                             padding-left: 20px;
@@ -296,8 +309,10 @@ export component MainWindow inherits Window {
                                     background: #1db954;
                                 }
                                 TouchArea {
-                                    clicked => {
-                                        if (self.width > 0) {
+                                    pointer-event(event) => {
+                                        if (event.button == PointerEventButton.left
+                                            && (event.kind == PointerEventKind.down || event.kind == PointerEventKind.move)
+                                            && self.width > 0) {
                                             root.seek-to(self.mouse-x / self.width);
                                         }
                                     }
@@ -365,5 +380,60 @@ export component MainWindow inherits Window {
                 }
             }
         }
+    }
+
+    // Row action menu (right-click): play next / add to queue.
+    if root.menu-track != "" : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0, 0, 0, 0.55);
+        close-scrim := TouchArea {
+            clicked => { root.menu-track = ""; }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 340px;
+                    height: 200px;
+                    background: #1f1f1f;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: #3e3e3e;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 8px;
+                        Text {
+                            text: root.menu-title;
+                            color: #ffffff;
+                            font-size: 14px;
+                            font-weight: 700;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: "Row actions";
+                            color: #b3b3b3;
+                            font-size: 11px;
+                        }
+                        Button {
+                            text: "Play next";
+                            clicked => { root.menu-action("next", root.menu-track); root.menu-track = ""; }
+                        }
+                        Button {
+                            text: "Add to queue";
+                            clicked => { root.menu-action("queue", root.menu-track); root.menu-track = ""; }
+                        }
+                        Button {
+                            text: "Cancel";
+                            clicked => { root.menu-track = ""; }
+                        }
+                    }
+                }
+            }
+        }
+    }
     }
 }
