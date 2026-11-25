@@ -510,6 +510,14 @@ Format: `date | item | evidence`. Append only.
   refuses to ship the pinned macOS binaries cross-platform; macOS still
   delegates to the `.app` script. Per-platform pinned binaries, MSI/deb/
   AppImage and signing remain.
+- 2026-11-24 | verification sweep + flake fix | Full gates re-run: engine 316,
+  native 29, `npm run verify` 291, `npm run build`, Tauri shell check.
+  Found a racy engine test
+  (`editing_the_queue_exits_discover_and_keeps_the_physical_edit`): it removed
+  the queue's last index, which is sometimes a TEMPORARY recommendation the
+  engine correctly refuses to edit ("temporary recommendations cannot be
+  edited in the queue"). The test now removes the physical replacement track
+  by id; 5/5 runs green, full suite 316.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

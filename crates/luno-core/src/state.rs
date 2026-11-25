@@ -439,8 +439,20 @@ mod tests {
         assert_eq!(state.playback.lock().unwrap_or_else(|e| e.into_inner()).queue(), &[seed.clone(), inserted.clone(), after.clone()]);
 
         state.discover_enable(&seeds).unwrap();
-        let last_projected = state.playback.lock().unwrap_or_else(|e| e.into_inner()).queue().len() - 1;
-        state.queue_remove(last_projected).unwrap();
+        // Remove a PHYSICAL track: the projected recommendation tail is a
+        // temporary item and the engine intentionally refuses to edit it
+        // ("temporary recommendations cannot be edited in the queue"). Using the
+        // last index made this test depend on whether background adoption had
+        // already appended recommendations, which raced.
+        let physical = state
+            .playback
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .queue()
+            .iter()
+            .position(|id| id == &after)
+            .expect("physical replacement is still queued");
+        state.queue_remove(physical).unwrap();
         state.discover_sync_queue();
         assert_eq!(state.playback.lock().unwrap_or_else(|e| e.into_inner()).queue(), &[seed, inserted]);
         assert!(!state.discover.lock().unwrap().as_ref().unwrap().is_active());
