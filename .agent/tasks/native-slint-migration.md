@@ -30,6 +30,11 @@ Tauri app buildable until the native app proves parity and budgets.
   (blocked), `--collection`, `--search`, `--memory-report`.
 - **Owner gates**: (1) push the branch, (2) decide the track-id / v1 ref
   question, (3) GUI parity + budget run. See "Owner gates" below.
+- **Final receipt (2026-11-24)**: engine 316 · native 33 · helper 6 ·
+  frontend 291 + docs check · `npm run build` · Tauri shell check · bundled
+  `.app` probes (download/preview/artwork/video) · release headless RSS
+  44.6 MB. **Blocked on the three owner gates**; every automatable item is
+  green.
 
 ## Acceptance criteria
 
