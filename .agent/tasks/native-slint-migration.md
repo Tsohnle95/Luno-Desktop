@@ -1,0 +1,219 @@
+# Task: Native cross-platform UI (Rust core + Slint), memory-first
+
+Status: ACTIVE
+
+## Goal
+
+Replace the Tauri/React desktop shell with a single-process Slint UI over the
+existing Rust engine, shipping macOS + Windows + Linux from one codebase with
+the smallest *practical* memory footprint and full feature parity. Keep the
+Tauri app buildable until the native app proves parity and budgets.
+
+## Acceptance criteria
+
+- [ ] One Rust UI process + transient tool processes (ffmpeg/ffprobe/yt-dlp);
+      no webview, no GPU/network helper processes.
+- [ ] Release builds on macOS, Windows, Linux from the same source tree.
+- [ ] Feature parity matrix (A1–A9 below) signed off item by item.
+- [ ] Measured release-build budgets on the reference library (≈3.8k tracks):
+      idle ≤ 80 MB RSS · browse/scroll ≤ 140 MB · playback ≤ 150 MB ·
+      video open ≤ 200 MB · download peak ≤ 250 MB ·
+      full-window scroll at 60 fps (≤16 ms frame, p95).
+- [ ] No base64 artwork on the UI path; artwork textures bounded by an
+      explicit byte budget with LRU eviction.
+- [ ] Existing on-disk behavior preserved: library root layout, filename-derived
+      track ids, `.luno_video_index.json`, `.downloaded_vids` markers,
+      settings/migration readers, favorites, play stats.
+- [ ] Playback lifecycle preserved: queue ownership, clock, crossfade, sleep
+      timer, media keys / Now Playing per OS.
+- [ ] Download promotion, validation, markers, and the transfer v1 contract
+      round-trip unchanged (mobile compatibility).
+- [ ] Accessibility checklist passes on each OS (keyboard-only, focus order,
+      screen reader: VoiceOver / Narrator / Orca).
+- [ ] Tauri shell removed only after parity + budgets are recorded and a
+      rollback decision is made (kept buildable until then).
+
+## Relevant context
+
+- Routing/architecture: `AGENTS.md`, `project_brain.md`.
+- Engine today: `src-tauri/src/lib.rs`, `src-tauri/src/state.rs` (`AppState`,
+  command dispatch, event envelopes), `src-tauri/src/playback/`,
+  `src-tauri/src/library/`, `src-tauri/src/download/`, `src-tauri/src/video/`,
+  `src-tauri/src/preview/`, `src-tauri/src/transfer/`.
+- Shell today: `src/app/Shell.tsx`, `src/views/`, `src/components/`,
+  `src/state/`, `src/shared/contracts.ts`, `src/app/bridge.ts`.
+- Docs: `docs/modules/frontend.md`, `docs/modules/library.md`,
+  `docs/modules/playback.md`, `docs/modules/downloads-discovery.md`,
+  `docs/modules/contracts.md`, `docs/release/desktop.md`,
+  `docs/verification/desktop.md`.
+- Tests: `cargo test --manifest-path src-tauri/Cargo.toml` (313 lib tests),
+  `src/test/**` (291 vitest), gate suites `src-tauri/src/gate*_tests.rs`.
+
+## Invariants / constraints
+
+- Never change `com.ty.luno`, the transfer v1 shape, or pinned managed
+  binaries without a reviewed release-grade change.
+- Playback queue/clock ownership stays in the engine; the UI renders snapshots
+  and sends commands, never reimplements policy.
+- Library scans stay generation-guarded; identity keys stay filename-derived.
+- Blocking work (scan, yt-dlp, ffmpeg, downloads) never runs on the UI thread.
+- 56 px virtual-list row height and scroll clamping remain (UI contract).
+- One shared UI codebase: no per-OS UI forks; OS differences live behind a
+  `Platform` trait.
+
+## Affected surfaces
+
+- New crates: `crates/luno-core` (engine, Tauri-free), `crates/luno-ui-slint`
+  (UI), `apps/luno-native` (binary + platform integration).
+- Existing `src-tauri` becomes a thin Tauri adapter over `luno-core` until
+  removal; `src/` (React) frozen for fixes only during migration.
+- Packaging/CI: `.github/workflows/`, `scripts/`, `release/`.
+- Docs: router + module docs above.
+
+## Phases and work checklist
+
+Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
+
+### Phase 0 — Decisions, spike, baseline (gate: recorded here)
+
+- [ ] P0.1 **License decision (release gate).** Slint is GPLv3-or-commercial;
+  the repo has no LICENSE file. Dev spikes are fine; distribution requires
+  GPL-compatible source release OR a commercial license. Owner decision.
+- [~] P0.2 **Pin toolkit + renderers.** `slint = "1.19.1"` (verified on
+  crates.io). Production renderer: femtovg (GL). Software renderer kept only
+  as a benchmark variant. Alternative candidate if Slint fails the gate:
+  egui 0.37 (MIT/Apache, no license gate).
+- [ ] P0.3 **Accessibility spike.** Verify AccessKit coverage in Slint on
+  macOS/Windows/Linux (focus, roles, screen-reader output) against the
+  checklist in `docs/verification/desktop.md` (new native section).
+- [ ] P0.4 **Baseline benchmark harness.** `scripts/bench-memory.sh` measuring
+  RSS, peak RSS, CPU and frame time for: idle, library scroll, playback,
+  video open, download. Record current Tauri numbers as the control
+  (owner-provided: ~421 MB total across 5 processes).
+- [ ] P0.5 **Budgets + reference library** frozen in this file (see Acceptance).
+- [ ] P0.6 **Spike app** compiles and opens a window with `AppState` wired
+  (library snapshot + play/pause) on macOS; renderer feature sets recorded.
+- [ ] P0.7 **Go/no-go review** against budgets with the spike measurements.
+
+### Phase 1 — Core extraction (UI-independent)
+
+- [ ] P1.1 Workspace layout: `crates/luno-core`, `crates/luno-ui-slint`,
+  `apps/luno-native`; `src-tauri` depends on `luno-core`.
+- [ ] P1.2 Remove Tauri types from core (`tauri::Manager`, app paths, window
+  events) behind `Platform` (paths, dialogs, media session, single-instance).
+- [ ] P1.3 Typed in-process API: replace JSON `Value` command/event payloads
+  with typed requests/events for in-process consumers; keep the JSON codec
+  for the Tauri bridge and mobile transfer.
+- [ ] P1.4 Event bus: typed subscriptions, coalescing, generation guards,
+  bounded queues preserved.
+- [ ] P1.5 `cargo test -p luno-core` green without Tauri linked.
+
+### Phase 2 — Models and artwork (portable memory work)
+
+- [ ] P2.1 Library model: lazy handle + revisions; no full collection clone
+  per view; virtualized row model.
+- [ ] P2.2 Playlist/queue/selection/search/sort models (move logic out of
+  `LibraryView`).
+- [ ] P2.3 Artwork pipeline: raw binary (no base64), decode off-thread,
+  256 px for rows/cards, 512 px hero, explicit texture budget (48–64 MB) with
+  LRU; decode failures degrade to generated art.
+- [ ] P2.4 Release-on-minimize/background: drop decoded textures, idle
+  renderer, keep audio.
+- [ ] P2.5 Benchmarks for each change, compared against the Phase 0 control.
+
+### Phase 3 — Slint shell, vertical slice
+
+- [ ] P3.1 Window chrome, routing, sidebar, virtualized library table (56 px).
+- [ ] P3.2 Transport bar, queue panel, seek/volume/favorite.
+- [ ] P3.3 Playback wiring through typed commands; now-playing updates.
+- [ ] P3.4 Artwork grid/mosaic parity.
+- [ ] P3.5 Slice benchmark vs control; parity checklist rows A1–A3.
+- [ ] P3.6 Headless/screenshot UI tests (Slint testing harness) + model tests.
+
+### Phase 4 — Feature parity slices
+
+- [ ] A1 Library: All Music, Favorites, Unsorted, albums, playlists, filter,
+  favorites-only, sort, search, duration probing.
+- [ ] A2 Playback: queue, shuffle/repeat, skip-back, crossfade, sleep timer,
+  media keys/Now Playing.
+- [ ] A3 Playlist management: create/rename/delete, add/remove tracks,
+  artwork menu, missing-art search.
+- [ ] A4 Discovery: Last.fm key, recommendations, previews, save-to-playlist
+  (download pipeline), Discover mode.
+- [ ] A5 Downloader: single/CSV/URL queue/playlist sync, progress, retries,
+  errors, markers, duplicate handling, transfer of results.
+- [ ] A6 Video: song-page video, two-tier staging, fullscreen, PiP if kept,
+  long-upload policy, bounded store.
+- [ ] A7 Settings: music root, volume, auto-discovery, video mode, YouTube
+  cookies, sleep timer, artwork manager, error log.
+- [ ] A8 Transfer: export/import v1, drag/drop destination, round-trip with
+  Luno Mobile contract fixtures.
+- [ ] A9 Home/Recent/Error-log/home collections parity.
+
+### Phase 5 — Platform integration
+
+- [ ] P5.1 macOS: Now Playing, MPRemoteCommandCenter, dock/tray, focus.
+- [ ] P5.2 Windows: SMTC, taskbar progress, dialogs, registry paths, MSI.
+- [ ] P5.3 Linux: MPRIS (D-Bus), portals, fonts, AppImage/deb.
+- [ ] P5.4 Per-OS app identity/paths; single-instance behavior.
+- [ ] P5.5 Accessibility checklist run per OS.
+
+### Phase 6 — Release, CI, deprecation
+
+- [ ] P6.1 Packaging per OS + signing/notarization; update mechanism.
+- [ ] P6.2 CI matrix (macOS/Windows/Linux, Rust stable) + memory regression job.
+- [ ] P6.3 Bundle verification scripts per OS.
+- [ ] P6.4 Docs updated (AGENTS router, module docs, release/verification).
+- [ ] P6.5 Tauri shell removal + migration note for existing installs.
+
+## Validation plan
+
+- Per item: targeted `cargo test -p <crate>`; UI model tests; screenshot tests.
+- Memory: `scripts/bench-memory.sh` (RSS/peak/CPU/frame) on the reference
+  library, release builds, same datasets across Tauri control and native app.
+- Platform/manual: real HW smoke on macOS; VM smoke Windows/Linux until
+  hardware is available (must be reported, not inferred).
+- Cross-repo: transfer v1 fixtures from `contracts/library-export/v1/`.
+- Canonical gate before completion: `npm run verify`,
+  `cargo test --manifest-path src-tauri/Cargo.toml`,
+  `cargo test -p luno-core`, native `cargo test`, `npm run build`.
+
+## Decisions
+
+- Toolkit: Slint 1.19.1; femtovg production, software renderer benchmark-only.
+- Keep Tauri buildable until P6.5; JSON bridge remains for Tauri + mobile.
+- UI logic moves into models; the UI never owns library/queue policy.
+- Stage work as vertical slices with measured budgets between slices.
+
+## Open risks / blockers
+
+- **Slint license**: GPLv3-or-commercial vs closed distribution (repo has no
+  LICENSE file). *Release* gate; does not block development.
+- **Slint accessibility maturity** and non-Latin text shaping in the software
+  renderer; femtovg avoids the latter.
+- **Video decode**: the webview supplied HW decode for free; native needs
+  libmpv/FFmpeg/AVFoundation and sync. Memory and per-OS work.
+- **Python yt-dlp worker** (53 MB idle) is independent of the UI rewrite;
+  removal means replacing yt-dlp compatibility — not on this critical path.
+- **Windows/Linux have never been built**; CI matrix, fonts, media keys and
+  packaging are net-new.
+- **Effort**: 8.6k TSX/TS + 0.9k CSS + 291 frontend tests must be re-expressed;
+  multi-month project, tracked here item by item.
+
+## Progress log
+
+Format: `date | item | evidence`. Append only.
+
+- 2026-11-24 | task created | baseline: Tauri ~421 MB across 5 processes
+  (owner screenshot); Slint 1.19.1 on crates.io; no LICENSE file in repo;
+  toolchain Node 26 / Rust stable; engine 313 lib tests green.
+- 2026-11-24 | P0.2 partial | `slint = "1.19.1"` pinned; renderer split chosen
+  (femtovg production, software benchmark).
+
+## Completion
+
+- [ ] Acceptance criteria satisfied
+- [ ] Cumulative validation passed
+- [ ] Canonical durable truth updated
+- [ ] Future work transferred to backlog/issues
+- [ ] Final Git state reviewed
