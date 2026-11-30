@@ -1568,6 +1568,51 @@ fn main() -> Result<(), slint::PlatformError> {
             app::transport(&state, Command::Seek { position_ms: target });
         });
     }
+    // Player bar: shuffle / repeat / favorite. The engine publishes no shuffle
+    // or repeat state, so the shell mirrors what it last sent.
+    let shuffle_on = Rc::new(Cell::new(false));
+    let repeat_mode = Rc::new(Cell::new(0u8));
+    {
+        let state = state.clone();
+        let shuffle_on = shuffle_on.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_toggle_shuffle(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let next = !shuffle_on.get();
+            shuffle_on.set(next);
+            ui.set_shuffle_on(next);
+            app::transport(&state, Command::ToggleShuffle);
+        });
+    }
+    {
+        let state = state.clone();
+        let repeat_mode = repeat_mode.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_cycle_repeat(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let next = (repeat_mode.get() + 1) % 3;
+            repeat_mode.set(next);
+            let repeat = match next {
+                1 => luno_core::contracts::events::RepeatMode::All,
+                2 => luno_core::contracts::events::RepeatMode::One,
+                _ => luno_core::contracts::events::RepeatMode::Off,
+            };
+            ui.set_repeat_on(next != 0);
+            app::transport(&state, Command::SetRepeat { repeat });
+        });
+    }
+    {
+        let state = state.clone();
+        let current_track = current_track.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_toggle_current_favorite(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let Some(track) = current_track.borrow().clone() else { return };
+            let next = !ui.get_current_favorite();
+            ui.set_current_favorite(next);
+            app::transport(&state, Command::ToggleFavorite { track_id: track });
+        });
+    }
     {
         let state = state.clone();
         ui.on_set_volume(move |volume| {
@@ -2212,7 +2257,18 @@ fn main() -> Result<(), slint::PlatformError> {
                             }
                             if let Some(meta) = metadata.borrow().get(&id.0) {
                                 ui.set_now_playing(meta.title.as_str().into());
+                                ui.set_now_playing_artist(meta.artist.as_str().into());
                             }
+                            ui.set_current_track_id(id.0.as_str().into());
+                            ui.set_current_favorite(
+                                snapshot
+                                    .borrow()
+                                    .tracks
+                                    .iter()
+                                    .find(|track| track.id == *id)
+                                    .map(|track| track.favorite)
+                                    .unwrap_or(false),
+                            );
                             // Publish macOS Now Playing (throttled): the system
                             // interpolates position between updates.
                             #[cfg(target_os = "macos")]
@@ -2372,13 +2428,22 @@ fn main() -> Result<(), slint::PlatformError> {
                     Event::PreviewSnapshot { snapshot: preview } => {
                         if preview.active {
                             if let Some(key) = &preview.current {
-                                let title = recommendations
+                                let rec = recommendations
                                     .lock()
                                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                                     .iter()
                                     .find(|item| app::preview_key(&item.artist, &item.title) == *key)
-                                    .map(|item| item.title.clone())
-                                    .unwrap_or_else(|| key.clone());
+                                    .cloned();
+                                let (title, artist) = match &rec {
+                                    Some(rec) => (rec.title.clone(), rec.artist.clone()),
+                                    None => (key.clone(), String::new()),
+                                };
+                                // Auditioning is the audible source: show it in the player
+                                // bar instead of leaving the previous track on screen.
+                                ui.set_now_playing(title.as_str().into());
+                                ui.set_now_playing_artist(artist.as_str().into());
+                                ui.set_current_track_id("".into());
+                                ui.set_current_favorite(false);
                                 let message = format!(
                                     "Previewing {title} · {}/{} ready",
                                     preview.prepared.len(),

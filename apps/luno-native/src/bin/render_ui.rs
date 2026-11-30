@@ -221,6 +221,10 @@ fn apply_route(ui: &MainWindow, route: &str) {
             ui.set_position_label("1:27".into());
             ui.set_duration_label("3:28".into());
             ui.set_now_playing("22 (feat. Delaney)".into());
+            ui.set_now_playing_artist("Abstract".into());
+            ui.set_current_track_id("t1".into());
+            ui.set_current_favorite(true);
+            ui.set_shuffle_on(true);
             ui.set_queue_visible(true);
             ui.set_queue_rows(ModelRc::from(Rc::new(VecModel::from(vec![
                 QueueRow { id: "q1".into(), title: "22 (feat. Delaney)".into(), artist: "Abstract".into(), current: true },
@@ -244,6 +248,7 @@ fn check_states(ui: &MainWindow, window: &MinimalSoftwareWindow) -> bool {
     ];
     let mut ok = true;
     for route in routes {
+        reset_baseline(ui);
         apply_route(ui, route);
         slint::platform::update_timers_and_animations();
         window.request_redraw();
@@ -272,6 +277,17 @@ fn check_states(ui: &MainWindow, window: &MinimalSoftwareWindow) -> bool {
         );
     }
     ok
+}
+
+/// Re-establishes a neutral state so every route actually dirties the scene:
+/// re-applying an unchanged property (e.g. queue-visible from the previous
+/// state) would otherwise leave draw_if_needed with nothing to paint.
+fn reset_baseline(ui: &MainWindow) {
+    ui.set_route("library".into());
+    ui.set_dialog("".into());
+    ui.set_queue_visible(false);
+    ui.set_video_enabled(false);
+    ui.set_playing(false);
 }
 
 fn render_window(window: &MinimalSoftwareWindow, out: &std::path::Path) {
@@ -354,6 +370,7 @@ fn main() {
             "transfer", "home", "recent", "song", "collection", "dialog-delete", "dialog-edit",
             "dialog-url", "dialog-candidates", "video",
         ] {
+            reset_baseline(&ui);
             apply_route(&ui, route);
             slint::platform::update_timers_and_animations();
             window.request_redraw();

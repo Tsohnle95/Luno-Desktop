@@ -10,6 +10,48 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Native UI parity (active, macOS)
+
+Owner review (2026-11-30): the native chrome is not the shipped UI and must be
+recreated to match the React shell before further live testing. Reference:
+`docs/assets/reference-react-shell.png` (captured from the installed app) plus
+`src/styles/tokens.css` / `layout.css` and `src/components/LibrarySidebar.tsx`.
+
+Design inventory (the target):
+
+- **Top bar** (56 px, black): back/forward chevrons, home button, centered
+  search pill ("Search a song" with magnifier and clear), avatar (opens
+  settings).
+- **Sidebar** (#000–#121212, 240 px): "Your Library" + create button;
+  Playlists/Albums chips + filter; playlist cards with 2×2 artwork mosaics,
+  name and "N songs"; selected card uses the raised surface.
+- **Main**: notices strip; hero block with the scope's gradient, mosaic,
+  "Library" eyebrow, large scope title, "Luno · N songs · M match", round
+  play, shuffle, Favorites pill; table header `# / Title / Date added /
+  duration`; 56 px rows with 40 px art, title (+accent when playing), artist,
+  date, favorite star, duration.
+- **Queue** (right, 240–280 px): Queue / Recently played tabs, "Now playing",
+  "Next from: <playlist>" with song count, 56 px rows.
+- **Player bar** (118 px, black): 48 px art + title/artist; centered shuffle,
+  previous, 46 px accent play/pause, next, repeat; favorite + volume on the
+  right; full-width progress with elapsed/duration.
+- Accent is a web-local preference (green default, orange optional); the
+  native shell currently hardcodes green.
+
+Phases: **U0** inventory + reference capture (done) · **U1** player bar and
+preview now-playing display (done) · **U2** top bar + library sidebar with
+cards/mosaics · **U3** Home/library hero + table · **U4** queue panel ·
+**U5** Discover / Downloader / Settings / Recent / Song / Error log views ·
+**U6** dialogs and context menus · **U7** empty/loading states and scroll
+performance pass.
+
+Owner-reported issues (2026-11-30): scrolling is jumpy (suspect per-row artwork
+decode on the UI thread); Discovery previews were audible but not shown as the
+playing item (fixed in U1: preview title/artist now drive the player bar);
+video showed "downloading video… 99%" over a black pane (the same build renders
+frames once staged — needs a log from the failing run; U5 revisits the video
+pane).
+
 ## Scope decision (2026-11-30, round 73)
 
 Windows and Linux work is **paused by owner decision**; the migration continues

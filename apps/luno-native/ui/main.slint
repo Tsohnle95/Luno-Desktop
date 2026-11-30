@@ -297,6 +297,110 @@ component QueueEntry inherits Rectangle {
     }
 }
 
+component PlayerGlyph inherits Rectangle {
+    in property <string> kind;
+    in property <color> tint: #b3b3b3;
+    width: 16px;
+    height: 16px;
+    background: transparent;
+    if kind == "play" : Path {
+        commands: "M 3 1 L 14 8 L 3 15 Z";
+        fill: root.tint;
+    }
+    if kind == "pause" : Rectangle { x: 3px; y: 2px; width: 3px; height: 12px; background: root.tint; }
+    if kind == "pause" : Rectangle { x: 10px; y: 2px; width: 3px; height: 12px; background: root.tint; }
+    if kind == "prev" : Path {
+        commands: "M 14 2 L 5 8 L 14 14 Z";
+        fill: root.tint;
+    }
+    if kind == "prev" : Rectangle { x: 1px; y: 2px; width: 2px; height: 12px; background: root.tint; }
+    if kind == "next" : Path {
+        commands: "M 2 2 L 11 8 L 2 14 Z";
+        fill: root.tint;
+    }
+    if kind == "next" : Rectangle { x: 13px; y: 2px; width: 2px; height: 12px; background: root.tint; }
+    if kind == "shuffle" : Path {
+        commands: "M 1 4 L 10 4 M 8 1.5 L 10 4 L 8 6.5 M 1 12 L 10 12 M 8 9.5 L 10 12 L 8 14.5";
+        stroke: root.tint;
+        stroke-width: 1.4px;
+    }
+    if kind == "repeat" : Path {
+        commands: "M 2 10 A 6 6 0 1 1 13 6";
+        stroke: root.tint;
+        stroke-width: 1.4px;
+    }
+    if kind == "repeat" : Path {
+        commands: "M 10 3 L 13 6 L 10 9";
+        stroke: root.tint;
+        stroke-width: 1.4px;
+    }
+    if kind == "star" : Text {
+        text: "★";
+        color: root.tint;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component PlayerIconButton inherits Rectangle {
+    in property <string> kind;
+    in property <color> tint: #b3b3b3;
+    callback clicked();
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    background: hover.has-hover ? #1a1a1a : transparent;
+    hover := TouchArea { clicked => { root.clicked(); } }
+    PlayerGlyph {
+        kind: root.kind;
+        tint: hover.has-hover ? #ffffff : root.tint;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+}
+
+component PlayCircle inherits Rectangle {
+    in property <bool> playing;
+    callback clicked();
+    width: 46px;
+    height: 46px;
+    border-radius: 23px;
+    background: hover.has-hover ? #1ed760 : #1db954;
+    hover := TouchArea { clicked => { root.clicked(); } }
+    PlayerGlyph {
+        kind: root.playing ? "pause" : "play";
+        tint: #000000;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+}
+
+component PlayerSeek inherits Rectangle {
+    in property <float> value: 0.0;
+    callback scrubbed(float);
+    height: 16px;
+    Rectangle { y: 6px; height: 4px; width: 100%; border-radius: 2px; background: #3e3e3e; }
+    Rectangle { y: 6px; height: 4px; width: parent.width * root.value; border-radius: 2px; background: #1db954; }
+    Rectangle {
+        x: max(0px, min(parent.width - 10px, parent.width * root.value - 5px));
+        y: 3px;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: #ffffff;
+    }
+    TouchArea {
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left
+                && (event.kind == PointerEventKind.down || event.kind == PointerEventKind.move)
+                && self.width > 0) {
+                root.scrubbed(self.mouse-x / self.width);
+            }
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Luno";
     preferred-width: 1180px;
@@ -335,6 +439,11 @@ export component MainWindow inherits Window {
     in-out property <string> scope-id: "all";
     in property <string> scope-name: "All Music";
     in property <string> now-playing: "—";
+    in property <string> now-playing-artist: "";
+    in property <string> current-track-id: "";
+    in property <bool> current-favorite: false;
+    in property <bool> shuffle-on: false;
+    in property <bool> repeat-on: false;
     in property <bool> playing: false;
     in property <string> status: "";
     in-out property <float> progress: 0.0;
@@ -433,6 +542,9 @@ export component MainWindow inherits Window {
     callback apply-settings();
     callback close-settings();
     callback cycle-sort();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback toggle-current-favorite();
 
     Rectangle {
         width: 100%;
@@ -1403,112 +1515,132 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // Player bar
+                // Player bar (web parity)
                 Rectangle {
-                    height: 96px;
-                    background: #181818;
+                    height: 118px;
+                    background: #000000;
                     VerticalLayout {
-                        padding-left: 20px;
-                        padding-right: 20px;
-                        padding-top: 10px;
-                        padding-bottom: 10px;
-                        spacing: 8px;
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-top: 8px;
+                        padding-bottom: 6px;
+                        spacing: 4px;
 
                         HorizontalLayout {
-                            spacing: 10px;
+                            spacing: 12px;
+
+                            // Left: artwork + track copy
+                            HorizontalLayout {
+                                width: 300px;
+                                spacing: 12px;
+                                Rectangle {
+                                    width: 48px;
+                                    height: 48px;
+                                    border-radius: 4px;
+                                    background: #282828;
+                                    Image {
+                                        source: root.artwork-for(root.current-track-id);
+                                        width: 48px;
+                                        height: 48px;
+                                        image-fit: cover;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 2px;
+                                    Text {
+                                        text: root.now-playing;
+                                        color: #ffffff;
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: root.now-playing-artist;
+                                        color: #b3b3b3;
+                                        font-size: 11px;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+
+                            Rectangle { horizontal-stretch: 1; }
+
+                            // Center: transport
+                            HorizontalLayout {
+                                spacing: 14px;
+                                alignment: center;
+                                PlayerIconButton {
+                                    kind: "shuffle";
+                                    tint: root.shuffle-on ? #1db954 : #b3b3b3;
+                                    clicked => { root.toggle-shuffle(); }
+                                }
+                                PlayerIconButton {
+                                    kind: "prev";
+                                    clicked => { root.previous-track(); }
+                                }
+                                PlayCircle {
+                                    playing: root.playing;
+                                    clicked => { root.toggle-play(); }
+                                }
+                                PlayerIconButton {
+                                    kind: "next";
+                                    clicked => { root.next-track(); }
+                                }
+                                PlayerIconButton {
+                                    kind: "repeat";
+                                    tint: root.repeat-on ? #1db954 : #b3b3b3;
+                                    clicked => { root.cycle-repeat(); }
+                                }
+                            }
+
+                            Rectangle { horizontal-stretch: 1; }
+
+                            // Right: favorite + volume
+                            HorizontalLayout {
+                                spacing: 10px;
+                                alignment: end;
+                                PlayerIconButton {
+                                    kind: "star";
+                                    tint: root.current-favorite ? #1db954 : #b3b3b3;
+                                    clicked => { root.toggle-current-favorite(); }
+                                }
+                                Text {
+                                    text: "VOL";
+                                    color: #b3b3b3;
+                                    font-size: 10px;
+                                    }
+                                PlayerSeek {
+                                    width: 96px;
+                                    value: root.volume;
+                                    scrubbed(volume) => { root.set-volume(volume); }
+                                }
+                            }
+                        }
+
+                        // Progress row
+                        HorizontalLayout {
+                            spacing: 8px;
                             Text {
                                 text: root.position-label;
                                 color: #b3b3b3;
                                 font-size: 11px;
-                                width: 48px;
+                                width: 40px;
+                                horizontal-alignment: right;
                                 vertical-alignment: center;
                             }
-                            Rectangle {
-                                height: 18px;
+                            PlayerSeek {
                                 horizontal-stretch: 1;
-                                background: transparent;
-                                Rectangle {
-                                    y: 6px;
-                                    height: 6px;
-                                    width: parent.width;
-                                    border-radius: 3px;
-                                    background: #3e3e3e;
-                                }
-                                Rectangle {
-                                    y: 6px;
-                                    height: 6px;
-                                    width: parent.width * root.progress;
-                                    border-radius: 3px;
-                                    background: #1db954;
-                                }
-                                TouchArea {
-                                    pointer-event(event) => {
-                                        if (event.button == PointerEventButton.left
-                                            && (event.kind == PointerEventKind.down || event.kind == PointerEventKind.move)
-                                            && self.width > 0) {
-                                            root.seek-to(self.mouse-x / self.width);
-                                        }
-                                    }
-                                }
+                                value: root.progress;
+                                scrubbed(fraction) => { root.seek-to(fraction); }
                             }
                             Text {
                                 text: root.duration-label;
                                 color: #b3b3b3;
                                 font-size: 11px;
-                                width: 48px;
-                                horizontal-alignment: right;
+                                width: 40px;
                                 vertical-alignment: center;
                             }
-                        }
-
-                        HorizontalLayout {
-                            spacing: 10px;
-                            Text {
-                                text: root.now-playing;
-                                color: #ffffff;
-                                font-size: 13px;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                                overflow: elide;
-                            }
-                            Button { text: "◀◀"; clicked => { root.previous-track(); } }
-                            Button { text: root.playing ? "Pause" : "Play"; clicked => { root.toggle-play(); } }
-                            Button { text: "▶▶"; clicked => { root.next-track(); } }
-                            Text { text: "Vol"; color: #b3b3b3; font-size: 11px; vertical-alignment: center; }
-                            Slider {
-                                width: 120px;
-                                value: root.volume;
-                                changed => { root.set-volume(self.value); }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Queue panel
-            if root.queue-visible : Rectangle {
-                width: 280px;
-                background: #101010;
-                VerticalLayout {
-                    padding-top: 14px;
-                    padding-bottom: 14px;
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 8px;
-                    Text {
-                        text: "Queue";
-                        color: #ffffff;
-                        font-size: 15px;
-                        font-weight: 700;
-                    }
-                    ListView {
-                        for entry[i] in root.queue-rows : QueueEntry {
-                            title: entry.title;
-                            artist: entry.artist;
-                            current: entry.current;
-                            picked => { root.play-queue-index(i); }
-                            move-up => { root.move-queue(i, -1); }
-                            move-down => { root.move-queue(i, 1); }
                         }
                     }
                 }
