@@ -734,6 +734,10 @@ Format: `date | item | evidence`. Append only.
   macOS could leave the window behind Terminal. The shell now activates
   NSApplication after `show()` and logs `(visible: true/false)`, making a
   no-window report diagnosable from the first three log lines.
+- 2026-11-30 | CI artifacts | each platform artifact now ships the release
+  shell **and** the native download helper (macOS 13.3 MB, Ubuntu 17.1 MB,
+  Windows 12.2 MB) built in the same job; managed media binaries stay out
+  until provisioned. Run 9/9 green, including the window-activation commit.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
