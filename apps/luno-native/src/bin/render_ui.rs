@@ -233,6 +233,47 @@ fn apply_route(ui: &MainWindow, route: &str) {
 
 }
 
+/// Renders every state and fails when a frame is blank or nearly monochrome.
+/// This is a cheap structural guard against "the UI renders nothing" on any
+/// platform, without pixel-perfect baselines that fonts would make brittle.
+fn check_states(ui: &MainWindow, window: &MinimalSoftwareWindow) -> bool {
+    let routes = [
+        "library", "playing", "discover", "download", "settings", "queue", "artwork", "sync",
+        "transfer", "home", "recent", "song", "collection", "dialog-delete", "dialog-edit",
+        "dialog-url", "dialog-candidates", "video",
+    ];
+    let mut ok = true;
+    for route in routes {
+        apply_route(ui, route);
+        slint::platform::update_timers_and_animations();
+        window.request_redraw();
+        let width = 1180;
+        let height = 720;
+        let mut buffer = vec![Rgb8Pixel { r: 18, g: 18, b: 18 }; width * height];
+        window.draw_if_needed(|renderer| {
+            renderer.render(&mut buffer, width);
+        });
+        let mut painted = 0usize;
+        let mut colors = std::collections::HashSet::new();
+        for pixel in &buffer {
+            colors.insert((pixel.r, pixel.g, pixel.b));
+            if (pixel.r, pixel.g, pixel.b) != (18, 18, 18) {
+                painted += 1;
+            }
+        }
+        let ratio = painted as f64 / buffer.len() as f64;
+        let pass = ratio > 0.01 && colors.len() > 8;
+        ok &= pass;
+        println!(
+            "state {route}: {} ({:.1}% painted, {} colors)",
+            if pass { "ok" } else { "FAILED" },
+            ratio * 100.0,
+            colors.len()
+        );
+    }
+    ok
+}
+
 fn render_window(window: &MinimalSoftwareWindow, out: &std::path::Path) {
     let width = 1180;
     let height = 720;
@@ -289,6 +330,14 @@ fn main() {
     });
 
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|arg| arg == "--check") {
+        ui.show().expect("show");
+        window.set_size(slint::PhysicalSize::new(1180, 720));
+        if !check_states(&ui, &window) {
+            std::process::exit(1);
+        }
+        return;
+    }
     let all = args.iter().any(|arg| arg == "--all") || args.get(1).map(|arg| arg == "all").unwrap_or(false);
     let out = if all {
         let dir = args.iter().skip(1).find(|arg| !arg.starts_with("--") && arg.as_str() != "all").cloned().unwrap_or_else(|| "/tmp".into());

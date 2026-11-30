@@ -80,6 +80,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: ./scripts/ci-run.sh cargo build --release --manifest-path apps/luno-native/Cargo.toml
+      - name: UI renders on this platform (blank-frame guard)
+        shell: bash
+        run: ./scripts/ci-run.sh cargo run --quiet --manifest-path apps/luno-native/Cargo.toml --bin render_ui -- --check
       - name: Render UI snapshots (software renderer)
         shell: bash
         run: |

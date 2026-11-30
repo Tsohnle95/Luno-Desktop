@@ -783,7 +783,7 @@ fn rollback(
     rollback_records(result, quarantined)
 }
 fn rollback_records(
-    mut result: MigrationError,
+    result: MigrationError,
     quarantined: &[(PathBuf, PathBuf)],
 ) -> MigrationError {
     let mut failures = Vec::new();

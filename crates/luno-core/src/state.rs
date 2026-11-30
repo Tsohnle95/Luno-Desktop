@@ -10,7 +10,6 @@ use crate::contracts::{
 };
 use crate::domain::identity::TrackMetadata;
 #[cfg(target_os = "macos")]
-use crate::media_keys::MediaKey;
 use crate::discovery::service::{
     DiscoveryError, DiscoveryResult, DiscoveryService, Recommendation,
 };
