@@ -3440,7 +3440,6 @@ pub struct AppState {
     favorites: Arc<Mutex<Favorites>>,
     recent: Arc<Mutex<Vec<TrackId>>>,
     scan: Arc<Mutex<ScanState>>,
-    #[cfg(target_os = "macos")]
     playback_status: Arc<Mutex<crate::contracts::types::PlaybackStatus>>,
     /// Serializes ownership changes with heartbeat commits. Decode work stays
     /// outside this lock; only the short queue/audio state transition is held.
@@ -3818,11 +3817,9 @@ impl AppState {
                 active: false,
                 pending: None,
             })),
-            #[cfg(target_os = "macos")]
             playback_status: Arc::new(Mutex::new(crate::contracts::types::PlaybackStatus::Stopped)),
             #[cfg(target_os = "macos")]
             playback_owner: Arc::new(Mutex::new(0)),
-            #[cfg(target_os = "macos")]
             audio_load_in_flight: Arc::new(AtomicBool::new(false)),
             last_selection_at: Arc::new(Mutex::new(std::time::Instant::now() - SELECTION_BURST_WINDOW)),
             audio: Arc::new(Mutex::new({
