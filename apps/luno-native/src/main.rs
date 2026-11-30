@@ -325,6 +325,13 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
 
+        // Optional row-shape dump for visual parity checks.
+        if std::env::args().any(|arg| arg == "--rows-check") {
+            for row in app::track_rows(&state.library()).iter().take(3) {
+                println!("row: title={:?} artist={:?} album={:?}", row.title, row.artist, row.album);
+            }
+        }
+
         // Optional live check of the artist/album projection.
         if let Some(index) = std::env::args().position(|arg| arg == "--collection") {
             if let (Some(kind), Some(value)) = (std::env::args().nth(index + 1), std::env::args().nth(index + 2)) {

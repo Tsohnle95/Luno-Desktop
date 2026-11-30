@@ -85,6 +85,26 @@ export struct QueueRow {
     current: bool,
 }
 
+component NavLink inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback picked();
+    height: 24px;
+    border-radius: 4px;
+    background: nav-hover.has-hover ? #232323 : transparent;
+    nav-hover := TouchArea { clicked => { root.picked(); } }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        Text {
+            text: root.label;
+            color: root.active ? #1db954 : #b3b3b3;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+}
+
 component SidebarEntry inherits Rectangle {
     in property <string> label;
     in property <int> count;
@@ -171,7 +191,7 @@ component TrackEntry inherits Rectangle {
             }
         }
         VerticalLayout {
-            alignment: center;
+            horizontal-stretch: 1;
             spacing: 2px;
             Text {
                 text: root.track.title;
@@ -180,6 +200,7 @@ component TrackEntry inherits Rectangle {
                 overflow: elide;
             }
             Rectangle {
+                width: 100%;
                 height: 14px;
                 artist-touch := TouchArea { clicked => { root.open-artist(); } }
                 Text {
@@ -403,6 +424,12 @@ export component MainWindow inherits Window {
     Rectangle {
         width: 100%;
         height: 100%;
+        // A percentage root has no intrinsic preferred size; without these the
+        // winit backend falls back to a 500x500 window.
+        preferred-width: 1180px;
+        preferred-height: 720px;
+        min-width: 900px;
+        min-height: 560px;
 
     HorizontalLayout {
         spacing: 0px;
@@ -464,78 +491,67 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 spacing: 0px;
 
-                // Header
-                Rectangle {
-                    height: 64px;
-                    background: #181818;
-                    HorizontalLayout {
-                        padding-left: 20px;
-                        padding-right: 20px;
-                        spacing: 14px;
-                        alignment: start;
-                        Text {
-                            text: root.scope-name;
-                            color: #ffffff;
-                            font-size: 18px;
-                            font-weight: 700;
-                            vertical-alignment: center;
+                // Header: scope + search on top, compact navigation below.
+                VerticalLayout {
+                    spacing: 0px;
+                    Rectangle {
+                        height: 56px;
+                        background: #181818;
+                        HorizontalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            spacing: 14px;
+                            alignment: start;
+                            Text {
+                                text: root.scope-name;
+                                color: #ffffff;
+                                font-size: 18px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: root.status;
+                                color: #b3b3b3;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            LineEdit {
+                                width: 220px;
+                                placeholder-text: "Search";
+                                text <=> root.search-input;
+                                edited(text) => { root.search(text); }
+                            }
+                            Button {
+                                text: root.sort-label;
+                                clicked => { root.cycle-sort(); }
+                            }
+                            Button {
+                                text: root.queue-visible ? "Hide queue" : "Queue";
+                                clicked => { root.queue-visible = !root.queue-visible; }
+                            }
                         }
-                        Text {
-                            text: root.status;
-                            color: #b3b3b3;
-                            font-size: 12px;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                        }
-                        LineEdit {
-                            width: 220px;
-                            placeholder-text: "Search";
-                            text <=> root.search-input;
-                            edited(text) => { root.search(text); }
-                        }
-                        Button {
-                            text: root.sort-label;
-                            clicked => { root.cycle-sort(); }
-                        }
-                        Button {
-                            text: root.queue-visible ? "Hide queue" : "Queue";
-                            clicked => { root.queue-visible = !root.queue-visible; }
-                        }
-                        Button {
-                            text: "Library";
-                            clicked => { root.route = "library"; }
-                        }
-                        Button {
-                            text: "Discover";
-                            clicked => { root.route = "discover"; root.refresh-discover(); }
-                        }
-                        Button {
-                            text: "Downloads";
-                            clicked => { root.route = "download"; }
-                        }
-                        Button {
-                            text: root.video-enabled ? "Video on" : "Video";
-                            clicked => { root.toggle-video(); }
-                        }
-                        Button {
-                            text: "Transfer";
-                            clicked => { root.route = "transfer"; }
-                        }
-                        Button {
-                            text: "Errors";
-                            clicked => { root.route = "errors"; }
-                        }
-                        Button {
-                            text: "Sync review";
-                            clicked => { root.route = "sync"; root.refresh-sync(); }
-                        }
-                        Button {
-                            text: "Artwork";
-                            clicked => { root.route = "artwork"; }
-                        }
-                        Button {
-                            text: "Settings";
-                            clicked => { root.route = "settings"; }
+                    }
+                    Rectangle {
+                        height: 34px;
+                        background: #101010;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 4px;
+                            alignment: start;
+                            NavLink { label: "Home"; active: root.route == "home"; picked => { root.route = "home"; root.refresh-home(); } }
+                            NavLink { label: "Library"; active: root.route == "library"; picked => { root.route = "library"; } }
+                            NavLink { label: "Recent"; active: root.route == "recent"; picked => { root.route = "recent"; root.refresh-recent(); } }
+                            NavLink { label: "Discover"; active: root.route == "discover"; picked => { root.route = "discover"; root.refresh-discover(); } }
+                            NavLink { label: "Downloads"; active: root.route == "download"; picked => { root.route = "download"; } }
+                            NavLink { label: "Transfer"; active: root.route == "transfer"; picked => { root.route = "transfer"; } }
+                            NavLink { label: "Sync review"; active: root.route == "sync"; picked => { root.route = "sync"; root.refresh-sync(); } }
+                            NavLink { label: "Artwork"; active: root.route == "artwork"; picked => { root.route = "artwork"; } }
+                            NavLink { label: "Errors"; active: root.route == "errors"; picked => { root.route = "errors"; } }
+                            NavLink { label: "Settings"; active: root.route == "settings"; picked => { root.route = "settings"; } }
+                            Rectangle { horizontal-stretch: 1; }
+                            NavLink { label: root.video-enabled ? "Video on" : "Video"; active: root.video-enabled; picked => { root.toggle-video(); } }
                         }
                     }
                 }

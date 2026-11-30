@@ -738,6 +738,14 @@ Format: `date | item | evidence`. Append only.
   shell **and** the native download helper (macOS 13.3 MB, Ubuntu 17.1 MB,
   Windows 12.2 MB) built in the same job; managed media binaries stay out
   until provisioned. Run 9/9 green, including the window-activation commit.
+- 2026-11-30 | first visual pass | captured the real window (`screencapture -l`)
+  and fixed what it showed: the root had no intrinsic preferred size (window
+  opened at 500x500) — now 1180x720 with min bounds; the twelve header buttons
+  overflowed at 1180 px, so navigation moved to a compact strip (Home/Library/
+  Recent/Discover/Downloads/Transfer/Sync review/Artwork/Errors/Settings/Video)
+  under the scope row. Still open: the row's artist line renders detached from
+  the title (Slint layout), and the album column is empty for the sampled
+  tracks (album tag genuinely empty).
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
