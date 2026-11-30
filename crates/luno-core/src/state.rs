@@ -25,13 +25,10 @@ use crate::preview::assets::PreviewAssetStore;
 use crate::preview::discover_mode::{DiscoverAction, DiscoverMode, ReadyAsset};
 use crate::preview::session::{Handoff, PreviewSession, SessionAction};
 use crate::runtime::preview_worker::{prepare_preview_with_progress, PreviewCompletion};
-#[cfg(target_os = "macos")]
-use crate::playback::{
-    backend::{AudioBackend, BackendError},
-};
-#[cfg(all(target_os = "macos", test))]
+use crate::playback::backend::{AudioBackend, BackendError};
+#[cfg(test)]
 use crate::playback::backend::FakeBackend;
-#[cfg(all(target_os = "macos", not(test)))]
+#[cfg(not(test))]
 use crate::playback::backend_adapter::CpalSymphoniaBackend;
 use crate::process::supervisor::{ProcessRegistry, Supervisor};
 use crate::playback::{clock::PlaybackClock, queue::QueueState, recovery::FailureRecovery};
@@ -3449,7 +3446,6 @@ pub struct AppState {
     /// outside this lock; only the short queue/audio state transition is held.
     #[cfg(target_os = "macos")]
     playback_owner: Arc<Mutex<u64>>,
-    #[cfg(target_os = "macos")]
     audio: Arc<Mutex<Box<dyn AudioBackend + Send>>>,
     /// True while a load task is opening a file / spawning its decoder.
     audio_load_in_flight: Arc<AtomicBool>,
@@ -3458,7 +3454,6 @@ pub struct AppState {
     last_selection_at: Arc<Mutex<std::time::Instant>>,
     /// Master volume shared with the output callback. A mute must not wait
     /// behind a slow producer shutdown or track handoff on the audio mutex.
-    #[cfg(target_os = "macos")]
     volume: Arc<AtomicU32>,
     /// Stall watchdog for the macOS heartbeat: `Some((last_position, ticks))`
     /// while status is Playing and the backend position has stopped advancing.
@@ -3834,7 +3829,6 @@ impl AppState {
                 #[cfg(not(test))]
                 { Box::new(CpalSymphoniaBackend::with_volume(volume.clone())) as Box<dyn AudioBackend + Send> }
             })),
-            #[cfg(target_os = "macos")]
             // TESTS ARE ALWAYS SILENT: the harness initializes volume to 0 so
             // no unit test can ever emit audio through real speakers (a
             // shuffle regression test once blasted 30 s tones at full
