@@ -51,7 +51,9 @@ Visual review of the native shell does not need a window server:
 software renderer to a PNG (`apps/luno-native/src/bin/render_ui.rs`), which is
 also how layout regressions can be inspected over SSH or from CI. `--check`
 renders all 18 states and fails if any frame is blank or nearly monochrome, and
-the native CI job runs it on every platform. For a live
+the native CI job runs it on every platform. A macOS-only bundle job runs
+`scripts/package-native-app.sh`, verifies the signature and bundled binaries,
+and uploads `Luno Native.app` as `luno-native-macos-app`. For a live
 window, `scripts/capture-native-window.sh` captures only the app's window.
 
 For a production package:
