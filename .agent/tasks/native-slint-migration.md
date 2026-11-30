@@ -746,6 +746,12 @@ Format: `date | item | evidence`. Append only.
   under the scope row. Still open: the row's artist line renders detached from
   the title (Slint layout), and the album column is empty for the sampled
   tracks (album tag genuinely empty).
+- 2026-11-30 | row layout + flake | track rows now place title/artist at fixed
+  offsets (the cross-axis `alignment: center` had pulled the artist line away)
+  and the album cell fills the row height; added
+  `scripts/capture-native-window.sh` for window-only visual reviews. Also
+  raised a 100 ms receive timeout in the downloader-coordinator test that
+  flaked on a loaded Linux runner. CI 9/9 green after both changes.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
