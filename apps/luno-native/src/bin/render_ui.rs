@@ -294,13 +294,12 @@ fn reset_baseline(ui: &MainWindow) {
     ui.set_playing(false);
 }
 
-fn render_window(window: &MinimalSoftwareWindow, out: &std::path::Path) {
+fn render_window(window: &MinimalSoftwareWindow, out: &std::path::Path, buffer: &mut [Rgb8Pixel]) {
     let width = 1180;
-    let height = 720;
-    let mut buffer = vec![Rgb8Pixel { r: 18, g: 18, b: 18 }; width * height];
     window.draw_if_needed(|renderer| {
-        renderer.render(&mut buffer, width);
+        renderer.render(buffer, width);
     });
+    let height = 720;
     let mut png = image::RgbImage::new(width as u32, height as u32);
     for (index, pixel) in buffer.iter().enumerate() {
         png.put_pixel((index % width) as u32, (index / width) as u32, image::Rgb([pixel.r, pixel.g, pixel.b]));
@@ -369,6 +368,7 @@ fn main() {
     if all {
         let directory = std::path::Path::new(&out);
         std::fs::create_dir_all(directory).expect("snapshot dir");
+        let mut buffer = vec![Rgb8Pixel { r: 18, g: 18, b: 18 }; 1180 * 720];
         for route in [
             "library", "playing", "discover", "download", "settings", "queue", "artwork", "sync",
             "transfer", "home", "recent", "song", "collection", "dialog-delete", "dialog-edit",
@@ -376,9 +376,14 @@ fn main() {
         ] {
             reset_baseline(&ui);
             apply_route(&ui, route);
+            // draw_if_needed only repaints the damaged region; toggling the size
+            // forces a full relayout and a whole-window repaint for every state.
+            window.set_size(slint::PhysicalSize::new(1, 1));
+            slint::platform::update_timers_and_animations();
+            window.set_size(slint::PhysicalSize::new(1180, 720));
             slint::platform::update_timers_and_animations();
             window.request_redraw();
-            render_window(&window, &directory.join(format!("ui-{route}.png")));
+            render_window(&window, &directory.join(format!("ui-{route}.png")), &mut buffer);
         }
         return;
     }
@@ -388,5 +393,6 @@ fn main() {
     window.set_size(slint::PhysicalSize::new(1180, 720));
     slint::platform::update_timers_and_animations();
     window.request_redraw();
-    render_window(&window, std::path::Path::new(&out));
+    let mut buffer = vec![Rgb8Pixel { r: 18, g: 18, b: 18 }; 1180 * 720];
+    render_window(&window, std::path::Path::new(&out), &mut buffer);
 }
