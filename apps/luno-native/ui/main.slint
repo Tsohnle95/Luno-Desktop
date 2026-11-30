@@ -2440,11 +2440,19 @@ export component MainWindow inherits Window {
                 spacing: 8px;
                 Text { text: "Queue"; color: #ffffff; font-size: 18px; font-weight: 700; }
                 Rectangle { horizontal-stretch: 1; }
-                Text {
-                    text: "✕";
-                    color: #b3b3b3;
-                    font-size: 14px;
-                    vertical-alignment: center;
+                Rectangle {
+                    width: 20px;
+                    height: 20px;
+                    background: transparent;
+                    Path {
+                        x: 5px;
+                        y: 5px;
+                        width: 10px;
+                        height: 10px;
+                        commands: "M 0 0 L 10 10 M 10 0 L 0 10";
+                        stroke: #b3b3b3;
+                        stroke-width: 1.4px;
+                    }
                     TouchArea { clicked => { root.queue-visible = false; } }
                 }
             }
