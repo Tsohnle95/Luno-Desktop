@@ -2299,6 +2299,30 @@ export component MainWindow inherits Window {
                     TouchArea { clicked => { root.queue-visible = false; } }
                 }
             }
+            HorizontalLayout {
+                spacing: 6px;
+                Rectangle {
+                    height: 26px;
+                    border-radius: 13px;
+                    border-width: 1px;
+                    border-color: #282828;
+                    background: transparent;
+                    width: 74px;
+                    Text { text: "Shuffle"; color: #b3b3b3; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { clicked => { root.toggle-shuffle(); } }
+                }
+                Rectangle {
+                    height: 26px;
+                    border-radius: 13px;
+                    border-width: 1px;
+                    border-color: #282828;
+                    background: transparent;
+                    width: 74px;
+                    Text { text: "Repeat"; color: #b3b3b3; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { clicked => { root.cycle-repeat(); } }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
             Text { text: "Now playing"; color: #b3b3b3; font-size: 12px; font-weight: 700; }
             ListView {
                 for entry[i] in root.queue-rows : QueueEntry {
