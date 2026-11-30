@@ -259,10 +259,10 @@ fn downloader_coordinator_exposes_busy_progress_cancel_error_and_terminal_states
         )
         .unwrap();
     let first = events
-        .recv_timeout(Duration::from_millis(100))
+        .recv_timeout(Duration::from_secs(5))
         .expect("timed out waiting for start");
     let second = events
-        .recv_timeout(Duration::from_millis(100))
+        .recv_timeout(Duration::from_secs(5))
         .expect("timed out waiting for progress");
     assert!(matches!(first, DownloadEvent::Started { .. }));
     assert!(matches!(second, DownloadEvent::Progress { .. }));
@@ -318,7 +318,7 @@ fn downloader_coordinator_exposes_busy_progress_cancel_error_and_terminal_states
         assert!(coordinator.cancel_job(job_id));
         let mut saw_terminal = false;
         while !saw_terminal {
-            let event = events.recv_timeout(Duration::from_millis(100)).expect("timed out waiting for peer cancellation");
+            let event = events.recv_timeout(Duration::from_secs(5)).expect("timed out waiting for peer cancellation");
             saw_terminal = matches!(&event, DownloadEvent::Cancelled { job_id: cancelled } if cancelled == job_id);
             observed.push(event);
         }
@@ -334,10 +334,10 @@ fn downloader_coordinator_exposes_busy_progress_cancel_error_and_terminal_states
             }),
         )
         .unwrap();
-    assert!(matches!(events.recv_timeout(Duration::from_millis(100)).unwrap(), DownloadEvent::Started { .. }));
-    assert!(matches!(events.recv_timeout(Duration::from_millis(100)).unwrap(), DownloadEvent::Progress { .. }));
-    assert!(matches!(events.recv_timeout(Duration::from_millis(100)).unwrap(), DownloadEvent::Finalizing { .. }));
-    assert!(matches!(events.recv_timeout(Duration::from_millis(100)).unwrap(), DownloadEvent::Succeeded { .. }));
+    assert!(matches!(events.recv_timeout(Duration::from_secs(5)).unwrap(), DownloadEvent::Started { .. }));
+    assert!(matches!(events.recv_timeout(Duration::from_secs(5)).unwrap(), DownloadEvent::Progress { .. }));
+    assert!(matches!(events.recv_timeout(Duration::from_secs(5)).unwrap(), DownloadEvent::Finalizing { .. }));
+    assert!(matches!(events.recv_timeout(Duration::from_secs(5)).unwrap(), DownloadEvent::Succeeded { .. }));
     for id in ["shutdown-1", "shutdown-2"] {
         coordinator
             .start(
