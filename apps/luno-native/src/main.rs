@@ -2416,6 +2416,10 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                     Event::VideoState { state: video } => {
                         if video_enabled.get() {
+                            eprintln!(
+                                "[luno-video] ui {:?} progress={:?} staged={:?}",
+                                video.status, video.download_progress, video.staged_path
+                            );
                             match video.status {
                                 luno_core::contracts::events::VideoStatus::Loading => {
                                     let progress = video.download_progress.unwrap_or(0);
