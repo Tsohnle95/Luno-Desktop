@@ -101,12 +101,57 @@ jobs:
   bundle:
     name: macOS app bundle
     runs-on: macos-latest
+    env:
+      # Present only when the release owner configures the repository secrets;
+      # the steps below then switch from the ad-hoc development signature to a
+      # Developer ID signature + notarization.
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Build, sign and smoke-test the .app
         shell: bash
         run: ./scripts/ci-run.sh ./scripts/package-native-app.sh --allow-missing-binaries
+      - name: Import Developer ID certificate
+        if: env.APPLE_CERTIFICATE != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+      - name: Sign with Developer ID and notarize
+        if: env.APPLE_SIGNING_IDENTITY != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="dist-native/Luno Native.app"
+          IDENTITY="$APPLE_SIGNING_IDENTITY"
+          test -n "$APPLE_ID" && test -n "$APPLE_PASSWORD" && test -n "$APPLE_TEAM_ID"
+          sign() { codesign --force --timestamp --options runtime --sign "$IDENTITY" "$1"; }
+          sign "$APP/Contents/MacOS/Luno Native"
+          # Every Mach-O inside Resources must be signed before the bundle:
+          # --deep is not notarization-safe.
+          find "$APP/Contents/Resources/bin" -type f \( -perm -111 -o -name '*.dylib' -o -name '*.so' \) -print0 |
+            while IFS= read -r -d '' binary; do sign "$binary"; done
+          sign "$APP"
+          codesign --verify --deep --strict "$APP"
+          ditto -c -k --keepParent "$APP" "dist-native/Luno-Native.zip"
+          xcrun notarytool submit "dist-native/Luno-Native.zip" --wait \
+            --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
+          xcrun stapler staple "$APP"
+          spctl --assess --type execute -vv "$APP"
       - name: Verify signature and bundled binaries
         shell: bash
         run: |

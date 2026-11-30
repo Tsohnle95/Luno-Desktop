@@ -10,6 +10,25 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Scope decision (2026-11-30, round 73)
+
+Windows and Linux work is **paused by owner decision**; the migration continues
+on macOS only. P5.2 (SMTC, taskbar, MSI) and P5.3 (MPRIS runtime validation,
+portals, AppImage/deb) are deferred with their compile-level work intact. The
+macOS finishing plan below replaces them for now; the Windows/Linux sections
+stay in this file so nothing is lost.
+
+### macOS finishing plan
+
+| Phase | Work | Owner |
+|---|---|---|
+| M1 | Live pass with `docs/verification/live-pass.md` (audio, video, interaction, media keys) | owner + agent fixes |
+| M2 | Record release-build budgets (idle/browse/playback/video/download) in the live-pass table | owner |
+| M3 | Fix M1/M2 findings; keep snapshots and CI green | agent |
+| M4 | Developer ID signing + notarization via the CI scaffold (`APPLE_*` secrets); notarized `.app` artifact | owner credentials, agent wiring |
+| M5 | Auto-update decision (manual download vs Sparkle/updater) and implementation | product + agent |
+| M6 | `com.ty.luno` cutover, Tauri shell retirement, release notes | owner sign-off |
+
 ## Status snapshot (2026-11-30, round 66)
 
 - **Code**: engine `crates/luno-core` (**319 tests**), native Slint shell
@@ -350,10 +369,13 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   menu commands remain (the web shell had no tray surface either).
   *Now Playing + MPRemoteCommandCenter done* in the native shell; dock/tray
   and menu commands remain.
-- [~] P5.2 Windows: SMTC, taskbar progress, dialogs, registry paths, MSI.
+- [ ] P5.2 Windows: SMTC, taskbar progress, dialogs, registry paths, MSI.
+  **Paused by owner decision (2026-11-30)**; compile-level groundwork remains.
   *Audio done (compile-level)*: the shared cpal/symphonia backend is no longer
   macOS-gated; cpal hosts WASAPI on Windows. Runtime output unverified.
-- [~] P5.3 Linux: MPRIS (D-Bus), portals, fonts, AppImage/deb.
+- [ ] P5.3 Linux: MPRIS (D-Bus), portals, fonts, AppImage/deb.
+  **Paused by owner decision (2026-11-30)**; MPRIS server is implemented and
+  compile-verified, runtime validation deferred.
   *Audio done (compile-level)*: same shared backend, cpal host ALSA
   (`libasound2-dev` in CI). Runtime output unverified. MPRIS/portals/packaging
   remain.
@@ -877,6 +899,12 @@ Format: `date | item | evidence`. Append only.
   Backlog: core still has ~60 stylistic clippy hints (type complexity, argument
   count, redundant closures) — deferred as a separate cleanup, not migration
   scope.
+- 2026-11-30 | macOS-only scope | owner paused Windows/Linux; added the M1–M6
+  macOS finishing plan, `docs/verification/live-pass.md` (functional checklist +
+  budget table + reporting), and a CI signing scaffold: the bundle job imports a
+  Developer ID certificate and signs/notarizes/staple when the APPLE_* secrets
+  are configured, otherwise it keeps the ad-hoc development signature. Also
+  fixed the legacy Tauri release workflow's unsupported macos-14 label.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
