@@ -35,9 +35,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Linux ALSA dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev pkg-config
+      # The engine's test suite drives POSIX shell fixtures (stub yt-dlp/ffmpeg,
+      # file permissions), so Windows gets a compile gate until those fixtures
+      # are ported (tracked as P5.2).
       - name: Engine tests
+        if: runner.os != 'Windows'
         run: cargo test --manifest-path crates/luno-core/Cargo.toml
+      - name: Engine build (Windows compile gate)
+        if: runner.os == 'Windows'
+        run: cargo build --release --manifest-path crates/luno-core/Cargo.toml
       - name: Download helper contract tests
+        if: runner.os != 'Windows'
         run: cargo test --manifest-path crates/luno-download-helper/Cargo.toml
 
   native:
@@ -57,7 +70,11 @@ jobs:
           # ALSA headers are required by cpal's Linux host; the rest by winit/Slint.
           sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev libgl1-mesa-dev
       - name: Native shell tests (headless)
+        if: runner.os != 'Windows'
         run: cargo test --manifest-path apps/luno-native/Cargo.toml
+      - name: Native shell build (Windows compile gate)
+        if: runner.os == 'Windows'
+        run: cargo build --release --manifest-path apps/luno-native/Cargo.toml
 
   artifact:
     name: Release artifact (${{ matrix.os }})
