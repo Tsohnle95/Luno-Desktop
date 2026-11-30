@@ -567,6 +567,22 @@ component PlaylistCard inherits Rectangle {
 }
 
 
+component AvatarItem inherits Rectangle {
+    in property <string> label;
+    callback picked();
+    height: 32px;
+    border-radius: 4px;
+    background: hover.has-hover ? #3e3e3e : transparent;
+    hover := TouchArea { clicked => { root.picked(); } }
+    Text {
+        x: 10px;
+        text: root.label;
+        color: #ffffff;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Luno";
     preferred-width: 1180px;
@@ -652,6 +668,7 @@ export component MainWindow inherits Window {
     in-out property <bool> video-mode: false;
     in property <string> settings-status: "";
     in property <string> sort-label: "Collection order";
+    in-out property <bool> avatar-menu: false;
 
     // Reads the texture cache only; never writes UI state (pure by contract).
     pure callback artwork-for(string) -> image;
@@ -786,7 +803,7 @@ export component MainWindow inherits Window {
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
-                TouchArea { clicked => { root.route = "settings"; } }
+                TouchArea { clicked => { root.avatar-menu = !root.avatar-menu; } }
             }
         }
     }
@@ -867,35 +884,6 @@ export component MainWindow inherits Window {
 
             VerticalLayout {
                 spacing: 0px;
-
-                // Compact route strip until the Home dashboard owns navigation.
-                VerticalLayout {
-                    spacing: 0px;
-                    Rectangle {
-                        height: 34px;
-                        background: #101010;
-                        HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            spacing: 4px;
-                            alignment: start;
-                            NavLink { label: "Home"; active: root.route == "home"; picked => { root.route = "home"; root.refresh-home(); } }
-                            NavLink { label: "Library"; active: root.route == "library"; picked => { root.route = "library"; } }
-                            NavLink { label: "Recent"; active: root.route == "recent"; picked => { root.route = "recent"; root.refresh-recent(); } }
-                            NavLink { label: "Discover"; active: root.route == "discover"; picked => { root.route = "discover"; root.refresh-discover(); } }
-                            NavLink { label: "Downloads"; active: root.route == "download"; picked => { root.route = "download"; } }
-                            NavLink { label: "Transfer"; active: root.route == "transfer"; picked => { root.route = "transfer"; } }
-                            NavLink { label: "Sync review"; active: root.route == "sync"; picked => { root.route = "sync"; root.refresh-sync(); } }
-                            NavLink { label: "Artwork"; active: root.route == "artwork"; picked => { root.route = "artwork"; } }
-                            NavLink { label: "Errors"; active: root.route == "errors"; picked => { root.route = "errors"; } }
-                            NavLink { label: "Settings"; active: root.route == "settings"; picked => { root.route = "settings"; } }
-                            Rectangle { horizontal-stretch: 1; }
-                            NavLink { label: root.sort-label; picked => { root.cycle-sort(); } }
-                            NavLink { label: root.queue-visible ? "Hide queue" : "Queue"; active: root.queue-visible; picked => { root.queue-visible = !root.queue-visible; } }
-                            NavLink { label: root.video-enabled ? "Video on" : "Video"; active: root.video-enabled; picked => { root.toggle-video(); } }
-                        }
-                    }
-                }
 
                 // Track list
                 // Home: counts, recent and favorites.
@@ -1200,7 +1188,17 @@ export component MainWindow inherits Window {
                         height: 34px;
                         background: #121212;
                         Text { x: 20px; y: 0; width: 24px; height: parent.height; text: "#"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
-                        Text { x: 104px; y: 0; width: 200px; height: parent.height; text: "Title"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
+                        Text {
+                            x: 104px;
+                            y: 0;
+                            width: 200px;
+                            height: parent.height;
+                            text: "Title ↑";
+                            color: #b3b3b3;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            TouchArea { clicked => { root.cycle-sort(); } }
+                        }
                         Text { x: parent.width - 460px; y: 0; width: 180px; height: parent.height; text: "Album"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
                         Text { x: parent.width - 270px; y: 0; width: 120px; height: parent.height; text: "Date added"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
                         Text { x: parent.width - 120px; y: 0; width: 24px; height: parent.height; text: "☆"; color: #b3b3b3; font-size: 13px; vertical-alignment: center; horizontal-alignment: center; }
@@ -1984,6 +1982,35 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
+    // Avatar menu: route navigation until the Home dashboard owns it.
+    if root.avatar-menu : Rectangle {
+        x: parent.width - 236px;
+        y: 52px;
+        width: 224px;
+        height: 300px;
+        border-radius: 8px;
+        background: #282828;
+        border-width: 1px;
+        border-color: #ffffff1f;
+        scrim := TouchArea { }
+        VerticalLayout {
+            padding: 6px;
+            spacing: 2px;
+            AvatarItem { label: "Home"; picked => { root.route = "home"; root.refresh-home(); root.avatar-menu = false; } }
+            AvatarItem { label: "Library"; picked => { root.route = "library"; root.avatar-menu = false; } }
+            AvatarItem { label: "Recent"; picked => { root.route = "recent"; root.refresh-recent(); root.avatar-menu = false; } }
+            AvatarItem { label: "Discover"; picked => { root.route = "discover"; root.refresh-discover(); root.avatar-menu = false; } }
+            AvatarItem { label: "Downloader"; picked => { root.route = "download"; root.avatar-menu = false; } }
+            AvatarItem { label: "Transfer"; picked => { root.route = "transfer"; root.avatar-menu = false; } }
+            AvatarItem { label: "Sync review"; picked => { root.route = "sync"; root.refresh-sync(); root.avatar-menu = false; } }
+            AvatarItem { label: "Artwork"; picked => { root.route = "artwork"; root.avatar-menu = false; } }
+            AvatarItem { label: "Errors"; picked => { root.route = "errors"; root.avatar-menu = false; } }
+            AvatarItem { label: "Settings"; picked => { root.route = "settings"; root.avatar-menu = false; } }
+            AvatarItem { label: root.queue-visible ? "Hide queue" : "Show queue"; picked => { root.queue-visible = !root.queue-visible; root.avatar-menu = false; } }
+            AvatarItem { label: root.video-enabled ? "Video on" : "Video"; picked => { root.toggle-video(); root.avatar-menu = false; } }
+        }
+    }
+
     // Row action menu (right-click): play next / add to queue.
     if root.menu-track != "" : Rectangle {
         x: 0;
