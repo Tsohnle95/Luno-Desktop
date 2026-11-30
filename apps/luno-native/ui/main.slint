@@ -1805,8 +1805,8 @@ export component MainWindow inherits Window {
                         Text {
                             text: "Settings";
                             color: #ffffff;
-                            font-size: 20px;
-                            font-weight: 700;
+                            font-size: 28px;
+                            font-weight: 800;
                         }
                         HorizontalLayout {
                             spacing: 10px;
@@ -1872,8 +1872,8 @@ export component MainWindow inherits Window {
                         }
                         HorizontalLayout {
                             spacing: 10px;
-                            Button { text: "Apply"; clicked => { root.apply-settings(); } }
-                            Button { text: "Back to library"; clicked => { root.close-settings(); } }
+                            PillButton { label: "Apply"; accent: true; clicked => { root.apply-settings(); } }
+                            PillButton { label: "Back to library"; clicked => { root.close-settings(); } }
                             Text { text: root.settings-status; color: #fa8d76; font-size: 12px; vertical-alignment: center; }
                         }
                     }
