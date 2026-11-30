@@ -583,6 +583,35 @@ component AvatarItem inherits Rectangle {
     }
 }
 
+component SectionHead inherits Rectangle {
+    in property <string> label;
+    in property <string> action-label: "Show all";
+    callback action();
+    height: 34px;
+    Text {
+        x: 0;
+        y: 0;
+        height: parent.height;
+        text: root.label;
+        color: #ffffff;
+        font-size: 17px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    Text {
+        x: parent.width - 90px;
+        y: 0;
+        width: 90px;
+        height: parent.height;
+        text: root.action-label;
+        color: #b3b3b3;
+        font-size: 12px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        TouchArea { clicked => { root.action(); } }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Luno";
     preferred-width: 1180px;
@@ -890,19 +919,17 @@ export component MainWindow inherits Window {
                 if root.route == "home" : Rectangle {
                     background: #121212;
                     VerticalLayout {
-                        padding-left: 24px;
-                        padding-right: 24px;
-                        padding-top: 18px;
-                        spacing: 8px;
-                        HorizontalLayout {
-                            spacing: 12px;
-                            Text { text: "Home"; color: #ffffff; font-size: 22px; font-weight: 700; }
-                            Text { text: root.home-summary; color: #b3b3b3; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
-                            Button { text: "Library"; clicked => { root.route = "library"; } }
-                        }
-                        Text { text: "Recently played"; color: #b3b3b3; font-size: 12px; font-weight: 700; }
+                        padding-left: 28px;
+                        padding-right: 28px;
+                        padding-top: 22px;
+                        spacing: 10px;
+                        Text { text: "Home"; color: #ffffff; font-size: 28px; font-weight: 800; }
+                        Text { text: root.home-summary; color: #b3b3b3; font-size: 13px; }
+                        SectionHead { label: "Made for you"; action => { root.route = "discover"; root.refresh-discover(); } }
+                        Text { text: "Recommendations follow the track you are playing."; color: #b3b3b3; font-size: 12px; }
+                        SectionHead { label: "Recently played"; action => { root.route = "recent"; root.refresh-recent(); } }
                         ListView {
-                            height: 240px;
+                            height: 220px;
                             for row[i] in root.home-recent : TrackEntry {
                                 index: i;
                                 track: row;
@@ -918,8 +945,9 @@ export component MainWindow inherits Window {
                                 open-album => { root.open-collection("album", row.album); }
                             }
                         }
-                        Text { text: "Favorites"; color: #b3b3b3; font-size: 12px; font-weight: 700; }
+                        SectionHead { label: "Favorite songs"; action => { root.select-scope("favorites"); } }
                         ListView {
+                            height: 180px;
                             for row[i] in root.home-favorites : TrackEntry {
                                 index: i;
                                 track: row;
@@ -938,7 +966,6 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // Song page: hero artwork, metadata and the track's actions.
                 if root.route == "song" : Rectangle {
                     background: #121212;
                     VerticalLayout {
