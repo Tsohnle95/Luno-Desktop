@@ -77,6 +77,7 @@ fn refresh_visible(
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    let startup = std::time::Instant::now();
     let requested_root = music_root_from_args();
     let (state, startup_warning) = match app::bootstrap(requested_root) {
         Ok(state) => (state, None),
@@ -89,6 +90,8 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         },
     };
+
+    eprintln!("[luno-native] engine ready after {:?}", startup.elapsed());
 
     // Headless smoke: engine link + scan + artwork extraction, no window.
     if std::env::args().any(|arg| arg == "--self-check") {
@@ -139,7 +142,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
                 Err(error) => {
                     println!("transfer export failed: {}", error.message);
-                    for (index, track) in snapshot.tracks.iter().enumerate().skip(28).take(10) {
+                    for (index, track) in snapshot.tracks.iter().enumerate().skip(130).take(10) {
                         println!("  track[{index}] id={:?}", track.id.0);
                     }
                 }
@@ -446,6 +449,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let preferences = home.as_deref().map(app::load_preferences).unwrap_or_default();
 
     let ui = MainWindow::new()?;
+    eprintln!("[luno-native] window built after {:?}", startup.elapsed());
+    ui.show()?;
+    eprintln!("[luno-native] window shown after {:?}", startup.elapsed());
     let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
     let playlist_model = Rc::new(slint::VecModel::<ScopeRow>::from(playlist_rows(&snapshot.borrow())));
     ui.set_scopes(scope_model.clone().into());

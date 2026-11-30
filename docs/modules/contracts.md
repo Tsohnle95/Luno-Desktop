@@ -5,6 +5,17 @@ envelope shapes, event delivery, and the versioned library-export format.
 Nothing here redefines module internals; it defines the wire everything
 crosses.
 
+## Export refs
+
+Track ids are engine identities and may contain characters the v1 ref pattern
+rejects (accented or non-Latin metadata). `transfer::codec::transfer_ref`
+therefore canonicalises each ref at export time: conforming ids pass through
+verbatim, anything else becomes a deterministic opaque `ref.<hash>` value.
+Playlist refs and `unassigned_track_refs` use the same mapping, so a manifest
+stays self-consistent. Import resolution uses provider/source metadata, not
+refs, so nothing depends on ref equality with engine ids. `domain::normalization::sync_key`
+also NFKC-folds compatibility forms (fullwidth → ASCII) before deriving ids.
+
 ## What this owns
 
 - Command/event envelope shapes, versioning, and validation rules.

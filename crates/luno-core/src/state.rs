@@ -8230,15 +8230,21 @@ impl AppState {
 
     fn transfer_export(&self) -> Result<Value, ContractError> {
         let library = self.library();
+        let refs: std::collections::HashMap<String, String> = library
+            .tracks
+            .iter()
+            .map(|track| (track.id.0.clone(), crate::transfer::codec::transfer_ref(&track.id.0)))
+            .collect();
+        let reference = |id: &str| refs.get(id).cloned().unwrap_or_else(|| crate::transfer::codec::transfer_ref(id));
         let mut assigned = BTreeSet::new();
         let playlists = library.playlists.iter().map(|playlist| {
             for id in &playlist.ordered_track_ids { assigned.insert(id.clone()); }
-            crate::transfer::codec::Playlist { name: playlist.name.clone(), description: String::new(), track_refs: playlist.ordered_track_ids.iter().map(|id| id.0.clone()).collect() }
+            crate::transfer::codec::Playlist { name: playlist.name.clone(), description: String::new(), track_refs: playlist.ordered_track_ids.iter().map(|id| reference(&id.0)).collect() }
         }).collect::<Vec<_>>();
         let tracks = library.tracks.iter().map(|track| crate::transfer::codec::Track {
-            r#ref: track.id.0.clone(), title: track.title.clone(), artist: track.artist.clone().unwrap_or_default(), album: track.album.clone().unwrap_or_default(), duration_ms: track.duration_ms.unwrap_or_default(), source: track.provider.as_ref().map(|source| crate::transfer::codec::Source { provider: source.provider.clone(), id: source.id.clone() }), ambiguity_confirmation_required: track.provider.is_none(),
+            r#ref: reference(&track.id.0), title: track.title.clone(), artist: track.artist.clone().unwrap_or_default(), album: track.album.clone().unwrap_or_default(), duration_ms: track.duration_ms.unwrap_or_default(), source: track.provider.as_ref().map(|source| crate::transfer::codec::Source { provider: source.provider.clone(), id: source.id.clone() }), ambiguity_confirmation_required: track.provider.is_none(),
         }).collect::<Vec<_>>();
-        let unassigned_track_refs = library.tracks.iter().filter(|track| !assigned.contains(&track.id)).map(|track| track.id.0.clone()).collect();
+        let unassigned_track_refs = library.tracks.iter().filter(|track| !assigned.contains(&track.id)).map(|track| reference(&track.id.0)).collect();
         let manifest = crate::transfer::codec::Manifest { format: crate::transfer::codec::MANIFEST_FORMAT.into(), manifest_version: crate::transfer::codec::MANIFEST_VERSION, scope: "library".into(), created_at: "1970-01-01T00:00:00Z".into(), tracks, playlists, unassigned_track_refs };
         let manifest = crate::transfer::codec::encode(&manifest).map_err(|error| ContractError::invalid(error.to_string()))?;
         Ok(serde_json::json!({ "manifest": manifest }))

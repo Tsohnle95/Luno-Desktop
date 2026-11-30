@@ -76,6 +76,25 @@ pub fn decode(input: &str) -> Result<Manifest, CodecError> {
     Ok(manifest)
 }
 
+/// Names a track inside a manifest. Ids that already satisfy the v1 ref
+/// pattern are used verbatim; anything else (accented/non-Latin metadata,
+/// over-long provider ids) becomes a deterministic opaque ref. Import matching
+/// resolves tracks by provider/metadata, never by ref, so this only changes how
+/// a manifest names a track and keeps every library exportable.
+pub fn transfer_ref(track_id: &str) -> String {
+    let conforming = !track_id.is_empty()
+        && track_id.len() <= 128
+        && track_id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '-'));
+    if conforming {
+        return track_id.to_owned();
+    }
+    format!("ref.{:016x}{:016x}", fnv1a(track_id), fnv1a(&format!("{track_id}#2")))
+}
+
+fn fnv1a(value: &str) -> u64 {
+    value.bytes().fold(0xcbf29ce484222325, |hash, byte| (hash ^ byte as u64).wrapping_mul(0x100000001b3))
+}
+
 pub fn encode(manifest: &Manifest) -> Result<String, CodecError> {
     validate(manifest)?;
     Ok(serde_json::to_string_pretty(manifest)? + "\n")
@@ -182,3 +201,21 @@ fn matches_pattern(value: &str, allowed: impl Fn(char) -> bool, max: usize) -> b
 }
 
 fn invalid(message: impl Into<String>) -> CodecError { CodecError::Invalid(message.into()) }
+
+#[cfg(test)]
+mod transfer_ref_tests {
+    use super::*;
+
+    #[test]
+    fn refs_are_contract_safe_deterministic_and_unique() {
+        assert_eq!(transfer_ref("metadata:bonobokong:0"), "metadata:bonobokong:0");
+        let accented = transfer_ref("metadata:cookinsoulllegónavidad:0");
+        assert!(accented.chars().all(|c| c.is_ascii_alphanumeric() || "._:-".contains(c)));
+        assert!(accented.len() <= 128);
+        assert_eq!(accented, transfer_ref("metadata:cookinsoulllegónavidad:0"));
+        assert_ne!(accented, transfer_ref("metadata:other:0"));
+        let long = transfer_ref(&format!("metadata:{}:0", "夜".repeat(200)));
+        assert!(long.len() <= 128);
+        assert!(long.starts_with("ref."));
+    }
+}
