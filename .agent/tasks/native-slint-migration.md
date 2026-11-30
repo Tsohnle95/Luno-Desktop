@@ -38,12 +38,15 @@ Design inventory (the target):
 - Accent is a web-local preference (green default, orange optional); the
   native shell currently hardcodes green.
 
-Phases: **U0** inventory + reference capture (done) · **U1** player bar and
-preview now-playing display (done) · **U2** top bar + library sidebar with
-cards/mosaics · **U3** Home/library hero + table · **U4** queue panel ·
-**U5** Discover / Downloader / Settings / Recent / Song / Error log views ·
-**U6** dialogs and context menus · **U7** empty/loading states and scroll
-performance pass.
+Phases: **U0** inventory + reference (done) · **U1** player bar + preview
+display (done) · **U2** top bar + library sidebar cards/mosaics (done) ·
+**U3** three-column grid, Home hero + table (done) · **U4** queue column
+(done) · **U5** Discover, Downloads, Settings (accent switch + persistence),
+Recent/Song button sweep (done) · **U6** dialogs: dark fields, pill actions,
+picker rows (done) · **U7** remaining: scroll feel (artwork prefetch landed,
+awaiting live confirmation) and video ready-path fix (landed, awaiting log).
+
+Bundle re-verified after the rebuild: 4,342 tracks, 43.7 MB headless RSS.
 
 Owner-reported issues (2026-11-30): scrolling is jumpy (suspect per-row artwork
 decode on the UI thread); Discovery previews were audible but not shown as the
