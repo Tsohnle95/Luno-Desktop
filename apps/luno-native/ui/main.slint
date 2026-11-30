@@ -634,6 +634,38 @@ component PillButton inherits Rectangle {
     }
 }
 
+component Field inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    callback edited(string);
+    height: 36px;
+    border-radius: 18px;
+    background: #1a1a1a;
+    border-width: 1px;
+    border-color: #282828;
+    Text {
+        x: 14px;
+        y: 0;
+        height: parent.height;
+        text: root.placeholder;
+        color: #b3b3b3;
+        font-size: 13px;
+        vertical-alignment: center;
+        visible: root.text == "";
+    }
+    TextInput {
+        x: 14px;
+        width: parent.width - 28px;
+        height: parent.height;
+        text <=> root.text;
+        color: #ffffff;
+        font-size: 13px;
+        single-line: true;
+        vertical-alignment: center;
+        edited => { root.edited(self.text); }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Luno";
     preferred-width: 1180px;
@@ -1776,10 +1808,10 @@ export component MainWindow inherits Window {
                         }
                         HorizontalLayout {
                             spacing: 10px;
-                            LineEdit {
+                            Field {
                                 horizontal-stretch: 1;
                                 text <=> root.transfer-destination;
-                                placeholder-text: "Destination folder (inside the music root)";
+                                placeholder: "Destination folder (inside the music root)";
                             }
                             Button { text: "Export"; clicked => { root.transfer-export(); } }
                             Button { text: "Preview"; clicked => { root.transfer-preview(); } }
@@ -1811,10 +1843,10 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             spacing: 10px;
                             Text { text: "Music root"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
-                            LineEdit {
+                            Field {
                                 width: 460px;
                                 text <=> root.music-root;
-                                placeholder-text: "/path/to/your/music";
+                                placeholder: "/path/to/your/music";
                             }
                         }
                         HorizontalLayout {
@@ -1858,10 +1890,10 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             spacing: 10px;
                             Text { text: "YouTube cookies browser"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
-                            LineEdit {
+                            Field {
                                 width: 240px;
                                 text <=> root.cookie-browser;
-                                placeholder-text: "chrome / firefox / none";
+                                placeholder: "chrome / firefox / none";
                             }
                             Text {
                                 text: "empty = unchanged";
