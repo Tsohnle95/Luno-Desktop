@@ -40,9 +40,10 @@ Tauri app buildable until the native app proves parity and budgets.
 
 - [x] One Rust UI process + transient tool processes (ffmpeg/ffprobe/yt-dlp);
       no webview, no GPU/network helper processes.
-- [~] Release builds on macOS, Windows, Linux from the same source tree.
-      macOS release builds and the CI matrix exist; Windows/Linux compile
-      evidence awaits the CI run (owner push).
+- [x] Release builds on macOS, Windows, Linux from the same source tree.
+      CI matrix green on 2026-11-30: engine tests (macOS/Ubuntu), engine release
+      build (Windows), native tests (macOS/Ubuntu), native release build
+      (Windows), and release artifacts on all three.
 - [~] Feature parity matrix (A1–A9 below) signed off item by item. A1–A7, A9
       are done; A8 is wired and tested but its live export is blocked on the
       track-id decision (owner). Sign-off requires the owner GUI pass.
@@ -721,6 +722,14 @@ Format: `date | item | evidence`. Append only.
   `preview prepare: active=true prepared=2 unavailable=0`; artwork 0/200
   missing; `video check: staged …/current-GU2PAYSDEMg.mp4` + `decoded 518400
   bytes`. The shipped artifact works with its own helper and media binaries.
+- 2026-11-30 | CI green + A8 unblocked | pushed and fixed the cross-platform
+  compile failures the runners exposed: ALSA/pkg-config for the engine job,
+  macOS-gated audio/volume/playback-status state lifted, `macos-latest` runner
+  labels, an executable bit for `scripts/ci-run.sh`, and one macOS-only
+  Discover-Next test gated. Final run: **all nine jobs green** (engine/native/
+  artifacts on macOS, Ubuntu, Windows). Transfer option A shipped: NFKC id
+  folding + contract-safe ref canonicalisation; `TransferExport` now produces
+  1,321,852 bytes for 4,339 tracks.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
