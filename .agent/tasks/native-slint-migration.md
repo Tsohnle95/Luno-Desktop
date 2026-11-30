@@ -787,6 +787,14 @@ Format: `date | item | evidence`. Append only.
   50fb1fba. Also: MPRIS is deferred to the manual `Server` implementation
   (ready-made `Player` cannot update metadata after build); provisioning
   tooling and helper-aware layouts landed (see above).
+- 2026-11-30 | Linux MPRIS | `crates/luno-core/src/platform/mpris.rs` implements the
+  MPRIS2 server manually (`Server` + `RootInterface`/`PlayerInterface`, since the
+  ready-made `Player` cannot update state after `build()`), publishing
+  PlaybackStatus/Metadata through `PropertiesChanged`. The shell installs it on
+  Linux, maps transport calls to engine commands, and mirrors the playback
+  snapshot into it (same throttle helper as macOS). Deps are Linux-only.
+  Compile-checked locally for the publish hook (`luno-linux-preview` feature)
+  and by the Linux CI job; D-Bus behaviour needs a Linux desktop.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

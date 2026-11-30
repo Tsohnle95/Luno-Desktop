@@ -2245,6 +2245,23 @@ fn main() -> Result<(), slint::PlatformError> {
                                     *media_state.borrow_mut() = Some((id.0.clone(), playing, playback.position_ms));
                                 }
                             }
+                            // Linux: mirror the same snapshot into MPRIS.
+                            #[cfg(any(target_os = "linux", feature = "luno-linux-preview"))]
+                            {
+                                let playing = matches!(playback.status, PlaybackStatus::Playing);
+                                if app::should_republish(media_state.borrow().as_ref(), &id.0, playing, playback.position_ms) {
+                                    let media = app::media_snapshot(metadata.borrow().get(&id.0), playback.duration_ms.unwrap_or(0), playback.position_ms, playing);
+                                    media_keys::publish(luno_core::platform::media_session::NowPlaying {
+                                        title: media.title,
+                                        artist: media.artist,
+                                        album: media.album,
+                                        duration_secs: media.duration_secs,
+                                        elapsed_secs: media.elapsed_secs,
+                                        playing: media.playing,
+                                    });
+                                    *media_state.borrow_mut() = Some((id.0.clone(), playing, playback.position_ms));
+                                }
+                            }
                         }
                         ui.set_playing(matches!(playback.status, PlaybackStatus::Playing));
                         let duration = playback.duration_ms.unwrap_or(0);

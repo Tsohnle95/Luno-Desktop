@@ -81,7 +81,11 @@ pub mod preview {
     pub mod save;
     pub mod session;
 }
-pub mod platform { pub mod media_session; }
+pub mod platform {
+    pub mod media_session;
+    #[cfg(target_os = "linux")]
+    pub mod mpris;
+}
 pub mod video {
     pub mod player;
     pub mod runtime;

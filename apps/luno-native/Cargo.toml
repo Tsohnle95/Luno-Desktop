@@ -30,3 +30,7 @@ i-slint-backend-testing = "1.19.1"
 # launched with `cargo run`; the packaged app is unaffected.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.5"
+
+[features]
+# Compiles the Linux-only publish hook on a macOS host for local checking.
+luno-linux-preview = []
