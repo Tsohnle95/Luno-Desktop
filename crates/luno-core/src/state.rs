@@ -3724,7 +3724,9 @@ impl AppState {
     /// Constructor with a caller-owned preview store.  Tests and embedders
     /// use this to isolate preview assets instead of the HOME default.
     pub fn with_preview_store(preview_store: PreviewAssetStore, task_limit: usize) -> Self {
-        #[cfg(target_os = "macos")]
+        // Tests always start silent: the harness must never emit audio through
+        // real speakers (a shuffle regression once blasted 30 s tones). The
+        // persisted volume seeds production on every platform.
         let volume = Arc::new(AtomicU32::new(if cfg!(test) { 0.0f32.to_bits() } else { 1.0f32.to_bits() }));
         let track_paths: Arc<Mutex<BTreeMap<TrackId, PathBuf>>> =
             Arc::new(Mutex::new(BTreeMap::new()));
@@ -7947,7 +7949,6 @@ impl AppState {
         // after startup plays at the saved level before the user touches the
         // slider. The backend itself is a no-op until a track is loaded; the
         // stored value is what `start_selected_track` reapplies on load.
-        #[cfg(target_os = "macos")]
         if let Some(volume) = config.volume {
             let volume = volume.clamp(0.0, 1.0) as f32;
             self.volume.store(volume.to_bits(), Ordering::Release);
