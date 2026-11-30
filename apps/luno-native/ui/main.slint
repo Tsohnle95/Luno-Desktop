@@ -3,6 +3,12 @@
 
 import { Button, CheckBox, LineEdit, ListView, Slider, TextEdit } from "std-widgets.slint";
 
+export global AccentColors {
+    in-out property <bool> orange: true;
+    out property <color> base: root.orange ? #fa8d76 : #1db954;
+    out property <color> hover: root.orange ? #ffa58f : #1ed760;
+}
+
 export struct TrackRow {
     id: string,
     title: string,
@@ -104,7 +110,7 @@ component NavLink inherits Rectangle {
         padding-right: 8px;
         Text {
             text: root.label;
-            color: root.active ? #fa8d76 : #b3b3b3;
+            color: root.active ? AccentColors.base : #b3b3b3;
             font-size: 12px;
             vertical-alignment: center;
         }
@@ -166,7 +172,7 @@ component TrackEntry inherits Rectangle {
     accessible-role: list-item;
     accessible-label: root.track.title;
     accessible-description: root.track.artist + " — " + root.track.album;
-    background: root.current ? #fa8d761a : (hover.has-hover ? #1a1a1a : transparent);
+    background: root.current ? rgba(250, 141, 118, 0.10) : (hover.has-hover ? #1a1a1a : transparent);
     hover := TouchArea {
         clicked => { root.picked(); }
         pointer-event(event) => {
@@ -181,7 +187,7 @@ component TrackEntry inherits Rectangle {
         width: 24px;
         height: parent.height;
         text: root.current ? "▮▮" : "\{root.index + 1}";
-        color: root.current ? #fa8d76 : #535353;
+        color: root.current ? AccentColors.base : #535353;
         font-size: 12px;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -201,7 +207,7 @@ component TrackEntry inherits Rectangle {
         width: parent.width - 620px;
         height: 20px;
         text: root.track.title;
-        color: root.current ? #fa8d76 : #ffffff;
+        color: root.current ? AccentColors.base : #ffffff;
         font-size: 14px;
         font-weight: 600;
         vertical-alignment: center;
@@ -251,7 +257,7 @@ component TrackEntry inherits Rectangle {
         width: 24px;
         height: parent.height;
         text: root.track.favorite ? "★" : "☆";
-        color: root.track.favorite ? #fa8d76 : #535353;
+        color: root.track.favorite ? AccentColors.base : #535353;
         font-size: 14px;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -317,7 +323,7 @@ component QueueEntry inherits Rectangle {
         spacing: 1px;
         Text {
             text: root.title;
-            color: root.current ? #fa8d76 : #ffffff;
+            color: root.current ? AccentColors.base : #ffffff;
             font-size: 12px;
             overflow: elide;
         }
@@ -399,7 +405,7 @@ component PlayCircle inherits Rectangle {
     width: 46px;
     height: 46px;
     border-radius: 23px;
-    background: hover.has-hover ? #ffa58f : #fa8d76;
+    background: hover.has-hover ? AccentColors.hover : AccentColors.base;
     hover := TouchArea { clicked => { root.clicked(); } }
     PlayerGlyph {
         kind: root.playing ? "pause" : "play";
@@ -414,7 +420,7 @@ component PlayerSeek inherits Rectangle {
     callback scrubbed(float);
     height: 16px;
     Rectangle { y: 6px; height: 4px; width: 100%; border-radius: 2px; background: #3e3e3e; }
-    Rectangle { y: 6px; height: 4px; width: parent.width * root.value; border-radius: 2px; background: #fa8d76; }
+    Rectangle { y: 6px; height: 4px; width: parent.width * root.value; border-radius: 2px; background: AccentColors.base; }
     Rectangle {
         x: max(0px, min(parent.width - 10px, parent.width * root.value - 5px));
         y: 3px;
@@ -502,7 +508,7 @@ component Chip inherits Rectangle {
     callback clicked();
     height: 30px;
     border-radius: 15px;
-    background: root.pressed ? #fa8d76 : (hover.has-hover ? #3e3e3e : #282828);
+    background: root.pressed ? AccentColors.base : (hover.has-hover ? #3e3e3e : #282828);
     hover := TouchArea { clicked => { root.clicked(); } }
     chip-label := Text {
         text: root.label;
@@ -621,7 +627,7 @@ component PillButton inherits Rectangle {
     border-radius: 15px;
     border-width: 1px;
     border-color: root.accent ? transparent : #3e3e3e;
-    background: !root.enabled ? #1a1a1a : (root.accent ? (hover.has-hover ? #ffa58f : #fa8d76) : (hover.has-hover ? #3e3e3e : transparent));
+    background: !root.enabled ? #1a1a1a : (root.accent ? (hover.has-hover ? AccentColors.hover : AccentColors.base) : (hover.has-hover ? #3e3e3e : transparent));
     width: pill-label.preferred-width + 28px;
     hover := TouchArea { clicked => { if root.enabled { root.clicked(); } } }
     pill-label := Text {
@@ -877,7 +883,7 @@ export component MainWindow inherits Window {
                 width: 32px;
                 height: 32px;
                 border-radius: 16px;
-                background: #fa8d76;
+                background: AccentColors.base;
                 Text {
                     text: "L";
                     color: #000000;
@@ -1169,7 +1175,7 @@ export component MainWindow inherits Window {
                     // Library hero (web parity): gradient, mosaic, scope title, actions.
                     Rectangle {
                         height: 196px;
-                        background: @linear-gradient(135deg, #fa8d76 0%, #b4563f 100%);
+                        background: @linear-gradient(135deg, AccentColors.base 0%, #b4563f 100%);
 
                         Rectangle {
                             x: 28px;
@@ -1339,7 +1345,7 @@ export component MainWindow inherits Window {
                         }
                         Text {
                             text: root.preview-status;
-                            color: #fa8d76;
+                            color: AccentColors.base;
                             font-size: 12px;
                         }
                         ListView {
@@ -1583,7 +1589,7 @@ export component MainWindow inherits Window {
                                             width: parent.width * job.progress;
                                             height: 6px;
                                             border-radius: 3px;
-                                            background: #fa8d76;
+                                            background: AccentColors.base;
                                         }
                                     }
                                     if job.retryable : Button {
@@ -1819,7 +1825,7 @@ export component MainWindow inherits Window {
                         }
                         Text {
                             text: root.transfer-status;
-                            color: #fa8d76;
+                            color: AccentColors.base;
                             font-size: 12px;
                             wrap: word-wrap;
                         }
@@ -1904,9 +1910,15 @@ export component MainWindow inherits Window {
                         }
                         HorizontalLayout {
                             spacing: 10px;
+                            Text { text: "Accent"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
+                            Chip { label: "Green"; pressed: !AccentColors.orange; clicked => { AccentColors.orange = false; } }
+                            Chip { label: "Orange"; pressed: AccentColors.orange; clicked => { AccentColors.orange = true; } }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
                             PillButton { label: "Apply"; accent: true; clicked => { root.apply-settings(); } }
                             PillButton { label: "Back to library"; clicked => { root.close-settings(); } }
-                            Text { text: root.settings-status; color: #fa8d76; font-size: 12px; vertical-alignment: center; }
+                            Text { text: root.settings-status; color: AccentColors.base; font-size: 12px; vertical-alignment: center; }
                         }
                     }
                 }
@@ -2001,7 +2013,7 @@ export component MainWindow inherits Window {
                                 alignment: center;
                                 PlayerIconButton {
                                     kind: "shuffle";
-                                    tint: root.shuffle-on ? #fa8d76 : #b3b3b3;
+                                    tint: root.shuffle-on ? AccentColors.base : #b3b3b3;
                                     clicked => { root.toggle-shuffle(); }
                                 }
                                 PlayerIconButton {
@@ -2018,7 +2030,7 @@ export component MainWindow inherits Window {
                                 }
                                 PlayerIconButton {
                                     kind: "repeat";
-                                    tint: root.repeat-on ? #fa8d76 : #b3b3b3;
+                                    tint: root.repeat-on ? AccentColors.base : #b3b3b3;
                                     clicked => { root.cycle-repeat(); }
                                 }
                             }
@@ -2031,7 +2043,7 @@ export component MainWindow inherits Window {
                                 alignment: end;
                                 PlayerIconButton {
                                     kind: "star";
-                                    tint: root.current-favorite ? #fa8d76 : #b3b3b3;
+                                    tint: root.current-favorite ? AccentColors.base : #b3b3b3;
                                     clicked => { root.toggle-current-favorite(); }
                                 }
                                 Text {
