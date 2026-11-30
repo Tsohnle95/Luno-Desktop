@@ -102,7 +102,7 @@ component NavLink inherits Rectangle {
         padding-right: 8px;
         Text {
             text: root.label;
-            color: root.active ? #1db954 : #b3b3b3;
+            color: root.active ? #fa8d76 : #b3b3b3;
             font-size: 12px;
             vertical-alignment: center;
         }
@@ -288,7 +288,7 @@ component QueueEntry inherits Rectangle {
         spacing: 1px;
         Text {
             text: root.title;
-            color: root.current ? #1db954 : #ffffff;
+            color: root.current ? #fa8d76 : #ffffff;
             font-size: 12px;
             overflow: elide;
         }
@@ -370,7 +370,7 @@ component PlayCircle inherits Rectangle {
     width: 46px;
     height: 46px;
     border-radius: 23px;
-    background: hover.has-hover ? #1ed760 : #1db954;
+    background: hover.has-hover ? #ffa58f : #fa8d76;
     hover := TouchArea { clicked => { root.clicked(); } }
     PlayerGlyph {
         kind: root.playing ? "pause" : "play";
@@ -385,7 +385,7 @@ component PlayerSeek inherits Rectangle {
     callback scrubbed(float);
     height: 16px;
     Rectangle { y: 6px; height: 4px; width: 100%; border-radius: 2px; background: #3e3e3e; }
-    Rectangle { y: 6px; height: 4px; width: parent.width * root.value; border-radius: 2px; background: #1db954; }
+    Rectangle { y: 6px; height: 4px; width: parent.width * root.value; border-radius: 2px; background: #fa8d76; }
     Rectangle {
         x: max(0px, min(parent.width - 10px, parent.width * root.value - 5px));
         y: 3px;
@@ -1064,8 +1064,119 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                if root.route == "library" && !root.library-empty : ListView {
-                    for row[i] in root.tracks : TrackEntry {
+                if root.route == "library" && !root.library-empty : VerticalLayout {
+                    spacing: 0px;
+
+                    // Library hero (web parity): gradient, mosaic, scope title, actions.
+                    Rectangle {
+                        height: 196px;
+                        background: @linear-gradient(135deg, #fa8d76 0%, #b4563f 100%);
+
+                        Rectangle {
+                            x: 28px;
+                            y: 26px;
+                            width: 144px;
+                            height: 144px;
+                            border-radius: 4px;
+                            background: #00000033;
+                            clip: true;
+                            Image { x: 0; y: 0; width: 72px; height: 72px; source: root.artwork-for(root.tracks.length > 0 ? root.tracks[0].id : ""); image-fit: cover; }
+                            Image { x: 72px; y: 0; width: 72px; height: 72px; source: root.artwork-for(root.tracks.length > 1 ? root.tracks[1].id : ""); image-fit: cover; }
+                            Image { x: 0; y: 72px; width: 72px; height: 72px; source: root.artwork-for(root.tracks.length > 2 ? root.tracks[2].id : ""); image-fit: cover; }
+                            Image { x: 72px; y: 72px; width: 72px; height: 72px; source: root.artwork-for(root.tracks.length > 3 ? root.tracks[3].id : ""); image-fit: cover; }
+                        }
+                        Text {
+                            x: 196px;
+                            y: 30px;
+                            height: 16px;
+                            text: "Library";
+                            color: #ffffffcc;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            x: 196px;
+                            y: 50px;
+                            width: parent.width - 220px;
+                            height: 52px;
+                            text: root.scope-name;
+                            color: #ffffff;
+                            font-size: 38px;
+                            font-weight: 800;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            x: 196px;
+                            y: 106px;
+                            height: 18px;
+                            text: root.status;
+                            color: #ffffffcc;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                        PlayCircle {
+                            x: 196px;
+                            y: 138px;
+                            playing: false;
+                            clicked => {
+                                if (root.tracks.length > 0) {
+                                    root.play-track(root.tracks[0].id);
+                                }
+                            }
+                        }
+                        Rectangle {
+                            x: 254px;
+                            y: 144px;
+                            width: 96px;
+                            height: 32px;
+                            border-radius: 16px;
+                            background: shuffle-touch.has-hover ? #00000033 : transparent;
+                            shuffle-touch := TouchArea {
+                                clicked => { root.toggle-shuffle(); }
+                            }
+                            Text {
+                                text: "⇄  Shuffle";
+                                color: #ffffff;
+                                font-size: 13px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle {
+                            x: 360px;
+                            y: 144px;
+                            width: 118px;
+                            height: 32px;
+                            border-radius: 16px;
+                            border-width: 1px;
+                            border-color: #ffffff55;
+                            background: fav-touch.has-hover ? #00000022 : transparent;
+                            fav-touch := TouchArea {
+                                clicked => { root.select-scope("favorites"); }
+                            }
+                            Text {
+                                text: "☆  Favorites";
+                                color: #ffffff;
+                                font-size: 13px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // Table header
+                    Rectangle {
+                        height: 34px;
+                        background: #121212;
+                        Text { x: 24px; y: 0; width: 24px; height: parent.height; text: "#"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+                        Text { x: 64px; y: 0; width: 200px; height: parent.height; text: "Title"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
+                        Text { x: parent.width - 300px; y: 0; width: 220px; height: parent.height; text: "Album"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
+                        Text { x: parent.width - 56px; y: 0; width: 32px; height: parent.height; text: "☆"; color: #b3b3b3; font-size: 13px; vertical-alignment: center; horizontal-alignment: center; }
+                    }
+
+                    ListView {
+                        for row[i] in root.tracks : TrackEntry {
                         index: i;
                         track: row;
                         art: root.artwork-for(row.id);
@@ -1078,6 +1189,7 @@ export component MainWindow inherits Window {
                         }
                         open-artist => { root.open-collection("artist", row.artist); }
                         open-album => { root.open-collection("album", row.album); }
+                        }
                     }
                 }
 
@@ -1126,7 +1238,7 @@ export component MainWindow inherits Window {
                         }
                         Text {
                             text: root.preview-status;
-                            color: #1db954;
+                            color: #fa8d76;
                             font-size: 12px;
                         }
                         ListView {
@@ -1350,7 +1462,7 @@ export component MainWindow inherits Window {
                                             width: parent.width * job.progress;
                                             height: 6px;
                                             border-radius: 3px;
-                                            background: #1db954;
+                                            background: #fa8d76;
                                         }
                                     }
                                     if job.retryable : Button {
@@ -1586,7 +1698,7 @@ export component MainWindow inherits Window {
                         }
                         Text {
                             text: root.transfer-status;
-                            color: #1db954;
+                            color: #fa8d76;
                             font-size: 12px;
                             wrap: word-wrap;
                         }
@@ -1673,7 +1785,7 @@ export component MainWindow inherits Window {
                             spacing: 10px;
                             Button { text: "Apply"; clicked => { root.apply-settings(); } }
                             Button { text: "Back to library"; clicked => { root.close-settings(); } }
-                            Text { text: root.settings-status; color: #1db954; font-size: 12px; vertical-alignment: center; }
+                            Text { text: root.settings-status; color: #fa8d76; font-size: 12px; vertical-alignment: center; }
                         }
                     }
                 }
@@ -1760,7 +1872,7 @@ export component MainWindow inherits Window {
                                 alignment: center;
                                 PlayerIconButton {
                                     kind: "shuffle";
-                                    tint: root.shuffle-on ? #1db954 : #b3b3b3;
+                                    tint: root.shuffle-on ? #fa8d76 : #b3b3b3;
                                     clicked => { root.toggle-shuffle(); }
                                 }
                                 PlayerIconButton {
@@ -1777,7 +1889,7 @@ export component MainWindow inherits Window {
                                 }
                                 PlayerIconButton {
                                     kind: "repeat";
-                                    tint: root.repeat-on ? #1db954 : #b3b3b3;
+                                    tint: root.repeat-on ? #fa8d76 : #b3b3b3;
                                     clicked => { root.cycle-repeat(); }
                                 }
                             }
@@ -1790,7 +1902,7 @@ export component MainWindow inherits Window {
                                 alignment: end;
                                 PlayerIconButton {
                                     kind: "star";
-                                    tint: root.current-favorite ? #1db954 : #b3b3b3;
+                                    tint: root.current-favorite ? #fa8d76 : #b3b3b3;
                                     clicked => { root.toggle-current-favorite(); }
                                 }
                                 Text {
