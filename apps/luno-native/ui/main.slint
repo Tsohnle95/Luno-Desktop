@@ -401,6 +401,68 @@ component PlayerSeek inherits Rectangle {
     }
 }
 
+component TopChevron inherits Rectangle {
+    in property <bool> forward: false;
+    callback clicked();
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    background: hover.has-hover ? #1a1a1a : transparent;
+    hover := TouchArea { clicked => { root.clicked(); } }
+    Path {
+        x: 6px;
+        y: 6px;
+        width: 8px;
+        height: 16px;
+        commands: root.forward ? "M 1 1 L 7 8 L 1 15" : "M 7 1 L 1 8 L 7 15";
+        stroke: #b3b3b3;
+        stroke-width: 1.6px;
+    }
+}
+
+component TopHome inherits Rectangle {
+    callback clicked();
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: hover.has-hover ? #232323 : #1a1a1a;
+    hover := TouchArea { clicked => { root.clicked(); } }
+    Path {
+        x: 9px;
+        y: 9px;
+        width: 16px;
+        height: 16px;
+        commands: "M 2 7 L 8 2 L 14 7 M 4 7 L 4 14 L 12 14 L 12 7";
+        stroke: #ffffff;
+        stroke-width: 1.5px;
+    }
+}
+
+component SearchMark inherits Rectangle {
+    width: 16px;
+    height: 16px;
+    background: transparent;
+    Path {
+        x: 1px;
+        y: 1px;
+        width: 9px;
+        height: 9px;
+        commands: "M 5 0 A 5 5 0 1 0 5 10 A 5 5 0 1 0 5 0";
+        stroke: #b3b3b3;
+        stroke-width: 1.4px;
+    }
+    Path {
+        x: 8px;
+        y: 8px;
+        width: 6px;
+        height: 6px;
+        commands: "M 0 0 L 4 4";
+        stroke: #b3b3b3;
+        stroke-width: 1.6px;
+    }
+}
+
+
 export component MainWindow inherits Window {
     title: "Luno";
     preferred-width: 1180px;
@@ -554,7 +616,80 @@ export component MainWindow inherits Window {
         preferred-width: 1180px;
         preferred-height: 720px;
 
+    // Web-style top bar: history, home, centered search, avatar.
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 56px;
+        background: #000000;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 8px;
+            TopChevron { clicked => { root.route = "library"; } }
+            TopChevron { forward: true; clicked => { } }
+            Rectangle { width: 4px; }
+            TopHome { clicked => { root.route = "home"; root.refresh-home(); } }
+            Rectangle { horizontal-stretch: 1; }
+            Rectangle {
+                width: 420px;
+                height: 36px;
+                border-radius: 18px;
+                background: #1a1a1a;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 8px;
+                    spacing: 8px;
+                    SearchMark { }
+                    Text {
+                        text: "Search a song";
+                        color: #b3b3b3;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        visible: root.search-input == "";
+                    }
+                    TextInput {
+                        text <=> root.search-input;
+                        color: #ffffff;
+                        font-size: 13px;
+                        single-line: true;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        edited => { root.search(self.text); }
+                    }
+                    Text {
+                        text: "×";
+                        color: #b3b3b3;
+                        font-size: 15px;
+                        vertical-alignment: center;
+                        visible: root.search-input != "";
+                        TouchArea { clicked => { root.search-input = ""; root.search(""); } }
+                    }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                background: #fa8d76;
+                Text {
+                    text: "L";
+                    color: #000000;
+                    font-size: 14px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea { clicked => { root.route = "settings"; } }
+            }
+        }
+    }
+
     HorizontalLayout {
+        y: 56px;
+        height: parent.height - 56px;
         spacing: 0px;
 
         // Sidebar
@@ -614,47 +749,9 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 spacing: 0px;
 
-                // Header: scope + search on top, compact navigation below.
+                // Compact route strip until the Home dashboard owns navigation.
                 VerticalLayout {
                     spacing: 0px;
-                    Rectangle {
-                        height: 56px;
-                        background: #181818;
-                        HorizontalLayout {
-                            padding-left: 20px;
-                            padding-right: 20px;
-                            spacing: 14px;
-                            alignment: start;
-                            Text {
-                                text: root.scope-name;
-                                color: #ffffff;
-                                font-size: 18px;
-                                font-weight: 700;
-                                vertical-alignment: center;
-                            }
-                            Text {
-                                text: root.status;
-                                color: #b3b3b3;
-                                font-size: 12px;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                            }
-                            LineEdit {
-                                width: 220px;
-                                placeholder-text: "Search";
-                                text <=> root.search-input;
-                                edited(text) => { root.search(text); }
-                            }
-                            Button {
-                                text: root.sort-label;
-                                clicked => { root.cycle-sort(); }
-                            }
-                            Button {
-                                text: root.queue-visible ? "Hide queue" : "Queue";
-                                clicked => { root.queue-visible = !root.queue-visible; }
-                            }
-                        }
-                    }
                     Rectangle {
                         height: 34px;
                         background: #101010;
@@ -674,6 +771,8 @@ export component MainWindow inherits Window {
                             NavLink { label: "Errors"; active: root.route == "errors"; picked => { root.route = "errors"; } }
                             NavLink { label: "Settings"; active: root.route == "settings"; picked => { root.route = "settings"; } }
                             Rectangle { horizontal-stretch: 1; }
+                            NavLink { label: root.sort-label; picked => { root.cycle-sort(); } }
+                            NavLink { label: root.queue-visible ? "Hide queue" : "Queue"; active: root.queue-visible; picked => { root.queue-visible = !root.queue-visible; } }
                             NavLink { label: root.video-enabled ? "Video on" : "Video"; active: root.video-enabled; picked => { root.toggle-video(); } }
                         }
                     }
@@ -1945,5 +2044,42 @@ export component MainWindow inherits Window {
             }
         }
     }
+    // Queue drawer (web right column); overlays content until U3 restructures the grid.
+    if root.queue-visible : Rectangle {
+        x: parent.width - 268px;
+        y: 56px;
+        width: 260px;
+        height: parent.height - 56px - 118px;
+        background: #121212;
+        border-radius: 8px;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: "Queue"; color: #ffffff; font-size: 18px; font-weight: 700; }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: "✕";
+                    color: #b3b3b3;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                    TouchArea { clicked => { root.queue-visible = false; } }
+                }
+            }
+            Text { text: "Now playing"; color: #b3b3b3; font-size: 12px; font-weight: 700; }
+            ListView {
+                for entry[i] in root.queue-rows : QueueEntry {
+                    title: entry.title;
+                    artist: entry.artist;
+                    current: entry.current;
+                    picked => { root.play-queue-index(i); }
+                    move-up => { root.move-queue(i, i - 1); }
+                    move-down => { root.move-queue(i, i + 1); }
+                }
+            }
+        }
+    }
+
     }
 }
