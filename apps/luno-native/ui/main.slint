@@ -1612,7 +1612,7 @@ export component MainWindow inherits Window {
                         spacing: 8px;
                         Rectangle {
                             height: 52px;
-                            Text { x: 0; y: 2px; height: 26px; text: "Sync review"; color: #ffffff; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                            Text { x: 0; y: 2px; height: 26px; text: "Sync review"; color: #ffffff; font-size: 28px; font-weight: 800; vertical-alignment: center; }
                             Text { x: 0; y: 30px; height: 16px; text: root.sync-status; color: #b3b3b3; font-size: 12px; vertical-alignment: center; overflow: elide; }
                             Button { x: parent.width - 100px; y: 11px; width: 100px; height: 30px; text: "Refresh"; clicked => { root.refresh-sync(); } }
                         }
@@ -1663,7 +1663,7 @@ export component MainWindow inherits Window {
                         spacing: 8px;
                         Rectangle {
                             height: 52px;
-                            Text { x: 0; y: 2px; height: 26px; text: "Artwork"; color: #ffffff; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                            Text { x: 0; y: 2px; height: 26px; text: "Artwork"; color: #ffffff; font-size: 28px; font-weight: 800; vertical-alignment: center; }
                             Text { x: 0; y: 30px; height: 16px; text: root.art-status; color: #b3b3b3; font-size: 12px; vertical-alignment: center; overflow: elide; }
                             Button {
                                 x: parent.width - 168px;
@@ -1752,8 +1752,8 @@ export component MainWindow inherits Window {
                             Text {
                                 text: "Errors";
                                 color: #ffffff;
-                                font-size: 20px;
-                                font-weight: 700;
+                                font-size: 28px;
+                                font-weight: 800;
                                 horizontal-stretch: 1;
                             }
                             Button { text: "Clear"; clicked => { root.clear-errors(); } }
@@ -1787,8 +1787,8 @@ export component MainWindow inherits Window {
                         Text {
                             text: "Transfer";
                             color: #ffffff;
-                            font-size: 20px;
-                            font-weight: 700;
+                            font-size: 28px;
+                            font-weight: 800;
                         }
                         Text {
                             text: "Export the library manifest, preview an import, or apply one. Imports never delete files.";
