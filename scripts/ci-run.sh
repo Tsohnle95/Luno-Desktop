@@ -26,6 +26,11 @@ for index, line in enumerate(lines):
             if re.match(r"^error(\[|:|\s)", following):
                 break
             print(f"::error::{following}")
+# A failing test suite exits non-zero without an `error` line; surface the
+# names and panics too.
+for line in lines:
+    if re.match(r"^(---- .* stdout ----|failures:|test result: FAILED|thread .* panicked)", line):
+        print(f"::error::{line}")
 PY
 fi
 rm -f "$log"
