@@ -190,33 +190,46 @@ component TrackEntry inherits Rectangle {
                 image-fit: cover;
             }
         }
-        VerticalLayout {
+        // Absolute positions: the two text lines must not depend on layout
+        // alignment (a cross-axis `alignment: center` inside a row pulled the
+        // artist line away from the title in the first visual pass).
+        Rectangle {
             horizontal-stretch: 1;
-            spacing: 2px;
+            height: 100%;
             Text {
                 text: root.track.title;
+                y: 9px;
+                height: 20px;
+                width: 100%;
                 color: #ffffff;
                 font-size: 14px;
+                vertical-alignment: center;
                 overflow: elide;
             }
             Rectangle {
-                width: 100%;
+                y: 29px;
                 height: 14px;
+                width: 100%;
                 artist-touch := TouchArea { clicked => { root.open-artist(); } }
                 Text {
                     text: root.track.artist;
+                    width: 100%;
+                    height: 100%;
                     color: artist-touch.has-hover ? #ffffff : #b3b3b3;
                     font-size: 11px;
+                    vertical-alignment: center;
                     overflow: elide;
                 }
             }
         }
         Rectangle {
             width: 220px;
-            height: 18px;
+            height: 100%;
             album-touch := TouchArea { clicked => { root.open-album(); } }
             Text {
                 text: root.track.album;
+                width: 100%;
+                height: 100%;
                 color: album-touch.has-hover ? #ffffff : #b3b3b3;
                 font-size: 12px;
                 vertical-alignment: center;
