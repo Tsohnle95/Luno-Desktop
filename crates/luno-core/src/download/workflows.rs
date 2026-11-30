@@ -228,13 +228,17 @@ mod helper_quoting_tests {
         }
         let log = sandbox.join("argv.log");
         let target = sandbox.join("out.m4a");
-        let status = std::process::Command::new(sandbox.join("luno-download-helper"))
+        let output = std::process::Command::new(sandbox.join("luno-download-helper"))
             .arg(&target)
             .env("LUNO_DOWNLOAD_SOURCE", "ytsearch1:spaceboy probe")
             .env("YTDLP_ARG_LOG", &log)
-            .status()
+            .output()
             .expect("helper must run");
-        assert!(status.success(), "helper must succeed from a space-containing dir");
+        assert!(
+            output.status.success(),
+            "helper must succeed from a space-containing dir: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         assert!(target.is_file(), "helper must produce the target file");
 
         let argv: Vec<String> = std::fs::read_to_string(&log)
