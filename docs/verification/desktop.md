@@ -46,6 +46,12 @@ the workflow installs them. The native shell has no Node/WebView dependency, so
 those runners are the authority for the Windows/Linux acceptance criterion;
 local cross-checks on macOS are limited to the host target.
 
+Visual review of the native shell does not need a window server:
+`scripts/render-native-ui.sh` renders the real Slint component with the
+software renderer to a PNG (`apps/luno-native/src/bin/render_ui.rs`), which is
+also how layout regressions can be inspected over SSH or from CI. For a live
+window, `scripts/capture-native-window.sh` captures only the app's window.
+
 For a production package:
 
 ```bash

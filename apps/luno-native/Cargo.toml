@@ -11,7 +11,7 @@ slint-build = "1.19.1"
 [dependencies]
 # Pinned per .agent/tasks/native-slint-migration.md (P0.2).
 # Production renderer: femtovg (default feature set).
-slint = { version = "1.19.1", features = ["accessibility"] }
+slint = { version = "1.19.1", features = ["accessibility", "renderer-software"] }
 
 # Spike: prove the engine links and runs without a Tauri runtime.
 # P1 replaces this with `luno-core` (Tauri-free crate).
