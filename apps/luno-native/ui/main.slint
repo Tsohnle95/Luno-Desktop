@@ -612,6 +612,28 @@ component SectionHead inherits Rectangle {
     }
 }
 
+component PillButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> accent: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 30px;
+    border-radius: 15px;
+    border-width: 1px;
+    border-color: root.accent ? transparent : #3e3e3e;
+    background: !root.enabled ? #1a1a1a : (root.accent ? (hover.has-hover ? #ffa58f : #fa8d76) : (hover.has-hover ? #3e3e3e : transparent));
+    width: pill-label.preferred-width + 28px;
+    hover := TouchArea { clicked => { if root.enabled { root.clicked(); } } }
+    pill-label := Text {
+        text: root.label;
+        color: !root.enabled ? #535353 : (root.accent ? #000000 : #ffffff);
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: parent.width;
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Luno";
     preferred-width: 1180px;
@@ -1262,8 +1284,8 @@ export component MainWindow inherits Window {
                             Text {
                                 text: "Discover";
                                 color: #ffffff;
-                                font-size: 20px;
-                                font-weight: 700;
+                                font-size: 28px;
+                                font-weight: 800;
                             }
                             Text {
                                 text: root.discover-status;
@@ -1272,25 +1294,15 @@ export component MainWindow inherits Window {
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
                             }
-                            Button {
-                                text: root.discover-mode ? "Discover on" : "Start Discover";
+                            PillButton {
+                                label: root.discover-mode ? "Discover on" : "Start Discover";
+                                accent: true;
                                 clicked => { root.toggle-discover(); }
                             }
-                            Button {
-                                text: "◀";
-                                clicked => { root.preview-previous(); }
-                            }
-                            Button {
-                                text: "▶";
-                                clicked => { root.preview-next(); }
-                            }
-                            Button {
-                                text: "Stop";
-                                clicked => { root.preview-cancel(); }
-                            }
-                            Button {
-                                text: "Refresh for current track";
-                                clicked => { root.refresh-discover(); }
+                            PillButton { label: "Previous"; clicked => { root.preview-previous(); } }
+                            PillButton { label: "Next"; clicked => { root.preview-next(); } }
+                            PillButton { label: "Cancel"; clicked => { root.preview-cancel(); } }
+                            PillButton { label: "Refresh"; clicked => { root.refresh-discover(); }
                             }
                         }
                         Text {
@@ -1339,20 +1351,18 @@ export component MainWindow inherits Window {
                                     horizontal-alignment: right;
                                     vertical-alignment: center;
                                 }
-                                Button {
-                                    x: parent.width - 190px;
+                                PillButton {
+                                    x: parent.width - 172px;
                                     y: 13px;
-                                    width: 78px;
-                                    height: 30px;
-                                    text: "Play";
+                                    width: 76px;
+                                    label: "Tap";
                                     clicked => { root.play-recommendation(rec.key); }
                                 }
-                                Button {
-                                    x: parent.width - 104px;
+                                PillButton {
+                                    x: parent.width - 88px;
                                     y: 13px;
-                                    width: 90px;
-                                    height: 30px;
-                                    text: "Save";
+                                    width: 76px;
+                                    label: "Save";
                                     clicked => {
                                         root.dialog = "save";
                                         root.dialog-title = rec.title;
