@@ -14,6 +14,7 @@ VERSION="${LUNO_NATIVE_VERSION:-0.1.0}"
 PLATFORM=""
 BIN_DIR=""
 BINARY=""
+HELPER=""
 
 usage() { echo "usage: $0 [--platform macos|windows|linux] [--bin-dir DIR] [--binary PATH] [--version V]" >&2; }
 while [ $# -gt 0 ]; do
@@ -21,6 +22,7 @@ while [ $# -gt 0 ]; do
     --platform) PLATFORM="$2"; shift 2 ;;
     --bin-dir) BIN_DIR="$2"; shift 2 ;;
     --binary) BINARY="$2"; shift 2 ;;
+    --helper) HELPER="$2"; shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) usage; exit 2 ;;
@@ -50,6 +52,10 @@ DIST="$REPO/dist-native/luno-native-$VERSION-$PLATFORM-x86_64"
 rm -rf "$DIST"
 mkdir -p "$DIST/bin"
 cp "$BINARY" "$DIST/luno-native$([ "$PLATFORM" = windows ] && echo .exe)"
+if [ -n "$HELPER" ]; then
+  test -f "$HELPER" || { echo "helper binary missing: $HELPER" >&2; exit 1; }
+  cp "$HELPER" "$DIST/bin/luno-download-helper$([ "$PLATFORM" = windows ] && echo .exe)"
+fi
 if [ -n "$BIN_DIR" ]; then
   BIN_DIR_ABS="$(cd "$BIN_DIR" && pwd)"
   if [ "$BIN_DIR_ABS" = "$REPO/src-tauri/resources/bin" ]; then

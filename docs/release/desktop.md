@@ -150,6 +150,13 @@ artifacts (the yt-dlp worker) the pinned hash covers the source ZIP, which is
 not kept in `bin/`; the verifier checks the documented entry point and says
 plainly that the ZIP pin is not re-checkable.
 
+`scripts/provision-native-binaries.sh --platform <os> --out <dir>` (optionally
+`--input`, `--manifest`) stages a platform's pinned binaries with sha256
+verification; it refuses an `unprovisioned` manifest, a missing pin or a hash
+mismatch. Provisioned inputs are then packaged by
+`scripts/package-native-portable.sh`, which also accepts a `--helper` binary to
+place the native download helper in the layout's `bin/`.
+
 `scripts/package-native-portable.sh` assembles the Windows/Linux layouts
 (`luno-native-<version>-<platform>-x86_64/` with the release binary, an empty
 `bin/` for managed binaries, a README and a `.desktop` entry on Linux). It

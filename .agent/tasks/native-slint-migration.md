@@ -774,6 +774,13 @@ Format: `date | item | evidence`. Append only.
   test process is shared, the stub directory is on PATH for yt-dlp discovery,
   and spawn failures retry briefly. Also ungated the platform media policy
   (a leftover macOS attribute had hidden it from the CI compile gates).
+- 2026-11-30 | provisioning tooling | `scripts/provision-native-binaries.sh`
+  stages a platform's pinned binaries with sha256 verification and refuses
+  unprovisioned manifests, missing pins and hash mismatches (happy path,
+  unprovisioned-refusal and tamper-refusal all exercised). The portable layout
+  script accepts `--helper` so Windows/Linux layouts ship the native download
+  helper; verified in the Linux layout's `bin/`. Per-platform *inputs* remain
+  the only blocker for real Windows/Linux packages.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
