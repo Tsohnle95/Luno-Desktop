@@ -2328,12 +2328,13 @@ export component MainWindow inherits Window {
                             text <=> root.edit-title;
                             placeholder-text: "Title";
                         }
-                        if root.dialog == "edit-track" : Button {
-                            text: "Save";
+                        if root.dialog == "edit-track" : PillButton {
+                            label: "Save";
+                            accent: true;
                             clicked => { root.submit-edit-track(); }
                         }
-                        if root.dialog == "delete-track" : Button {
-                            text: "Delete anyway";
+                        if root.dialog == "delete-track" : PillButton {
+                            label: "Delete anyway";
                             clicked => { root.confirm-delete-track(); }
                         }
                         if root.dialog == "delete" : Button {
@@ -2358,8 +2359,8 @@ export component MainWindow inherits Window {
                                 clicked => { root.pick-playlist(playlist.id, root.dialog-detail, root.dialog); root.dialog = ""; }
                             }
                         }
-                        Button {
-                            text: "Cancel";
+                        PillButton {
+                            label: "Cancel";
                             clicked => { root.dialog = ""; }
                         }
                     }
