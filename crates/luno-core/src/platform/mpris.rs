@@ -3,10 +3,10 @@
 //! `mpris-server`'s ready-made `Player` cannot update metadata or playback
 //! status after `build()`, so this implements the manual `Server` +
 //! `RootInterface`/`PlayerInterface` route. Transport methods call the handler
-//! (the native shell maps them to engine commands); published state is pushed
-//! through an unbounded channel and re-announced with `PropertiesChanged`.
+//! (the shell maps them to engine commands); published state is pushed through
+//! an unbounded channel and re-announced with `PropertiesChanged`.
 //!
-//! Runtime behaviour is exercised on a real Linux desktop; the CI matrix
+//! Runtime behaviour is exercised on a Linux desktop; the CI matrix
 //! compile-checks it.
 
 #![cfg(target_os = "linux")]
@@ -39,37 +39,6 @@ impl SharedState {
     fn apply(&mut self, now: NowPlaying) {
         self.has_track = !now.title.is_empty();
         self.now = now;
-    }
-}
-
-pub struct MprisPlayer {
-    state: Arc<Mutex<SharedState>>,
-    handler: Arc<dyn Fn(MediaCommand) + Send + Sync>,
-}
-
-fn metadata_of(now: &NowPlaying) -> Metadata {
-    let mut builder = Metadata::builder().title(now.title.clone());
-    if !now.artist.is_empty() {
-        builder = builder.artist([now.artist.clone()]);
-    }
-    if !now.album.is_empty() {
-        builder = builder.album(now.album.clone());
-    }
-    if now.duration_secs > 0.0 {
-        builder = builder.length(Time::from_micros((now.duration_secs * 1_000_000.0) as i64));
-    }
-    builder.build()
-}
-
-#[derive(Clone, Debug)]
-struct SharedState {
-    now: NowPlaying,
-    volume: f64,
-}
-
-impl Default for SharedState {
-    fn default() -> Self {
-        Self { now: NowPlaying::default(), volume: 1.0 }
     }
 }
 
@@ -273,42 +242,3 @@ pub fn spawn(handler: Arc<dyn Fn(MediaCommand) + Send + Sync>) -> Result<MprisSe
     Ok(MprisService { updates })
 }
 
-
-pub struct MprisService {
-    updates: UnboundedSender<NowPlaying>,
-}
-
-impl MprisService {
-    pub fn publish(&self, now: NowPlaying) {
-        let _ = self.updates.unbounded_send(now);
-    }
-}
-
-/// Starts the MPRIS server on a dedicated thread. The handler receives the
-/// transport commands MPRIS clients send (play/pause/toggle/next/previous/stop).
-pub fn spawn(handler: Arc<dyn Fn(MediaCommand) + Send + Sync>) -> Result<MprisService, String> {
-    let state = Arc::new(Mutex::new(SharedState::default()));
-    let (updates, mut receiver) = unbounded::<NowPlaying>();
-    let player = MprisPlayer { state: state.clone(), handler };
-    std::thread::Builder::new()
-        .name("luno-mpris".into())
-        .spawn(move || {
-            futures::executor::block_on(async move {
-                let server = Server::new("luno", player);
-                if let Err(error) = server.init().await {
-                    eprintln!("[luno-mpris] init failed: {error}");
-                    return;
-                }
-                while let Some(next) = receiver.next().await {
-                    if let Ok(mut guard) = state.lock() {
-                        guard.apply(next);
-                    }
-                    let _ = server
-                        .properties_changed(Property::PlaybackStatus | Property::Metadata)
-                        .await;
-                }
-            });
-        })
-        .map_err(|error| format!("mpris thread: {error}"))?;
-    Ok(MprisService { updates })
-}
