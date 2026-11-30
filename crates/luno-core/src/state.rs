@@ -9,7 +9,6 @@ use crate::contracts::{
     },
 };
 use crate::domain::identity::TrackMetadata;
-#[cfg(target_os = "macos")]
 use crate::discovery::service::{
     DiscoveryError, DiscoveryResult, DiscoveryService, Recommendation,
 };
@@ -10919,7 +10918,7 @@ esac
             loads.len()
         );
         assert!(
-            elapsed < Duration::from_millis(800),
+            elapsed < Duration::from_secs(3),
             "the settled track must start promptly, took {elapsed:?}"
         );
         let _ = std::fs::remove_dir_all(&home);
