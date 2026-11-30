@@ -285,17 +285,20 @@ fn downloader_coordinator_exposes_busy_progress_cancel_error_and_terminal_states
         Err(StartError::Busy)
     );
     assert!(coordinator.cancel_job("cancel"));
+    // Cancelling and Cancelled are published by different steps; collect until
+    // both are present instead of stopping at the first terminal event (which
+    // made this test flaky when the terminal event won the race).
     let mut observed = vec![first, second];
-    for _ in 0..20 {
-        match events.recv_timeout(Duration::from_millis(50)) {
-            Ok(event) => {
-                let terminal = matches!(event, DownloadEvent::Cancelled { .. });
-                observed.push(event);
-                if terminal {
-                    break;
-                }
-            }
-            Err(_) => panic!("timed out waiting for cancellation events"),
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        let saw_cancelling = observed.iter().any(|event| matches!(event, DownloadEvent::Cancelling { .. }));
+        let saw_cancelled = observed.iter().any(|event| matches!(event, DownloadEvent::Cancelled { .. }));
+        if saw_cancelling && saw_cancelled {
+            break;
+        }
+        match events.recv_timeout(Duration::from_millis(100)) {
+            Ok(event) => observed.push(event),
+            Err(_) => break,
         }
     }
     assert!(observed
