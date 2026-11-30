@@ -854,6 +854,11 @@ Format: `date | item | evidence`. Append only.
   interop activation, message-only HWND thread, capabilities, event tokens,
   metadata/timeline publishing, the existing publish hook, and the PowerShell
   `Windows.Media.Control` verification surface.
+- 2026-11-30 | settings round-trip | added `settings_round_trip_through_disk`
+  (engine save → fresh engine load → roots + parsed file values) and a
+  cross-layer `shell_preferences_agree_with_engine_persisted_settings` (engine
+  writes, `app::load_preferences` reads the same volume/root/flags/cookies).
+  Engine 320 tests, native 34.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

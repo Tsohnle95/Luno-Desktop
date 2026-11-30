@@ -782,6 +782,62 @@ mod tests {
     }
 
     #[test]
+    fn settings_round_trip_through_disk() {
+        use crate::contracts::types::SettingsInput;
+
+        let home = std::env::temp_dir().join(format!("luno-settings-round-trip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let music = home.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+
+        let state = AppState::new(1);
+        state
+            .save_settings(
+                home.clone(),
+                SettingsInput {
+                    music_root: Some(music.display().to_string()),
+                    auto_discovery: Some(true),
+                    volume: Some(0.42),
+                    sleep_timer: None,
+                    global_keys: Some(false),
+                    favorite_songs: Vec::new(),
+                    video_mode: Some(true),
+                    youtube_cookies_browser: Some("firefox".into()),
+                },
+            )
+            .expect("settings saved");
+
+        // A fresh engine reads the same values back from disk.
+        let reloaded = AppState::new(2);
+        let value = reloaded
+            .dispatch(crate::contracts::events::CommandEnvelope {
+                version: 1,
+                request_id: "round-trip-reload".into(),
+                command: Command::LoadSettings { home: home.display().to_string() },
+            })
+            .expect("settings reloaded");
+        assert_eq!(value.get("volume").and_then(|v| v.as_f64()), Some(0.42));
+        assert_eq!(value.get("auto_discovery").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(value.get("global_keys").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(value.get("video_mode").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(
+            value.get("youtube_cookies_browser").and_then(|v| v.as_str()),
+            Some("firefox")
+        );
+        assert_eq!(reloaded.scan_roots(), vec![music.clone()], "music root applies from disk");
+
+        let raw = std::fs::read_to_string(home.join(".luno_config.json")).expect("config file");
+        let persisted: serde_json::Value = serde_json::from_str(&raw).expect("config json");
+        assert_eq!(persisted["volume"].as_f64(), Some(0.42), "volume persisted: {raw}");
+        assert_eq!(persisted["auto_discovery"].as_bool(), Some(true));
+        assert_eq!(persisted["global_keys"].as_bool(), Some(false));
+        assert_eq!(persisted["video_mode"].as_bool(), Some(true));
+        assert_eq!(persisted["youtube_cookies_browser"].as_str(), Some("firefox"));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn scan_with_all_roots_unreadable_preserves_library() {
         use crate::library::scanner::{RootStatus as ScanRootStatus, ScanError, ScanOutcome};
         use std::collections::BTreeMap;

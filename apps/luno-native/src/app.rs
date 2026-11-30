@@ -1264,6 +1264,47 @@ https://example.test/v,Second Song,\"Artist, Two\",LP\n";
     }
 
     #[test]
+    fn shell_preferences_agree_with_engine_persisted_settings() {
+        use luno_core::contracts::types::SettingsInput;
+
+        let home = std::env::temp_dir().join(format!("luno-native-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let music = home.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+
+        let state = luno_core::state::AppState::new(1);
+        state
+            .dispatch(luno_core::contracts::events::CommandEnvelope {
+                version: 1,
+                request_id: "native-settings-persist".into(),
+                command: luno_core::contracts::events::Command::SaveSettings {
+                    home: home.display().to_string(),
+                    settings: SettingsInput {
+                        music_root: Some(music.display().to_string()),
+                        auto_discovery: Some(true),
+                        volume: Some(0.42),
+                        sleep_timer: None,
+                        global_keys: Some(false),
+                        favorite_songs: Vec::new(),
+                        video_mode: Some(true),
+                        youtube_cookies_browser: Some("firefox".into()),
+                    },
+                },
+            })
+            .expect("engine persists settings");
+
+        let prefs = load_preferences(&home);
+        assert_eq!(prefs.music_root.as_deref(), Some(music.display().to_string().as_str()));
+        assert!((prefs.volume.expect("volume") - 0.42).abs() < 1e-6);
+        assert!(prefs.auto_discovery);
+        assert!(!prefs.global_keys);
+        assert!(prefs.video_mode);
+        assert_eq!(prefs.youtube_cookies_browser.as_deref(), Some("firefox"));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn media_snapshot_maps_metadata_and_republishes_on_change() {
         let meta = TrackMeta { title: "Song".into(), artist: "Artist".into(), album: "LP".into() };
         let snapshot = media_snapshot(Some(&meta), 208_000, 61_000, true);
