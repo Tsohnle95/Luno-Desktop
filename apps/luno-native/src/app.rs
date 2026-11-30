@@ -567,6 +567,54 @@ pub fn csv_source(row: &CsvRow) -> Option<String> {
     (!query.is_empty()).then(|| format!("ytsearch1:{query}"))
 }
 
+/// One queued download: provider source, absolute destination, display label.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingDownload {
+    pub source: String,
+    pub destination: String,
+    pub label: String,
+}
+
+/// CSV rows -> download entries, in row order. Rows that produce no source are
+/// skipped; names use the same sanitizer as search downloads.
+pub fn csv_downloads(rows: &[CsvRow], directory: &std::path::Path) -> Vec<PendingDownload> {
+    rows.iter()
+        // A row with neither a title nor a URL is not a song; an artist alone
+        // would otherwise turn into "ytsearch1:Artist".
+        .filter(|row| !(row.title.trim().is_empty() && row.url.is_none()))
+        .filter_map(|row| {
+            let source = csv_source(row)?;
+            let artist = row.artist.as_deref().unwrap_or("");
+            let filename = download_filename(artist, &row.title);
+            let label = if artist.trim().is_empty() {
+                row.title.clone()
+            } else {
+                format!("{} - {}", artist.trim(), row.title)
+            };
+            Some(PendingDownload {
+                source,
+                destination: directory.join(filename).display().to_string(),
+                label,
+            })
+        })
+        .collect()
+}
+
+/// Validated URLs -> download entries, named from the URL's last path segment.
+pub fn url_downloads(urls: &[String], directory: &std::path::Path) -> Vec<PendingDownload> {
+    urls.iter()
+        .enumerate()
+        .map(|(index, url)| {
+            let filename = url_download_filename(url, index);
+            PendingDownload {
+                source: url.clone(),
+                destination: directory.join(&filename).display().to_string(),
+                label: filename,
+            }
+        })
+        .collect()
+}
+
 /// Filename for a URL-batch download: the URL's last path segment (query and
 /// fragment stripped), sanitized like any other destination name. Falls back to
 /// a positional name when the URL has no usable segment.
@@ -1105,6 +1153,31 @@ https://example.test/v,Second Song,\"Artist, Two\",LP\n";
         assert_eq!(rows[1].artist.as_deref(), Some("Artist B"));
 
         assert!(parse_csv("").is_empty());
+    }
+
+    #[test]
+    fn csv_and_url_batches_build_ordered_download_entries() {
+        let directory = std::path::Path::new("/music/Late night");
+        let rows = vec![
+            CsvRow { artist: Some(" Bonobo ".into()), title: "Kong".into(), url: None },
+            CsvRow { artist: None, title: "Kiara".into(), url: Some("https://example.test/kiara".into()) },
+            CsvRow { artist: Some("Nobody".into()), title: "   ".into(), url: None },
+        ];
+        let entries = csv_downloads(&rows, directory);
+        assert_eq!(entries.len(), 2, "a title-less row without a URL is dropped");
+        assert_eq!(entries[0].source, "ytsearch1:Bonobo Kong");
+        assert_eq!(entries[0].destination, "/music/Late night/Bonobo - Kong.m4a");
+        assert_eq!(entries[0].label, "Bonobo - Kong");
+        assert_eq!(entries[1].source, "https://example.test/kiara");
+        assert_eq!(entries[1].destination, "/music/Late night/Kiara.m4a");
+        assert_eq!(entries[1].label, "Kiara");
+
+        let urls = vec!["https://example.test/a".to_string(), "https://example.test/b?list=x".to_string()];
+        let entries = url_downloads(&urls, directory);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].source, "https://example.test/a");
+        assert_eq!(entries[0].destination, "/music/Late night/a.m4a");
+        assert_eq!(entries[1].destination, "/music/Late night/b.m4a");
     }
 
     #[test]

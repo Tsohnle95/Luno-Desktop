@@ -859,6 +859,11 @@ Format: `date | item | evidence`. Append only.
   cross-layer `shell_preferences_agree_with_engine_persisted_settings` (engine
   writes, `app::load_preferences` reads the same volume/root/flags/cookies).
   Engine 320 tests, native 34.
+- 2026-11-30 | batch download tests | the URL/CSV batch paths now go through
+  pure helpers (csv_downloads / url_downloads) that are unit-tested for order,
+  source construction, filename derivation and dropping title-less rows, and
+  the pick handler consumes them (the tested code is the production path).
+  Native 35 tests.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

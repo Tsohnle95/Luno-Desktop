@@ -1234,15 +1234,11 @@ fn main() -> Result<(), slint::PlatformError> {
                         ui.set_download_status("No valid http(s) URLs".into());
                         return;
                     }
+                    let entries = app::url_downloads(&accepted, std::path::Path::new(&directory));
                     {
                         let mut queue = pending_downloads.borrow_mut();
-                        for (index, url) in accepted.iter().enumerate() {
-                            let filename = app::url_download_filename(url, index);
-                            queue.push_back((
-                                url.clone(),
-                                std::path::Path::new(&directory).join(&filename).display().to_string(),
-                                filename,
-                            ));
+                        for entry in entries {
+                            queue.push_back((entry.source, entry.destination, entry.label));
                         }
                     }
                     start_next_download(&state, &pending_downloads, &active_download, &job_labels, &ui);
@@ -1257,22 +1253,12 @@ fn main() -> Result<(), slint::PlatformError> {
                         eprintln!("[luno-native] playlist {} has no folder", playlist_id.0);
                         return;
                     };
-                    let mut queued = 0usize;
+                    let entries = app::csv_downloads(&rows, std::path::Path::new(&directory));
+                    let queued = entries.len();
                     {
                         let mut queue = pending_downloads.borrow_mut();
-                        for row in &rows {
-                            let Some(source) = app::csv_source(row) else { continue };
-                            let filename = app::download_filename(row.artist.as_deref().unwrap_or(""), &row.title);
-                            let label = match row.artist.as_deref() {
-                                Some(artist) if !artist.is_empty() => format!("{artist} - {}", row.title),
-                                _ => row.title.clone(),
-                            };
-                            queue.push_back((
-                                source,
-                                std::path::Path::new(&directory).join(&filename).display().to_string(),
-                                label,
-                            ));
-                            queued += 1;
+                        for entry in entries {
+                            queue.push_back((entry.source, entry.destination, entry.label));
                         }
                     }
                     ui.set_download_status(format!("Queued {queued} CSV rows").as_str().into());
