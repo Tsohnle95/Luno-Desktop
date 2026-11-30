@@ -242,6 +242,32 @@ fn main() {
             ui.set_route("library".into());
             ui.set_video_enabled(true);
             ui.set_video_status("Video".into());
+            let mut buffer = SharedPixelBuffer::<slint::Rgba8Pixel>::new(480, 270);
+            let pixels = buffer.make_mut_bytes();
+            for y in 0..270u32 {
+                for x in 0..480u32 {
+                    let index = ((y * 480 + x) * 4) as usize;
+                    pixels[index] = (40 + (x * 2) % 180) as u8;
+                    pixels[index + 1] = (60 + (y * 2) % 160) as u8;
+                    pixels[index + 2] = 120;
+                    pixels[index + 3] = 255;
+                }
+            }
+            ui.set_video_frame(Image::from_rgba8(buffer));
+        }
+        "playing" => {
+            ui.set_route("library".into());
+            ui.set_playing(true);
+            ui.set_progress(0.42);
+            ui.set_position_label("1:27".into());
+            ui.set_duration_label("3:28".into());
+            ui.set_now_playing("22 (feat. Delaney)".into());
+            ui.set_queue_visible(true);
+            ui.set_queue_rows(ModelRc::from(Rc::new(VecModel::from(vec![
+                QueueRow { id: "q1".into(), title: "22 (feat. Delaney)".into(), artist: "Abstract".into(), current: true },
+                QueueRow { id: "q2".into(), title: "Exposed (feat. Roze)".into(), artist: "Abstract".into(), current: false },
+                QueueRow { id: "q3".into(), title: "I Do This (feat. Roze)".into(), artist: "Abstract".into(), current: false },
+            ]))));
         }
         _ => {}
     }

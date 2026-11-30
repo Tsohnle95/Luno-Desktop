@@ -815,6 +815,13 @@ Format: `date | item | evidence`. Append only.
   dialog kind gets a fitting height; verified by rendering song, delete-review,
   edit-metadata, playlist-url and sync-candidate states. Home/Recent render
   cleanly.
+- 2026-11-30 | playing/video snapshots | the playing-state snapshot showed the
+  progress bar collapsed and the transport controls jammed against the title:
+  the player-bar rows used `alignment: start`, which disables the stretch the
+  progress bar and now-playing title rely on. Removing it restored a full-width
+  progress track (green fill at 42%), right-aligned controls and the queue panel
+  highlight. The video pane renders a letterboxed frame, status and fullscreen
+  button.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
