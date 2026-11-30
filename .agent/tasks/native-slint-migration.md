@@ -10,6 +10,21 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Native UI parity — state at round 100
+
+Done: top bar (history/home/search/avatar), Your Library sidebar with artwork
+cards and chips, three-column grid (sidebar/main/queue), library hero + sortable
+table, full-width player with drawn icons, Home/Discover/Downloads/Settings,
+dark fields, pill actions everywhere (67 converted), dialogs, accent switch with
+persistence (green/orange), drawn close icons. Snapshot coverage: 18 states,
+full-frame blank guard.
+
+Open: (1) live pass for video staging (ready-path fix + [luno-video] log in
+place) and scroll feel (artwork prefetch in place); (2) CI confirmation — the
+last three pushes are queued on GitHub's runners; (3) the external items
+(Windows/Linux, pinned binaries, signing, cutover). Local gates green: engine
+320, native 35, helper 6, 18 snapshots, docs check.
+
 ## Native UI parity (active, macOS)
 
 Owner review (2026-11-30): the native chrome is not the shipped UI and must be
