@@ -254,6 +254,11 @@ fn check_states(ui: &MainWindow, window: &MinimalSoftwareWindow) -> bool {
     for route in routes {
         reset_baseline(ui);
         apply_route(ui, route);
+        // Force a full repaint so the painted-ratio reflects the whole frame,
+        // not just the damaged region (which could hide a blank shell).
+        window.set_size(slint::PhysicalSize::new(1, 1));
+        slint::platform::update_timers_and_animations();
+        window.set_size(slint::PhysicalSize::new(1180, 720));
         slint::platform::update_timers_and_animations();
         window.request_redraw();
         let width = 1180;
