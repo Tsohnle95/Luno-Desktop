@@ -6,7 +6,10 @@
 # Works without a window server: useful for visual review in CI, over SSH, or
 # while another app owns the Space. Uses synthetic track data.
 set -euo pipefail
-OUT="${1:-/tmp/luno-native-ui.png}"
+# With --all <dir>, every route and dialog state is written as ui-<route>.png.
+if [ "$#" -eq 0 ]; then
+  set -- /tmp/luno-native-ui.png
+fi
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 export PATH="${HOME}/.cargo/bin:${PATH}"
-cargo run --quiet --manifest-path "$REPO/apps/luno-native/Cargo.toml" --bin render_ui -- "$OUT"
+cargo run --quiet --manifest-path "$REPO/apps/luno-native/Cargo.toml" --bin render_ui -- "$@"

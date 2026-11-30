@@ -828,6 +828,12 @@ Format: `date | item | evidence`. Append only.
   headless RSS. The CI native job now renders six UI snapshots with the software
   renderer and uploads them as `luno-ui-snapshots-<os>` artifacts, so layout is
   reviewable straight from a run.
+- 2026-11-30 | snapshot-all + SMTC plan | `render_ui --all <dir>` (and the
+  script's passthrough) writes all 18 route/dialog/video snapshots in one run.
+  Documented the Windows SMTC implementation plan in `docs/modules/playback.md`:
+  interop activation, message-only HWND thread, capabilities, event tokens,
+  metadata/timeline publishing, the existing publish hook, and the PowerShell
+  `Windows.Media.Control` verification surface.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

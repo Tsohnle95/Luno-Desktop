@@ -353,3 +353,38 @@ media key → MediaKeys → handle_media_key → playback command → dispatch
 - `docs/modules/library.md` — track IDs the queue references.
 - `docs/modules/frontend.md` — PlayerBar/Queue/VideoStage rendering.
 - `docs/modules/contracts.md` — playback/video command envelopes.
+
+### Windows SMTC implementation plan
+
+Not implemented yet; the seam (`apps/luno-native/src/media_keys.rs`) reports
+"SMTC integration is not implemented yet" and the transport policy is already
+platform-neutral (`AppState::handle_media_command`). The implementation is
+mechanical once a Windows machine is available to verify it:
+
+1. **Session.** Activate `Windows.Media.SystemMediaTransportControls` through
+   `ISystemMediaTransportControlsInterop::GetForWindow(hwnd, IID_PPV_ARGS(&smtc))`
+   (`windows` crate features: `Media_SystemMediaTransportControls`,
+   `Media_Core`, `Storage_Streams`, `Win32_Foundation`,
+   `Win32_UI_WindowsAndMessaging`). The HWND is a message-only window
+   (`CreateWindowExW(..., HWND_MESSAGE, ...)`) on a dedicated thread with a
+   `GetMessageW` loop; SMTC callbacks arrive on that thread, so forward them to
+   the engine as `MediaCommand`s (same mapping the MPRIS handler uses) instead
+   of touching UI state.
+2. **Capabilities.** Enable Play/Pause/Next/Previous; disable what the engine
+   cannot honour (seek/shuffle) with `IsEnabled(false)` so the OS greys them.
+3. **Events.** Register `ButtonPressed` (and optionally
+   `PlaybackPositionChangeRequested`); store every `EventRegistrationToken` and
+   revoke it on shutdown before disabling the session.
+4. **Metadata and timeline.** Publish `DisplayUpdater.MusicProperties`
+   (Title/Artist/Album) + `Update()`, and `TimelineProperties` (Start 0,
+   EndTime = duration, Position) on the same republish throttle as macOS/MPRIS;
+   `SetPlaybackStatus(Playing|Paused|Stopped)` comes from the snapshot. The
+   thumbnail is optional (artwork bytes via `InMemoryRandomAccessStream`).
+5. **Wiring.** `media_keys::publish(NowPlaying)` already exists and is a no-op
+   off Linux; give it a Windows branch that posts the snapshot to the SMTC
+   thread, mirroring the Linux publish hook.
+6. **Verification.** Real keyboard media keys and the Windows media flyout;
+   the automation surface is the `Windows.Media.Control` namespace (e.g. from
+   PowerShell), which can list the session and send play/pause while the app
+   runs.
+

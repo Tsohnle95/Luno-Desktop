@@ -52,49 +52,8 @@ fn track(id: &str, title: &str, artist: &str, album: &str, favorite: bool) -> Tr
     }
 }
 
-fn main() {
-    let window = MinimalSoftwareWindow::new(slint::platform::software_renderer::RepaintBufferType::ReusedBuffer);
-    slint::platform::set_platform(Box::new(HeadlessPlatform { window: window.clone() })).expect("headless platform");
-
-    let ui = MainWindow::new().expect("component");
-    let rows = vec![
-        track("t1", "22 (feat. Delaney)", "Abstract", "Rare Seconds", false),
-        track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true),
-        track("t3", "I Do This (feat. Roze)", "Abstract", "Rare Seconds", false),
-        track("t4", "I'm Done", "Abstract", "", false),
-        track("t5", "I'm Good (feat. Roze & Drumma Battalion)", "Abstract", "Rare Seconds", false),
-        track("t6", "LA Vibes", "Atmosphere", "Vibes", false),
-        track("t7", "Never Gonna Die", "Abstract", "", false),
-        track("t8", "Neverland (ft. Ruth B) (Prod. Blulake)", "Abstract", "", false),
-        track("t9", "Not Alone", "Abstract", "", false),
-    ];
-    ui.set_tracks(ModelRc::from(Rc::new(VecModel::from(rows))));
-    let scopes = vec![
-        ScopeRow { id: "all".into(), name: "All Music".into(), count: 4339 },
-        ScopeRow { id: "favorites".into(), name: "Favorites".into(), count: 16 },
-        ScopeRow { id: "unsorted".into(), name: "Unsorted".into(), count: 79 },
-        ScopeRow { id: "playlist:abstract".into(), name: "Abstract".into(), count: 13 },
-        ScopeRow { id: "playlist:atmosphere".into(), name: "Atmosphere".into(), count: 7 },
-    ];
-    ui.set_scopes(ModelRc::from(Rc::new(VecModel::from(scopes))));
-    ui.set_scope_id("all".into());
-    ui.set_scope_name("All Music".into());
-    ui.set_status("4339 tracks · Collection order".into());
-    ui.set_route("library".into());
-    ui.set_now_playing("22 (feat. Delaney)".into());
-    ui.set_position_label("1:24".into());
-    ui.set_duration_label("3:28".into());
-    let swatches: Vec<Image> = (0..9).map(swatch).collect();
-    let cache = Rc::new(std::cell::RefCell::new(swatches));
-    let lookup = cache.clone();
-    ui.on_artwork_for(move |id| {
-        let index = id.rsplit('t').next().and_then(|n| n.parse::<usize>().ok()).unwrap_or(1);
-        lookup.borrow().get(index.saturating_sub(1) % 9).cloned().unwrap_or_default()
-    });
-
-    // Optional route + data so every pane can be snapshotted.
-    let route = std::env::args().nth(2).unwrap_or_else(|| "library".into());
-    match route.as_str() {
+fn apply_route(ui: &MainWindow, route: &str) {
+    match route {
         "discover" => {
             ui.set_route("discover".into());
             ui.set_discover_status("Last.fm recommendations".into());
@@ -272,21 +231,92 @@ fn main() {
         _ => {}
     }
 
-    ui.show().expect("show");
-    window.set_size(slint::PhysicalSize::new(1180, 720));
-    slint::platform::update_timers_and_animations();
-    window.request_redraw();
+}
 
+fn render_window(window: &MinimalSoftwareWindow, out: &std::path::Path) {
     let width = 1180;
     let height = 720;
     let mut buffer = vec![Rgb8Pixel { r: 18, g: 18, b: 18 }; width * height];
-    window.draw_if_needed(|renderer| { renderer.render(&mut buffer, width); });
-
+    window.draw_if_needed(|renderer| {
+        renderer.render(&mut buffer, width);
+    });
     let mut png = image::RgbImage::new(width as u32, height as u32);
     for (index, pixel) in buffer.iter().enumerate() {
         png.put_pixel((index % width) as u32, (index / width) as u32, image::Rgb([pixel.r, pixel.g, pixel.b]));
     }
-    let out = std::env::args().nth(1).unwrap_or_else(|| "/tmp/luno-render.png".into());
-    png.save(&out).expect("write png");
-    println!("rendered {out}");
+    png.save(out).expect("write png");
+    println!("rendered {}", out.display());
+}
+
+fn main() {
+    let window = MinimalSoftwareWindow::new(slint::platform::software_renderer::RepaintBufferType::ReusedBuffer);
+    slint::platform::set_platform(Box::new(HeadlessPlatform { window: window.clone() })).expect("headless platform");
+
+    let ui = MainWindow::new().expect("component");
+    let rows = vec![
+        track("t1", "22 (feat. Delaney)", "Abstract", "Rare Seconds", false),
+        track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true),
+        track("t3", "I Do This (feat. Roze)", "Abstract", "Rare Seconds", false),
+        track("t4", "I'm Done", "Abstract", "", false),
+        track("t5", "I'm Good (feat. Roze & Drumma Battalion)", "Abstract", "Rare Seconds", false),
+        track("t6", "LA Vibes", "Atmosphere", "Vibes", false),
+        track("t7", "Never Gonna Die", "Abstract", "", false),
+        track("t8", "Neverland (ft. Ruth B) (Prod. Blulake)", "Abstract", "", false),
+        track("t9", "Not Alone", "Abstract", "", false),
+    ];
+    ui.set_tracks(ModelRc::from(Rc::new(VecModel::from(rows))));
+    let scopes = vec![
+        ScopeRow { id: "all".into(), name: "All Music".into(), count: 4339 },
+        ScopeRow { id: "favorites".into(), name: "Favorites".into(), count: 16 },
+        ScopeRow { id: "unsorted".into(), name: "Unsorted".into(), count: 79 },
+        ScopeRow { id: "playlist:abstract".into(), name: "Abstract".into(), count: 13 },
+        ScopeRow { id: "playlist:atmosphere".into(), name: "Atmosphere".into(), count: 7 },
+    ];
+    ui.set_scopes(ModelRc::from(Rc::new(VecModel::from(scopes))));
+    ui.set_scope_id("all".into());
+    ui.set_scope_name("All Music".into());
+    ui.set_status("4339 tracks · Collection order".into());
+    ui.set_route("library".into());
+    ui.set_now_playing("22 (feat. Delaney)".into());
+    ui.set_position_label("1:24".into());
+    ui.set_duration_label("3:28".into());
+    let swatches: Vec<Image> = (0..9).map(swatch).collect();
+    let cache = Rc::new(std::cell::RefCell::new(swatches));
+    let lookup = cache.clone();
+    ui.on_artwork_for(move |id| {
+        let index = id.rsplit('t').next().and_then(|n| n.parse::<usize>().ok()).unwrap_or(1);
+        lookup.borrow().get(index.saturating_sub(1) % 9).cloned().unwrap_or_default()
+    });
+
+    let args: Vec<String> = std::env::args().collect();
+    let all = args.iter().any(|arg| arg == "--all") || args.get(1).map(|arg| arg == "all").unwrap_or(false);
+    let out = if all {
+        let dir = args.iter().skip(1).find(|arg| !arg.starts_with("--") && arg.as_str() != "all").cloned().unwrap_or_else(|| "/tmp".into());
+        dir
+    } else {
+        args.get(1).cloned().unwrap_or_else(|| "/tmp/luno-render.png".into())
+    };
+    ui.show().expect("show");
+    if all {
+        let directory = std::path::Path::new(&out);
+        std::fs::create_dir_all(directory).expect("snapshot dir");
+        for route in [
+            "library", "playing", "discover", "download", "settings", "queue", "artwork", "sync",
+            "transfer", "home", "recent", "song", "collection", "dialog-delete", "dialog-edit",
+            "dialog-url", "dialog-candidates", "video",
+        ] {
+            apply_route(&ui, route);
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            render_window(&window, &directory.join(format!("ui-{route}.png")));
+        }
+        return;
+    }
+    let route = args.get(2).cloned().unwrap_or_else(|| "library".into());
+    apply_route(&ui, &route);
+    ui.show().expect("show");
+    window.set_size(slint::PhysicalSize::new(1180, 720));
+    slint::platform::update_timers_and_animations();
+    window.request_redraw();
+    render_window(&window, std::path::Path::new(&out));
 }
