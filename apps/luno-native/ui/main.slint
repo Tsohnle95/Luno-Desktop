@@ -2386,9 +2386,20 @@ export component MainWindow inherits Window {
                             clicked => { root.sync-playlist(root.dialog-target); root.dialog = ""; }
                         }
                         if root.dialog == "add" || root.dialog == "save" || root.dialog == "download" || root.dialog == "urls" || root.dialog == "csv" : ListView {
-                            for playlist in root.playlists : Button {
-                                text: playlist.name;
-                                clicked => { root.pick-playlist(playlist.id, root.dialog-detail, root.dialog); root.dialog = ""; }
+                            for playlist in root.playlists : Rectangle {
+                                height: 34px;
+                                border-radius: 4px;
+                                background: picker-hover.has-hover ? #3e3e3e : transparent;
+                                picker-hover := TouchArea {
+                                    clicked => { root.pick-playlist(playlist.id, root.dialog-detail, root.dialog); root.dialog = ""; }
+                                }
+                                Text {
+                                    x: 10px;
+                                    text: playlist.name;
+                                    color: #ffffff;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                }
                             }
                         }
                         PillButton {
