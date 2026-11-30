@@ -808,6 +808,13 @@ Format: `date | item | evidence`. Append only.
   score/actions right, fixed 30 px buttons), and the artwork header is a
   title/status block with a right-aligned Scan button. Verified by re-rendering
   both routes; transfer and settings were already clean.
+- 2026-11-30 | song/dialog snapshots | the song page stretched each line across
+  the pane (vertical layout stretch) and every dialog used a fixed 190 px panel,
+  so multi-line dialogs (delete review, edit metadata, sync candidates) drew
+  their buttons outside the panel. The song layout is top-aligned and each
+  dialog kind gets a fitting height; verified by rendering song, delete-review,
+  edit-metadata, playlist-url and sync-candidate states. Home/Recent render
+  cleanly.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

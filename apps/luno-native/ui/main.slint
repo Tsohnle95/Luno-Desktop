@@ -624,6 +624,7 @@ export component MainWindow inherits Window {
                 if root.route == "song" : Rectangle {
                     background: #121212;
                     VerticalLayout {
+                        alignment: start;
                         padding-left: 28px;
                         padding-right: 28px;
                         padding-top: 22px;
@@ -1637,7 +1638,15 @@ export component MainWindow inherits Window {
                 alignment: center;
                 Rectangle {
                     width: 380px;
-                    height: root.dialog == "add" ? 320px : 190px;
+                    // Sized per dialog: the container used to be 190 px while
+                    // lists and multi-button dialogs overflowed the panel.
+                    height: (root.dialog == "add" || root.dialog == "save" || root.dialog == "download" || root.dialog == "urls" || root.dialog == "csv" || root.dialog == "create") ? 340px
+                        : (root.dialog == "delete-track" || root.dialog == "delete-playlist") ? 320px
+                        : root.dialog == "sync-log" ? 340px
+                        : root.dialog == "sync-candidates" ? 320px
+                        : root.dialog == "edit-track" ? 240px
+                        : root.dialog == "playlist-url" ? 220px
+                        : 220px;
                     background: #1f1f1f;
                     border-radius: 10px;
                     border-width: 1px;

@@ -165,6 +165,84 @@ fn main() {
                 QueueRow { id: "q3".into(), title: "I Do This (feat. Roze)".into(), artist: "Abstract".into(), current: false },
             ]))));
         }
+        "song" => {
+            ui.set_route("song".into());
+            ui.set_song(TrackRow {
+                id: "t1".into(),
+                title: "22 (feat. Delaney)".into(),
+                artist: "Abstract".into(),
+                album: "Rare Seconds".into(),
+                favorite: true,
+            });
+            ui.set_collection_art_id("t1".into());
+        }
+        "collection" => {
+            ui.set_route("collection".into());
+            ui.set_collection_kind("Artist".into());
+            ui.set_collection_title("Abstract".into());
+            ui.set_collection_subtitle("13 tracks".into());
+            ui.set_collection_rows(ModelRc::from(Rc::new(VecModel::from(vec![
+                track("t1", "22 (feat. Delaney)", "Abstract", "Rare Seconds", false),
+                track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true),
+                track("t3", "I Do This (feat. Roze)", "Abstract", "Rare Seconds", false),
+            ]))));
+            ui.set_collection_art_id("t2".into());
+        }
+        "home" => {
+            ui.set_route("home".into());
+            ui.set_home_summary("4339 tracks · 63 playlists · 16 favorites".into());
+            ui.set_home_recent(ModelRc::from(Rc::new(VecModel::from(vec![
+                track("t1", "22 (feat. Delaney)", "Abstract", "Rare Seconds", false),
+                track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true),
+            ]))));
+            ui.set_home_favorites(ModelRc::from(Rc::new(VecModel::from(vec![
+                track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true),
+            ]))));
+        }
+        "recent" => {
+            ui.set_route("recent".into());
+            ui.set_recent_rows(ModelRc::from(Rc::new(VecModel::from(vec![
+                track("t1", "22 (feat. Delaney)", "Abstract", "Rare Seconds", false),
+                track("t3", "I Do This (feat. Roze)", "Abstract", "Rare Seconds", false),
+            ]))));
+        }
+        "dialog-delete" => {
+            ui.set_route("library".into());
+            ui.set_delete_files(ModelRc::from(Rc::new(VecModel::from(vec![
+                "/Users/tdawg/Music/other/22 (feat. Delaney).m4a".to_string(),
+                "/Users/tdawg/Music/backup/22 (feat. Delaney).m4a".to_string(),
+            ].into_iter().map(Into::into).collect::<Vec<slint::SharedString>>()))));
+            ui.set_dialog_title("Delete track".into());
+            ui.set_dialog("delete-track".into());
+        }
+        "dialog-edit" => {
+            ui.set_route("library".into());
+            ui.set_edit_artist("Abstract".into());
+            ui.set_edit_title("22 (feat. Delaney)".into());
+            ui.set_dialog_title("Edit metadata".into());
+            ui.set_dialog_detail("t1".into());
+            ui.set_dialog("edit-track".into());
+        }
+        "dialog-url" => {
+            ui.set_route("library".into());
+            ui.set_dialog_title("Late night".into());
+            ui.set_dialog_detail("p1".into());
+            ui.set_dialog("playlist-url".into());
+        }
+        "dialog-candidates" => {
+            ui.set_route("sync".into());
+            ui.set_sync_status("2 alternate sources".into());
+            ui.set_sync_candidates(ModelRc::from(Rc::new(VecModel::from(vec![
+                SyncCandidateRow { playlist: "p1".into(), video: "v1".into(), source: "alt1".into(), label: "Kiara (Official Audio) · Bonobo · 3:50".into() },
+                SyncCandidateRow { playlist: "p1".into(), video: "v1".into(), source: "alt2".into(), label: "Kiara (Live) · Bonobo · 4:12".into() },
+            ]))));
+            ui.set_dialog("sync-candidates".into());
+        }
+        "video" => {
+            ui.set_route("library".into());
+            ui.set_video_enabled(true);
+            ui.set_video_status("Video".into());
+        }
         _ => {}
     }
 
