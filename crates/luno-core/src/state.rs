@@ -10146,11 +10146,6 @@ fn promotion_error(error: PromotionError) -> ContractError {
         })
     }
 
-    /// Hardware media-key entry point (MPRemoteCommandCenter handlers land
-    /// here through main.rs). Status-aware: toggle pauses a playing song,
-    /// resumes a paused one, and starts the current track when stopped.
-    /// The Settings ▸ Playback "media keys" switch is honored live.
-    #[cfg(target_os = "macos")]
     /// Maps a platform transport command to the engine's status-aware playback
     /// command. Pure, so the policy is testable without OS hooks.
     pub(crate) fn media_playback_command(
