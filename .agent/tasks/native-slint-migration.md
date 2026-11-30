@@ -781,6 +781,12 @@ Format: `date | item | evidence`. Append only.
   script accepts `--helper` so Windows/Linux layouts ship the native download
   helper; verified in the Linux layout's `bin/`. Per-platform *inputs* remain
   the only blocker for real Windows/Linux packages.
+- 2026-11-30 | coordinator race | the downloader-coordinator test collected
+  events only up to the first Cancelled, but Cancelling/Cancelled can arrive in
+  either order — it now drains until both are seen or 5 s pass. CI 9/9 green on
+  50fb1fba. Also: MPRIS is deferred to the manual `Server` implementation
+  (ready-made `Player` cannot update metadata after build); provisioning
+  tooling and helper-aware layouts landed (see above).
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
