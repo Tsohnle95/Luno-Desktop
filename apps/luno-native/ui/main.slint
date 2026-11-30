@@ -9,6 +9,8 @@ export struct TrackRow {
     artist: string,
     album: string,
     favorite: bool,
+    duration-label: string,
+    added-label: string,
 }
 
 export struct ScopeRow {
@@ -154,15 +156,17 @@ component TrackEntry inherits Rectangle {
     in property <int> index;
     in property <TrackRow> track;
     in property <image> art;
+    in property <bool> current: false;
     callback picked();
     callback menu();
     callback open-artist();
     callback open-album();
+    callback favorite-toggled();
     height: 56px;
     accessible-role: list-item;
     accessible-label: root.track.title;
     accessible-description: root.track.artist + " — " + root.track.album;
-    background: hover.has-hover ? #232323 : transparent;
+    background: root.current ? #fa8d761a : (hover.has-hover ? #1a1a1a : transparent);
     hover := TouchArea {
         clicked => { root.picked(); }
         pointer-event(event) => {
@@ -171,75 +175,100 @@ component TrackEntry inherits Rectangle {
             }
         }
     }
-    HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 20px;
-        spacing: 12px;
-        Text {
-            text: "\{root.index + 1}";
-            color: #535353;
-            font-size: 12px;
-            width: 28px;
-            vertical-alignment: center;
+    Text {
+        x: 20px;
+        y: 0;
+        width: 24px;
+        height: parent.height;
+        text: root.current ? "▮▮" : "\{root.index + 1}";
+        color: root.current ? #fa8d76 : #535353;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: 52px;
+        y: 8px;
+        width: 40px;
+        height: 40px;
+        border-radius: 4px;
+        background: #282828;
+        Image { source: root.art; width: 40px; height: 40px; image-fit: cover; }
+    }
+    Text {
+        x: 104px;
+        y: 10px;
+        width: parent.width - 620px;
+        height: 20px;
+        text: root.track.title;
+        color: root.current ? #fa8d76 : #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: 104px;
+        y: 30px;
+        width: parent.width - 620px;
+        height: 16px;
+        text: root.track.artist;
+        color: #b3b3b3;
+        font-size: 12px;
+        vertical-alignment: center;
+        overflow: elide;
+        TouchArea {
+            clicked => { root.open-artist(); }
         }
-        Rectangle {
-            width: 40px;
-            height: 40px;
-            border-radius: 4px;
-            background: #282828;
-            Image {
-                source: root.art;
-                width: 40px;
-                height: 40px;
-                image-fit: cover;
-            }
+    }
+    Text {
+        x: parent.width - 460px;
+        y: 0;
+        width: 180px;
+        height: parent.height;
+        text: root.track.album;
+        color: #b3b3b3;
+        font-size: 12px;
+        vertical-alignment: center;
+        overflow: elide;
+        TouchArea {
+            clicked => { root.open-album(); }
         }
-        // Absolute positions: the two text lines must not depend on layout
-        // alignment (a cross-axis `alignment: center` inside a row pulled the
-        // artist line away from the title in the first visual pass).
-        Rectangle {
-            horizontal-stretch: 1;
-            height: 100%;
-            Text {
-                text: root.track.title;
-                y: 9px;
-                height: 20px;
-                width: 100%;
-                color: #ffffff;
-                font-size: 14px;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            Rectangle {
-                y: 29px;
-                height: 14px;
-                width: 100%;
-                artist-touch := TouchArea { clicked => { root.open-artist(); } }
-                Text {
-                    text: root.track.artist;
-                    width: 100%;
-                    height: 100%;
-                    color: artist-touch.has-hover ? #ffffff : #b3b3b3;
-                    font-size: 11px;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-            }
+    }
+    Text {
+        x: parent.width - 270px;
+        y: 0;
+        width: 120px;
+        height: parent.height;
+        text: root.track.added-label;
+        color: #b3b3b3;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+    Text {
+        x: parent.width - 120px;
+        y: 0;
+        width: 24px;
+        height: parent.height;
+        text: root.track.favorite ? "★" : "☆";
+        color: root.track.favorite ? #fa8d76 : #535353;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        favorite-touch := TouchArea {
+            clicked => { root.favorite-toggled(); }
         }
-        Rectangle {
-            width: 220px;
-            height: 100%;
-            album-touch := TouchArea { clicked => { root.open-album(); } }
-            Text {
-                text: root.track.album;
-                width: 100%;
-                height: 100%;
-                color: album-touch.has-hover ? #ffffff : #b3b3b3;
-                font-size: 12px;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-        }
+    }
+    Text {
+        x: parent.width - 88px;
+        y: 0;
+        width: 52px;
+        height: parent.height;
+        text: root.track.duration-label;
+        color: #b3b3b3;
+        font-size: 12px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
     }
 }
 
@@ -1169,10 +1198,12 @@ export component MainWindow inherits Window {
                     Rectangle {
                         height: 34px;
                         background: #121212;
-                        Text { x: 24px; y: 0; width: 24px; height: parent.height; text: "#"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
-                        Text { x: 64px; y: 0; width: 200px; height: parent.height; text: "Title"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
-                        Text { x: parent.width - 300px; y: 0; width: 220px; height: parent.height; text: "Album"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
-                        Text { x: parent.width - 56px; y: 0; width: 32px; height: parent.height; text: "☆"; color: #b3b3b3; font-size: 13px; vertical-alignment: center; horizontal-alignment: center; }
+                        Text { x: 20px; y: 0; width: 24px; height: parent.height; text: "#"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+                        Text { x: 104px; y: 0; width: 200px; height: parent.height; text: "Title"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
+                        Text { x: parent.width - 460px; y: 0; width: 180px; height: parent.height; text: "Album"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
+                        Text { x: parent.width - 270px; y: 0; width: 120px; height: parent.height; text: "Date added"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
+                        Text { x: parent.width - 120px; y: 0; width: 24px; height: parent.height; text: "☆"; color: #b3b3b3; font-size: 13px; vertical-alignment: center; horizontal-alignment: center; }
+                        Text { x: parent.width - 88px; y: 0; width: 52px; height: parent.height; text: "0:00"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; visible: false; }
                     }
 
                     ListView {

@@ -251,6 +251,40 @@ pub fn rows_for_scope(snapshot: &LibrarySnapshot, scope: &str) -> Vec<RowData> {
         .collect()
 }
 
+/// "m:ss", or "-" when the duration is unknown.
+pub fn format_duration(ms: Option<u64>) -> String {
+    match ms {
+        Some(ms) if ms > 0 => {
+            let seconds = ms / 1000;
+            format!("{}:{:02}", seconds / 60, seconds % 60)
+        }
+        _ => "-".into(),
+    }
+}
+
+/// "Mon D, YYYY" from a Unix-epoch millisecond timestamp (UTC), or "-".
+pub fn format_added(ms: Option<u64>) -> String {
+    let Some(ms) = ms else { return "-".into() };
+    let days = (ms / 86_400_000) as i64;
+    let (year, month, day) = civil_from_days(days);
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    format!("{} {}, {}", MONTHS[(month - 1) as usize], day, year)
+}
+
+/// Howard Hinnant's days-to-civil date algorithm.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (year + if month <= 2 { 1 } else { 0 }, month, day)
+}
+
 /// Up to `limit` track ids from a scope, for sidebar/card mosaics. Cheaper than
 /// building full rows: it stops at the limit instead of cloning every track.
 pub fn scope_sample_ids(snapshot: &luno_core::contracts::types::LibrarySnapshot, scope: &str, limit: usize) -> Vec<String> {

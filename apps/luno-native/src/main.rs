@@ -55,6 +55,8 @@ fn refresh_visible(
             artist: row.artist.clone().into(),
             album: row.album.clone().into(),
             favorite: row.favorite,
+            duration_label: app::format_duration(row.duration_ms).into(),
+            added_label: app::format_added(row.added_ms).into(),
         })
         .collect();
     let scope_name = app::scopes(snapshot)
@@ -1288,6 +1290,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 artist: row.artist.as_str().into(),
                 album: row.album.as_str().into(),
                 favorite: row.favorite,
+                duration_label: app::format_duration(row.duration_ms).into(),
+                added_label: app::format_added(row.added_ms).into(),
             });
             ui.set_route("song".into());
         });
@@ -1484,6 +1488,8 @@ fn main() -> Result<(), slint::PlatformError> {
                     artist: row.artist.as_str().into(),
                     album: row.album.as_str().into(),
                     favorite: row.favorite,
+                    duration_label: app::format_duration(row.duration_ms).into(),
+                    added_label: app::format_added(row.added_ms).into(),
                 })
                 .collect();
             if rows.is_empty() {
@@ -2556,6 +2562,8 @@ fn library_rows_by_id(snapshot: &LibrarySnapshot) -> std::collections::HashMap<S
                     artist: row.artist.as_str().into(),
                     album: row.album.as_str().into(),
                     favorite: row.favorite,
+                    duration_label: app::format_duration(row.duration_ms).into(),
+                    added_label: app::format_added(row.added_ms).into(),
                 },
             )
         })
@@ -2686,7 +2694,7 @@ mod tests {
     use std::cell::{Cell, RefCell};
 
     fn row(id: &str, title: &str) -> TrackRow {
-        TrackRow { id: id.into(), title: title.into(), artist: "A".into(), album: "LP".into(), favorite: false }
+        TrackRow { id: id.into(), title: title.into(), artist: "A".into(), album: "LP".into(), favorite: false, duration_label: "3:00".into(), added_label: "Jan 1, 2026".into() }
     }
 
     #[test]
@@ -2990,6 +2998,8 @@ mod tests {
             artist: "Artist".into(),
             album: "Album".into(),
             favorite: false,
+            duration_label: "3:00".into(),
+            added_label: "Jan 1, 2026".into(),
         }])).into());
         assert_eq!(ui.get_collection_rows().row_count(), 1);
         let opened_song = Rc::new(RefCell::new(None::<String>));
@@ -2997,7 +3007,7 @@ mod tests {
         ui.on_open_song(move |id| *recorded_song.borrow_mut() = Some(id.to_string()));
         ui.invoke_open_song("s1".into());
         assert_eq!(opened_song.borrow().as_deref(), Some("s1"));
-        ui.set_song(TrackRow { id: "s1".into(), title: "Song".into(), artist: "Artist".into(), album: "Album".into(), favorite: true });
+        ui.set_song(TrackRow { id: "s1".into(), title: "Song".into(), artist: "Artist".into(), album: "Album".into(), favorite: true, duration_label: "3:00".into(), added_label: "Jan 1, 2026".into() });
         assert_eq!(ui.get_song().title, "Song");
 
         ui.set_library_empty(true);
@@ -3019,6 +3029,8 @@ mod tests {
             artist: "Artist".into(),
             album: "Album".into(),
             favorite: false,
+            duration_label: "3:00".into(),
+            added_label: "Jan 1, 2026".into(),
         }])).into());
         assert_eq!(ui.get_recent_rows().row_count(), 1);
         let recent_refreshed = Rc::new(Cell::new(0u32));

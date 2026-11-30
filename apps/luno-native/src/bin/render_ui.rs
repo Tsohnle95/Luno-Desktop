@@ -49,6 +49,8 @@ fn track(id: &str, title: &str, artist: &str, album: &str, favorite: bool) -> Tr
         artist: artist.into(),
         album: album.into(),
         favorite,
+        duration_label: "3:28".into(),
+        added_label: "Apr 18, 2026".into(),
     }
 }
 
@@ -132,6 +134,8 @@ fn apply_route(ui: &MainWindow, route: &str) {
                 artist: "Abstract".into(),
                 album: "Rare Seconds".into(),
                 favorite: true,
+                duration_label: "3:28".into(),
+                added_label: "Apr 18, 2026".into(),
             });
             ui.set_collection_art_id("t1".into());
         }
