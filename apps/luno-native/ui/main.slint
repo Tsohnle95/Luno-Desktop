@@ -2248,9 +2248,9 @@ export component MainWindow inherits Window {
                             background: #121212;
                             border-width: 1px;
                             border-color: #3e3e3e;
-                            input := LineEdit {
-                                text: root.name-input;
-                                edited(text) => { root.name-input = text; }
+                            Field {
+                                text <=> root.name-input;
+                                placeholder: "Playlist name";
                             }
                         }
                         if root.dialog == "create" : Button {
@@ -2338,9 +2338,9 @@ export component MainWindow inherits Window {
                             font-size: 12px;
                             wrap: word-wrap;
                         }
-                        if root.dialog == "playlist-url" : LineEdit {
+                        if root.dialog == "playlist-url" : Field {
                             text <=> root.name-input;
-                            placeholder-text: "https://www.youtube.com/playlist?list=…";
+                            placeholder: "https://www.youtube.com/playlist?list=…";
                         }
                         if root.dialog == "playlist-url" : Button {
                             text: "Save URL";
@@ -2352,13 +2352,13 @@ export component MainWindow inherits Window {
                             font-size: 12px;
                             wrap: word-wrap;
                         }
-                        if root.dialog == "edit-track" : LineEdit {
+                        if root.dialog == "edit-track" : Field {
                             text <=> root.edit-artist;
-                            placeholder-text: "Artist";
+                            placeholder: "Artist";
                         }
-                        if root.dialog == "edit-track" : LineEdit {
+                        if root.dialog == "edit-track" : Field {
                             text <=> root.edit-title;
-                            placeholder-text: "Title";
+                            placeholder: "Title";
                         }
                         if root.dialog == "edit-track" : PillButton {
                             label: "Save";
