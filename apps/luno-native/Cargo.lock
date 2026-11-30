@@ -2934,6 +2934,7 @@ dependencies = [
  "i-slint-backend-testing",
  "image",
  "luno-core",
+ "objc2 0.5.3",
  "serde",
  "serde_json",
  "slint",

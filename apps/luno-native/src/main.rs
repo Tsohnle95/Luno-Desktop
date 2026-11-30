@@ -76,6 +76,26 @@ fn refresh_visible(
     ids
 }
 
+/// Bring the just-created window to the front. `cargo run` launches a bare
+/// executable, so macOS may leave its window behind Terminal; the packaged
+/// app activates normally.
+#[cfg(target_os = "macos")]
+fn activate_window() {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    // SAFETY: winit has created NSApplication on the main thread before this
+    // call; both messages are the standard activation pair.
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if !app.is_null() {
+            let _: () = msg_send![app, activateIgnoringOtherApps: true];
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn activate_window() {}
+
 fn main() -> Result<(), slint::PlatformError> {
     let startup = std::time::Instant::now();
     let requested_root = music_root_from_args();
@@ -451,7 +471,12 @@ fn main() -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
     eprintln!("[luno-native] window built after {:?}", startup.elapsed());
     ui.show()?;
-    eprintln!("[luno-native] window shown after {:?}", startup.elapsed());
+    activate_window();
+    eprintln!(
+        "[luno-native] window shown after {:?} (visible: {})",
+        startup.elapsed(),
+        ui.window().is_visible()
+    );
     let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
     let playlist_model = Rc::new(slint::VecModel::<ScopeRow>::from(playlist_rows(&snapshot.borrow())));
     ui.set_scopes(scope_model.clone().into());

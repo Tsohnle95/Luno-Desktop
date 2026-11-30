@@ -730,6 +730,10 @@ Format: `date | item | evidence`. Append only.
   artifacts on macOS, Ubuntu, Windows). Transfer option A shipped: NFKC id
   folding + contract-safe ref canonicalisation; `TransferExport` now produces
   1,321,852 bytes for 4,339 tracks.
+- 2026-11-30 | window activation | `cargo run` launches a bare binary, so
+  macOS could leave the window behind Terminal. The shell now activates
+  NSApplication after `show()` and logs `(visible: true/false)`, making a
+  no-window report diagnosable from the first three log lines.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
