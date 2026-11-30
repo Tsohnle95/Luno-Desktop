@@ -1052,16 +1052,16 @@ export component MainWindow inherits Window {
                         Text { text: root.song.album; color: #535353; font-size: 12px; overflow: elide; }
                         HorizontalLayout {
                             spacing: 10px;
-                            Button { text: "Play"; clicked => { root.play-track(root.song.id); } }
-                            Button {
-                                text: root.song.favorite ? "Remove favorite" : "Favorite";
+                            PillButton { label: "Play"; accent: true; clicked => { root.play-track(root.song.id); } }
+                            PillButton {
+                                label: root.song.favorite ? "Remove favorite" : "Favorite";
                                 clicked => { root.toggle-favorite(root.song.id); }
                             }
-                            Button { text: "Edit metadata"; clicked => { root.menu-action("edit", root.song.id); } }
-                            Button { text: "Delete"; clicked => { root.menu-action("delete", root.song.id); } }
-                            Button { text: "Artist"; clicked => { root.open-collection("artist", root.song.artist); } }
-                            Button { text: "Album"; clicked => { root.open-collection("album", root.song.album); } }
-                            Button { text: "Back"; clicked => { root.route = "library"; } }
+                            PillButton { label: "Edit metadata"; clicked => { root.menu-action("edit", root.song.id); } }
+                            PillButton { label: "Delete"; clicked => { root.menu-action("delete", root.song.id); } }
+                            PillButton { label: "Artist"; clicked => { root.open-collection("artist", root.song.artist); } }
+                            PillButton { label: "Album"; clicked => { root.open-collection("album", root.song.album); } }
+                            PillButton { label: "Back"; clicked => { root.route = "library"; } }
                         }
                     }
                 }
@@ -1077,8 +1077,8 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             spacing: 12px;
                             Text { text: "Recently played"; color: #ffffff; font-size: 20px; font-weight: 700; horizontal-stretch: 1; }
-                            Button { text: "Clear"; clicked => { root.clear-recent(); } }
-                            Button { text: "Back"; clicked => { root.route = "library"; } }
+                            PillButton { label: "Clear"; clicked => { root.clear-recent(); } }
+                            PillButton { label: "Back"; clicked => { root.route = "library"; } }
                         }
                         ListView {
                             for row[i] in root.recent-rows : TrackEntry {
