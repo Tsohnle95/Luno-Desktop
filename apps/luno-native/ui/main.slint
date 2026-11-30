@@ -441,8 +441,6 @@ export component MainWindow inherits Window {
         // winit backend falls back to a 500x500 window.
         preferred-width: 1180px;
         preferred-height: 720px;
-        min-width: 900px;
-        min-height: 560px;
 
     HorizontalLayout {
         spacing: 0px;
@@ -962,6 +960,7 @@ export component MainWindow inherits Window {
                             }
                         }
                         ListView {
+                            height: 170px;
                             for result in root.search-results : Rectangle {
                                 height: 52px;
                                 background: result-hover.has-hover ? #232323 : transparent;
@@ -986,6 +985,7 @@ export component MainWindow inherits Window {
                                     }
                                     Button {
                                         text: "Download";
+                                        width: 96px;
                                         clicked => {
                                             root.dialog = "download";
                                             root.dialog-title = result.title;
@@ -1002,6 +1002,7 @@ export component MainWindow inherits Window {
                             font-weight: 700;
                         }
                         ListView {
+                            height: 150px;
                             for job in root.jobs : Rectangle {
                                 height: 48px;
                                 HorizontalLayout {
@@ -1029,10 +1030,12 @@ export component MainWindow inherits Window {
                                     }
                                     if job.retryable : Button {
                                         text: "Retry";
+                                        width: 80px;
                                         clicked => { root.retry-job(job.id); }
                                     }
                                     if !job.terminal : Button {
                                         text: "Cancel";
+                                        width: 84px;
                                         clicked => { root.cancel-job(job.id); }
                                     }
                                 }

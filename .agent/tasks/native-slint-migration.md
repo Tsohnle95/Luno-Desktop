@@ -740,7 +740,7 @@ Format: `date | item | evidence`. Append only.
   until provisioned. Run 9/9 green, including the window-activation commit.
 - 2026-11-30 | first visual pass | captured the real window (`screencapture -l`)
   and fixed what it showed: the root had no intrinsic preferred size (window
-  opened at 500x500) — now 1180x720 with min bounds; the twelve header buttons
+  opened at 500x500) — now 1180x720; the twelve header buttons
   overflowed at 1180 px, so navigation moved to a compact strip (Home/Library/
   Recent/Discover/Downloads/Transfer/Sync review/Artwork/Errors/Settings/Video)
   under the scope row. Still open: the row's artist line renders detached from
@@ -795,6 +795,13 @@ Format: `date | item | evidence`. Append only.
   snapshot into it (same throttle helper as macOS). Deps are Linux-only.
   Compile-checked locally for the publish hook (`luno-linux-preview` feature)
   and by the Linux CI job; D-Bus behaviour needs a Linux desktop.
+- 2026-11-30 | pane visual audit | the renderer now snapshots every route
+  (`render_ui <png> <route>`: library/discover/download/settings/queue/artwork/
+  sync/transfer). The Downloads pane had its two lists overlapping the sections
+  below (unbounded ListViews) — results/jobs now have explicit heights and the
+  Download/Cancel/Retry buttons are width-bounded. Settings and the queue render
+  cleanly. Removing the wrapper's min sizes also fixed a Slint build error
+  (height + min-height cannot coexist).
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

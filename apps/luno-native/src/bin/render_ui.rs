@@ -92,6 +92,82 @@ fn main() {
         lookup.borrow().get(index.saturating_sub(1) % 9).cloned().unwrap_or_default()
     });
 
+    // Optional route + data so every pane can be snapshotted.
+    let route = std::env::args().nth(2).unwrap_or_else(|| "library".into());
+    match route.as_str() {
+        "discover" => {
+            ui.set_route("discover".into());
+            ui.set_discover_status("Last.fm recommendations".into());
+            ui.set_preview_status("Previewing Kong · 2/4 ready".into());
+            ui.set_recommendations(ModelRc::from(Rc::new(VecModel::from(vec![
+                RecRow { key: "a-k".into(), title: "Kong".into(), artist: "Bonobo".into(), score: "90%".into() },
+                RecRow { key: "a-ki".into(), title: "Kiara".into(), artist: "Bonobo".into(), score: "80%".into() },
+                RecRow { key: "a-be".into(), title: "Bambro Koyo Ganda".into(), artist: "Bonobo".into(), score: "70%".into() },
+            ]))));
+        }
+        "download" => {
+            ui.set_route("download".into());
+            ui.set_download_status("Downloading… 2 queued".into());
+            ui.set_search_results(ModelRc::from(Rc::new(VecModel::from(vec![
+                SearchRow { title: "Kong".into(), artist: "Bonobo".into(), duration: "3:58".into(), index: 0 },
+                SearchRow { title: "Kiara".into(), artist: "Bonobo".into(), duration: "3:50".into(), index: 1 },
+            ]))));
+            ui.set_jobs(ModelRc::from(Rc::new(VecModel::from(vec![JobRow {
+                id: "native-dl-1".into(),
+                label: "Bonobo - Kong".into(),
+                detail: "Kiara · finalizing".into(),
+                state: "Running".into(),
+                progress: 0.62,
+                terminal: false,
+                retryable: false,
+            }]))));
+        }
+        "settings" => {
+            ui.set_route("settings".into());
+            ui.set_music_root("/Users/tdawg/Music/app_music_folder".into());
+            ui.set_media_keys_status("Media keys: active".into());
+            ui.set_cookie_browser("firefox".into());
+        }
+        "artwork" => {
+            ui.set_route("artwork".into());
+            ui.set_art_status("2 tracks without artwork".into());
+            ui.set_missing_art(ModelRc::from(Rc::new(VecModel::from(vec![
+                ArtRow { id: "t1".into(), title: "22 (feat. Delaney)".into(), artist: "Abstract".into() },
+                ArtRow { id: "t2".into(), title: "I'm Done".into(), artist: "Abstract".into() },
+            ]))));
+            ui.set_art_candidates(ModelRc::from(Rc::new(VecModel::from(vec![ArtCandidateRow {
+                id: "c1".into(),
+                track: "t1".into(),
+                label: "Rare Seconds · Abstract · 1999 · 90%".into(),
+            }]))));
+        }
+        "sync" => {
+            ui.set_route("sync".into());
+            ui.set_sync_status("1 unresolved entry".into());
+            ui.set_sync_playlists(ModelRc::from(Rc::new(VecModel::from(vec![SyncPlaylistRow {
+                id: "p1".into(), name: "Late night".into(), unresolved: 1,
+            }]))));
+            ui.set_sync_issues(ModelRc::from(Rc::new(VecModel::from(vec![SyncIssueRow {
+                playlist: "p1".into(), video: "v1".into(), title: "Kiara".into(),
+                detail: "unavailable · 1 local match(es)".into(), can_resolve: true,
+            }]))));
+        }
+        "transfer" => {
+            ui.set_route("transfer".into());
+            ui.set_transfer_destination("/Users/tdawg/Music/app_music_folder".into());
+            ui.set_transfer_status("Exported 1321852 bytes".into());
+        }
+        "queue" => {
+            ui.set_queue_visible(true);
+            ui.set_queue_rows(ModelRc::from(Rc::new(VecModel::from(vec![
+                QueueRow { id: "q1".into(), title: "22 (feat. Delaney)".into(), artist: "Abstract".into(), current: true },
+                QueueRow { id: "q2".into(), title: "Exposed (feat. Roze)".into(), artist: "Abstract".into(), current: false },
+                QueueRow { id: "q3".into(), title: "I Do This (feat. Roze)".into(), artist: "Abstract".into(), current: false },
+            ]))));
+        }
+        _ => {}
+    }
+
     ui.show().expect("show");
     window.set_size(slint::PhysicalSize::new(1180, 720));
     slint::platform::update_timers_and_animations();
