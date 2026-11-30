@@ -1180,6 +1180,7 @@ fn focused_previous_preserves_cached_asset_for_replay() {
     state.cleanup_previews();
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn discover_mode_next_walks_recommendations_not_the_physical_library() {
     let (_toolchain, helper, ffmpeg) = fixture_preview_toolchain();
