@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 struct Fixture {
     root: PathBuf,
@@ -18,9 +19,7 @@ impl Fixture {
         let _ = std::fs::remove_dir_all(&root);
         let bin = root.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
-        let helper = bin.join("luno-download-helper");
-        std::fs::copy(env!("CARGO_BIN_EXE_luno-download-helper"), &helper).unwrap();
-        exec(&helper);
+        let helper = helper_binary();
         let args = root.join("args.txt");
         Self { root, bin, helper, args }
     }
@@ -33,11 +32,29 @@ impl Fixture {
 
     fn run(&self, arguments: &[&str], envs: &[(&str, &str)]) -> std::process::Output {
         let mut command = Command::new(&self.helper);
-        command.args(arguments).env("PATH", "/usr/bin:/bin");
+        // The helper itself lives in a shared directory, so the fixture's stub
+        // directory must be on PATH for `yt-dlp` discovery.
+        command.args(arguments).env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", self.bin.display()),
+        );
         for (key, value) in envs {
             command.env(key, value);
         }
-        command.output().unwrap()
+        // Executing a freshly written binary can transiently fail on Linux
+        // (ETXTBSY / a not-yet-visible copy on overlay filesystems), so retry
+        // briefly instead of flaking the suite.
+        let mut last = None;
+        for _ in 0..20 {
+            match command.output() {
+                Ok(output) => return output,
+                Err(error) => {
+                    last = Some(error);
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
+        }
+        panic!("helper could not be executed: {:?}", last);
     }
 
     fn recorded(&self) -> String {
@@ -49,6 +66,24 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+/// One helper binary per test process, published with a rename so no test can
+/// observe a half-written executable.
+fn helper_binary() -> PathBuf {
+    static HELPER: OnceLock<PathBuf> = OnceLock::new();
+    HELPER
+        .get_or_init(|| {
+            let directory = std::env::temp_dir().join(format!("luno-helper-bin-{}", std::process::id()));
+            std::fs::create_dir_all(&directory).unwrap();
+            let helper = directory.join("luno-download-helper");
+            let staging = directory.join("luno-download-helper.tmp");
+            std::fs::copy(env!("CARGO_BIN_EXE_luno-download-helper"), &staging).unwrap();
+            exec(&staging);
+            std::fs::rename(&staging, &helper).unwrap();
+            helper
+        })
+        .clone()
 }
 
 fn exec(path: &Path) {

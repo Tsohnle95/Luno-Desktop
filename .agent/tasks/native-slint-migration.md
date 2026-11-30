@@ -768,6 +768,12 @@ Format: `date | item | evidence`. Append only.
   for metadata/playback status after `build()` (only `set_position`), so a
   real implementation must use the manual `Server` + `PlayerInterface` route
   with dynamic state; recorded before writing unverifiable async code.
+- 2026-11-30 | helper test robustness | the download-helper contract tests
+  copied the helper per test and executed it immediately, which is flaky on
+  Linux (ETXTBSY / not-yet-visible copies). One atomically-renamed copy per
+  test process is shared, the stub directory is on PATH for yt-dlp discovery,
+  and spawn failures retry briefly. Also ungated the platform media policy
+  (a leftover macOS attribute had hidden it from the CI compile gates).
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
