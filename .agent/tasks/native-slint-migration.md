@@ -10,31 +10,47 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
-## Status snapshot (2026-11-24, round 47)
+## Status snapshot (2026-11-30, round 66)
 
-- **Code**: engine `crates/luno-core` (316 tests), native Slint shell
-  `apps/luno-native` (33 tests), native helper `crates/luno-download-helper`
-  (6 contract tests). `npm run verify` 291, `npm run build`, Tauri shell check
-  all green.
-- **Parity**: A1–A7 and A9 done; A10 audit closed (metadata edit, playlist URL,
-  sync log/candidates, reviewed deletes, Home/Recent/song page). A8 wired and
-  tested; its live export is blocked by the fullwidth-track-id contract issue.
-- **Platform**: shared cpal backend on CoreAudio/WASAPI/ALSA (the last two
-  compile-level only); media-key seam with macOS active and Windows/Linux
-  explicitly unavailable; CI matrix added but unverified until push.
-- **Packaging**: macOS dev bundle `com.ty.luno.native`, ad-hoc signed, bundled
-  resource discovery, 44.2 MB headless RSS from inside the bundle; portable
-  Windows/Linux layouts; `verify-native-binaries.sh` fails closed.
-- **Live probes** (headless): `--self-check`, `--discover`, `--preview-prepare`,
-  `--video-check`, `--download-check`, `--artwork-check`, `--transfer-export`
-  (blocked), `--collection`, `--search`, `--memory-report`.
-- **Owner gates**: (1) push the branch, (2) decide the track-id / v1 ref
-  question, (3) GUI parity + budget run. See "Owner gates" below.
-- **Final receipt (2026-11-24)**: engine 316 · native 33 · helper 6 ·
-  frontend 291 + docs check · `npm run build` · Tauri shell check · bundled
-  `.app` probes (download/preview/artwork/video) · release headless RSS
-  44.6 MB. **Blocked on the three owner gates**; every automatable item is
-  green.
+- **Code**: engine `crates/luno-core` (**319 tests**), native Slint shell
+  (**33**), native helper (**6** contract tests), `npm run verify` **291** +
+  docs check, `npm run build`, Tauri shell check. The CI workflow
+  `.github/workflows/native-desktop.yml` is **9/9 green** on macOS, Ubuntu and
+  Windows (engine tests on macOS/Ubuntu, engine build on Windows, native tests
+  on macOS/Ubuntu, native build on Windows, release artifacts on all three).
+- **Parity**: A1–A7, A9 and the A10 audit are done. **A8 export is unblocked**:
+  NFKC id folding + contract-safe ref canonicalisation, live
+  `transfer export: 1321852 bytes` for 4,339 tracks; preview/apply are wired.
+  The import round-trip against the mobile fixtures has not been exercised live.
+- **Platform**: one cpal backend across CoreAudio/WASAPI/ALSA (last two
+  compile-level only); transport policy is platform-neutral with a test matrix;
+  macOS media keys active; **Linux MPRIS2 implemented** (manual `Server` route,
+  compile-verified by CI, runtime needs a Linux desktop); Windows SMTC is
+  specified in `docs/modules/playback.md` and reported as unavailable.
+- **Packaging**: macOS dev bundle `com.ty.luno.native` (ad-hoc, bundle-first
+  resources) re-verified — download 11,087,385 bytes, previews
+  `prepared=2`, video staged + 518,400-byte frame, **43.9 MB** headless RSS.
+  CI artifacts per OS carry the shell + native helper and **UI snapshots on all
+  three platforms**. `provision-native-binaries.sh` / `verify-native-binaries.sh`
+  fail closed on unprovisioned manifests.
+- **Visual**: `apps/luno-native/src/bin/render_ui.rs` renders the real component
+  headlessly — 18 states (routes, dialogs, video) with
+  `scripts/render-native-ui.sh --all <dir>`.
+- **Owner gates**: push **done** (CI green); transfer decision **taken**
+  (option A, ids fold). Remaining: live audio/video/parity pass and the
+  P0.4/P0.7 budgets on the release build; Windows/Linux pinned binaries;
+  Developer ID signing/notarization + update decision; `com.ty.luno` cutover.
+
+### Remaining work — owner and blocker
+
+| Item | Owner | Blocker | Ready when |
+|---|---|---|---|
+| Windows SMTC | engineer with a Windows host | WinRT interop cannot be compiled/verified from macOS | implementation plan in `docs/modules/playback.md` |
+| Windows/Linux pinned binaries | release owner | sourcing + licence review of ffmpeg/ffprobe/yt-dlp/worker | drop into `release-input/<os>/bin`, then provision + verify |
+| Developer ID signing / notarization | release owner | Apple credentials | runbook in `docs/release/desktop.md` |
+| Auto-update | product | decision (manual vs Sparkle/updater) | P6.3 |
+| `com.ty.luno` cutover | release owner | parity + budget sign-off | `docs/decisions/native-shell-cutover.md` |
+| Live pass + budgets | owner | GUI, audio device, GPU | commands under "Owner gates" |
 
 ## Acceptance criteria
 
@@ -53,11 +69,14 @@ Tauri app buildable until the native app proves parity and budgets.
       idle ≤ 80 MB RSS · browse/scroll ≤ 140 MB · playback ≤ 150 MB ·
       video open ≤ 200 MB · download peak ≤ 250 MB ·
       full-window scroll at 60 fps (≤16 ms frame, p95).
-- [ ] No base64 artwork on the UI path; artwork textures bounded by an
-      explicit byte budget with LRU eviction.
-- [ ] Existing on-disk behavior preserved: library root layout, filename-derived
+- [x] No base64 artwork on the UI path; artwork textures bounded by an explicit
+      byte budget with LRU eviction (raw bytes, 32 MiB texture budget, 24 MiB
+      engine byte cache).
+- [x] Existing on-disk behavior preserved: library root layout, filename-derived
       track ids, `.luno_video_index.json`, `.downloaded_vids` markers,
-      settings/migration readers, favorites, play stats.
+      settings/migration readers, favorites, play stats. Ids changed once for
+      tags with Unicode compatibility forms (NFKC fold, option A); play counts
+      for those tracks reset, favorites/playlists are path-based.
 - [~] Playback lifecycle preserved: queue ownership, clock, crossfade, media
       keys / Now Playing per OS. Same engine; macOS media keys active,
       Windows/Linux explicitly unavailable (seam), sleep timer implemented by
@@ -66,8 +85,9 @@ Tauri app buildable until the native app proves parity and budgets.
       round-trip unchanged (mobile compatibility). Promotion/validation are
       unchanged (engine tests + live `--download-check`); transfer live export
       is blocked (A8).
-- [ ] Accessibility checklist passes on each OS (keyboard-only, focus order,
-      screen reader: VoiceOver / Narrator / Orca).
+- [~] Accessibility: row/sidebar/queue elements expose list-item roles with
+      labels; the VoiceOver / Narrator / Orca audit (focus order, activation,
+      keyboard-only) still needs an owner run.
 - [ ] Tauri shell removed only after parity + budgets are recorded and a
       rollback decision is made (kept buildable until then).
 
@@ -135,7 +155,7 @@ Status legend: [ ] pending · [~] in progress · [x] done · [!] blocked.
   RSS, peak RSS, CPU and frame time for: idle, library scroll, playback,
   video open, download. Record current Tauri numbers as the control
   (owner-provided: ~421 MB total across 5 processes).
-- [ ] P0.5 **Budgets + reference library** frozen in this file (see Acceptance).
+- [x] P0.5 **Budgets + reference library** frozen in this file (see Acceptance).
 - [~] P0.6 **Spike app** compiles and opens a window with `AppState` wired
   (library snapshot + play/pause) on macOS; renderer feature sets recorded.
   *Compile+link proven* (`apps/luno-native`, see progress log); the window has
