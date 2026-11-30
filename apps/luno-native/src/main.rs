@@ -1244,7 +1244,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     start_next_download(&state, &pending_downloads, &active_download, &job_labels, &ui);
                 }
                 "csv" => {
-                    let rows = app::parse_csv(&ui.get_csv_input().to_string());
+                    let rows = app::parse_csv(ui.get_csv_input().as_ref());
                     if rows.is_empty() {
                         ui.set_download_status("No usable rows in this CSV".into());
                         return;
@@ -1571,7 +1571,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let state = state.clone();
         ui.on_set_volume(move |volume| {
-            app::transport(&state, Command::SetVolume { volume: f32::from(volume).clamp(0.0, 1.0) });
+            app::transport(&state, Command::SetVolume { volume: volume.clamp(0.0, 1.0) });
         });
     }
     // Row artwork: raw 256 px bytes from the core, decoded once into a
@@ -2413,7 +2413,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         scope_model.set_vec(scope_rows(library));
                         playlist_model.set_vec(playlist_rows(library));
                         let scope = current_scope.borrow().clone();
-                        *context.borrow_mut() = refresh_visible(&ui, &library, &scope, &search.borrow(), sort.get(), &model_handle);
+                        *context.borrow_mut() = refresh_visible(&ui, library, &scope, &search.borrow(), sort.get(), &model_handle);
                     }
                     _ => {}
                 }

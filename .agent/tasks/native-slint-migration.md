@@ -870,6 +870,13 @@ Format: `date | item | evidence`. Append only.
   rows are now absolutely placed (fixed 30 px actions, right-aligned), and the
   edit-metadata dialog no longer repeats its title as body text. Re-rendered to
   confirm.
+- 2026-11-30 | clippy pass (native) | applied the mechanical clippy fixes to
+  the native shell (sort_by_key, redundant closures, needless conversions) and
+  annotated the platform-dead items (Status::Unavailable, the Linux-only
+  publish hook). Native clippy now reports only one type-complexity hint.
+  Backlog: core still has ~60 stylistic clippy hints (type complexity, argument
+  count, redundant closures) — deferred as a separate cleanup, not migration
+  scope.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

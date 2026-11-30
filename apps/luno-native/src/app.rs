@@ -179,7 +179,7 @@ pub fn scopes(snapshot: &LibrarySnapshot) -> Vec<ScopeEntry> {
             count: playlist.ordered_track_ids.len(),
         })
         .collect();
-    playlists.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
+    playlists.sort_by_key(|left| left.name.to_lowercase());
     entries.extend(playlists);
 
     // Albums are derived groups over track metadata (worked on by the web
@@ -195,7 +195,7 @@ pub fn scopes(snapshot: &LibrarySnapshot) -> Vec<ScopeEntry> {
             None => albums.push((album.to_string(), 1)),
         }
     }
-    albums.sort_by(|left, right| left.0.to_lowercase().cmp(&right.0.to_lowercase()));
+    albums.sort_by_key(|left| left.0.to_lowercase());
     entries.extend(albums.into_iter().map(|(name, count)| ScopeEntry {
         id: format!("{ALBUM_PREFIX}{name}"),
         name,
@@ -481,7 +481,7 @@ pub struct CsvRow {
 /// (`track name`/`title`, `artist`, `uri`/`url`); rows without a title and
 /// without a URL are skipped.
 pub fn parse_csv(text: &str) -> Vec<CsvRow> {
-    let records: Vec<Vec<String>> = text.lines().filter(|line| !line.trim().is_empty()).map(|line| csv_fields(line)).collect();
+    let records: Vec<Vec<String>> = text.lines().filter(|line| !line.trim().is_empty()).map(csv_fields).collect();
     let Some(header) = records.first() else { return Vec::new() };
     let normalized: Vec<String> = header.iter().map(|cell| cell.trim().to_lowercase()).collect();
     let column = |needles: &[&str]| normalized.iter().position(|cell| needles.iter().any(|needle| cell.contains(needle)));

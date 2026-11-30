@@ -15,6 +15,8 @@
 //!   publishing metadata from the playback snapshot.
 
 /// Whether this platform can receive hardware/OS transport keys.
+// `Unavailable` is only constructed on Windows/Linux, so it looks dead on macOS.
+#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
     Active,
@@ -76,6 +78,7 @@ pub fn install(state: &std::sync::Arc<luno_core::state::AppState>) -> Status {
 }
 
 /// Linux: publication hook; a no-op elsewhere.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn publish(now: luno_core::platform::media_session::NowPlaying) {
     #[cfg(target_os = "linux")]
     {
