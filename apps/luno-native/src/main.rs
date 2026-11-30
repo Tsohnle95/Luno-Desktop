@@ -2700,6 +2700,10 @@ mod tests {
             id: "favorites".into(),
             name: "Favorites".into(),
             count: 1,
+            art1: "t1".into(),
+            art2: "".into(),
+            art3: "".into(),
+            art4: "".into(),
         }])).into());
         assert_eq!(ui.get_scopes().row_count(), 1);
 
@@ -2754,6 +2758,10 @@ mod tests {
             id: "p".into(),
             name: "Mix".into(),
             count: 2,
+            art1: "t1".into(),
+            art2: "t2".into(),
+            art3: "".into(),
+            art4: "".into(),
         }])).into());
         assert_eq!(ui.get_playlists().row_count(), 1);
 
