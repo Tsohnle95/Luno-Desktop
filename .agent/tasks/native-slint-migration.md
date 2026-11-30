@@ -864,6 +864,12 @@ Format: `date | item | evidence`. Append only.
   source construction, filename derivation and dropping title-less rows, and
   the pick handler consumes them (the tested code is the production path).
   Native 35 tests.
+- 2026-11-30 | collection/sync snapshots | both panes still suffered the
+  layout-stretch problem: tall Play/Back buttons in the collection header and
+  half-pane Candidates/Use-local-copy buttons in sync review. Their headers and
+  rows are now absolutely placed (fixed 30 px actions, right-aligned), and the
+  edit-metadata dialog no longer repeats its title as body text. Re-rendered to
+  confirm.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

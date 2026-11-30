@@ -701,9 +701,11 @@ export component MainWindow inherits Window {
                         padding-right: 28px;
                         padding-top: 20px;
                         spacing: 10px;
-                        HorizontalLayout {
-                            spacing: 14px;
+                        Rectangle {
+                            height: 120px;
                             Rectangle {
+                                x: 0;
+                                y: 0;
                                 width: 120px;
                                 height: 120px;
                                 border-radius: 6px;
@@ -715,16 +717,13 @@ export component MainWindow inherits Window {
                                     image-fit: cover;
                                 }
                             }
-                            VerticalLayout {
-                                alignment: center;
-                                Text { text: root.collection-kind; color: #b3b3b3; font-size: 11px; }
-                                Text { text: root.collection-title; color: #ffffff; font-size: 24px; font-weight: 700; overflow: elide; }
-                                Text { text: root.collection-subtitle; color: #b3b3b3; font-size: 12px; }
-                            }
-                            Rectangle { horizontal-stretch: 1; }
-                            Button { text: "Play"; clicked => { root.play-collection(0); } }
-                            Button { text: "Back"; clicked => { root.route = "library"; } }
+                            Text { x: 134px; y: 26px; height: 16px; text: root.collection-kind; color: #b3b3b3; font-size: 11px; vertical-alignment: center; }
+                            Text { x: 134px; y: 44px; height: 34px; width: parent.width - 300px; text: root.collection-title; color: #ffffff; font-size: 24px; font-weight: 700; vertical-alignment: center; overflow: elide; }
+                            Text { x: 134px; y: 82px; height: 16px; text: root.collection-subtitle; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
+                            Button { x: parent.width - 156px; y: 45px; width: 70px; height: 30px; text: "Play"; clicked => { root.play-collection(0); } }
+                            Button { x: parent.width - 78px; y: 45px; width: 70px; height: 30px; text: "Back"; clicked => { root.route = "library"; } }
                         }
+
                         ListView {
                             for row[i] in root.collection-rows : Rectangle {
                                 height: 48px;
@@ -1078,45 +1077,43 @@ export component MainWindow inherits Window {
                         padding-right: 28px;
                         padding-top: 20px;
                         spacing: 8px;
-                        HorizontalLayout {
-                            spacing: 12px;
-                            Text { text: "Sync review"; color: #ffffff; font-size: 20px; font-weight: 700; }
-                            Text { text: root.sync-status; color: #b3b3b3; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
-                            Button { text: "Refresh"; clicked => { root.refresh-sync(); } }
+                        Rectangle {
+                            height: 52px;
+                            Text { x: 0; y: 2px; height: 26px; text: "Sync review"; color: #ffffff; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                            Text { x: 0; y: 30px; height: 16px; text: root.sync-status; color: #b3b3b3; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                            Button { x: parent.width - 100px; y: 11px; width: 100px; height: 30px; text: "Refresh"; clicked => { root.refresh-sync(); } }
                         }
                         ListView {
+                            height: 170px;
                             for playlist in root.sync-playlists : Rectangle {
                                 height: 44px;
-                                HorizontalLayout {
-                                    padding-left: 8px;
-                                    spacing: 10px;
-                                    Text { text: playlist.name; color: #ffffff; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                                    Text { text: "\{playlist.unresolved} unresolved"; color: #b3b3b3; font-size: 11px; vertical-alignment: center; }
-                                    Button { text: "Open"; clicked => { root.open-sync-issues(playlist.id); } }
-                                }
+                                Text { x: 8px; y: 12px; height: 20px; width: parent.width - 220px; text: playlist.name; color: #ffffff; font-size: 13px; vertical-alignment: center; overflow: elide; }
+                                Text { x: parent.width - 204px; y: 12px; height: 20px; width: 110px; text: "\{playlist.unresolved} unresolved"; color: #b3b3b3; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; }
+                                Button { x: parent.width - 86px; y: 7px; width: 78px; height: 30px; text: "Open"; clicked => { root.open-sync-issues(playlist.id); } }
                             }
                         }
                         Text { text: "Issues"; color: #b3b3b3; font-size: 12px; font-weight: 700; }
                         ListView {
+                            height: 200px;
                             for issue in root.sync-issues : Rectangle {
                                 height: 44px;
-                                HorizontalLayout {
-                                    padding-left: 8px;
-                                    spacing: 10px;
-                                    VerticalLayout {
-                                        alignment: center;
-                                        spacing: 1px;
-                                        Text { text: issue.title; color: #ffffff; font-size: 12px; overflow: elide; }
-                                        Text { text: issue.detail; color: #b3b3b3; font-size: 10px; overflow: elide; }
-                                    }
-                                    Button {
-                                        text: "Candidates";
-                                        clicked => { root.find-sync-candidates(issue.playlist, issue.video); }
-                                    }
-                                    if issue.can-resolve : Button {
-                                        text: "Use local copy";
-                                        clicked => { root.resolve-sync-issue(issue.playlist, issue.video); }
-                                    }
+                                Text { x: 8px; y: 8px; height: 18px; width: parent.width - 280px; text: issue.title; color: #ffffff; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                                Text { x: 8px; y: 26px; height: 14px; width: parent.width - 280px; text: issue.detail; color: #b3b3b3; font-size: 10px; vertical-alignment: center; overflow: elide; }
+                                Button {
+                                    x: parent.width - 264px;
+                                    y: 7px;
+                                    width: 118px;
+                                    height: 30px;
+                                    text: "Candidates";
+                                    clicked => { root.find-sync-candidates(issue.playlist, issue.video); }
+                                }
+                                if issue.can-resolve : Button {
+                                    x: parent.width - 138px;
+                                    y: 7px;
+                                    width: 130px;
+                                    height: 30px;
+                                    text: "Use local copy";
+                                    clicked => { root.resolve-sync-issue(issue.playlist, issue.video); }
                                 }
                             }
                         }
@@ -1764,9 +1761,10 @@ export component MainWindow inherits Window {
                             clicked => { root.set-playlist-url(root.dialog-detail, root.name-input); root.dialog = ""; }
                         }
                         if root.dialog == "edit-track" : Text {
-                            text: "Edit metadata";
+                            text: "Saving renames the file to match the new tags.";
                             color: #b3b3b3;
                             font-size: 12px;
+                            wrap: word-wrap;
                         }
                         if root.dialog == "edit-track" : LineEdit {
                             text <=> root.edit-artist;
