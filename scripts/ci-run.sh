@@ -9,12 +9,24 @@ log="$(mktemp)"
 status=${PIPESTATUS[0]}
 if [ "$status" -ne 0 ]; then
   echo "::error::step failed: $*"
-  grep -m 4 -E '^(error(\[|:)|error:)' "$log" | while IFS= read -r line; do
-    printf '::error::%s\n' "$line"
-  done
-  tail -n 8 "$log" | while IFS= read -r line; do
-    printf '::error::%s\n' "$line"
-  done
+  python3 - "$log" <<'PY'
+import re
+import sys
+
+text = re.sub(r"\x1b\[[0-9;]*m", "", open(sys.argv[1], errors="replace").read())
+lines = text.splitlines()
+emitted = 0
+for index, line in enumerate(lines):
+    if emitted >= 6:
+        break
+    if re.match(r"^error(\[|:|\s)", line):
+        emitted += 1
+        print(f"::error::{line}")
+        for following in lines[index + 1:index + 8]:
+            if re.match(r"^error(\[|:|\s)", following):
+                break
+            print(f"::error::{following}")
+PY
 fi
 rm -f "$log"
 exit "$status"
