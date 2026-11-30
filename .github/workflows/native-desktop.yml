@@ -99,8 +99,16 @@ jobs:
       - name: Build native release binary
         shell: bash
         run: ./scripts/ci-run.sh cargo build --release --manifest-path apps/luno-native/Cargo.toml
+      - name: Build native download helper
+        shell: bash
+        run: ./scripts/ci-run.sh cargo build --release --manifest-path crates/luno-download-helper/Cargo.toml
+      # The artifact is the shell plus its download helper. Managed media
+      # binaries (ffmpeg/ffprobe/yt-dlp/worker) are pinned per platform and are
+      # NOT included until their manifests are provisioned.
       - uses: actions/upload-artifact@v4
         with:
           name: luno-native-${{ matrix.os }}
-          path: apps/luno-native/target/release/luno-native*
+          path: |
+            apps/luno-native/target/release/luno-native*
+            crates/luno-download-helper/target/release/luno-download-helper*
           if-no-files-found: error

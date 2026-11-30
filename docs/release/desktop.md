@@ -157,7 +157,9 @@ refuses to copy the pinned macOS binaries onto another platform: per-platform
 managed binaries are not provisioned yet (`release/desktop-binaries.json` pins
 macOS), so Windows/Linux downloads and previews stay unavailable in those
 layouts until P5.4 provisions and verifies them. MSI/deb/AppImage packaging is
-likewise pending; CI uploads the raw release binaries from the matrix today.
+likewise pending; CI uploads the release shell **and** its native download helper per platform
+(`luno-native-<os>` artifacts); managed media binaries stay out until their
+per-platform manifests are provisioned.
 
 Build with Node 26 or newer (the `.node-version` floor) and Rust stable using
 `npm run tauri -- build --bundles app,dmg`. Verify the application inside the
