@@ -759,6 +759,15 @@ Format: `date | item | evidence`. Append only.
   strip fitting at 1180 px; standard widgets follow the system scheme, so
   snapshots show light buttons while the app follows the dark system theme.
   CI 9/9 green on 585da0ea.
+- 2026-11-30 | platform media policy | the status-aware transport mapping moved
+  to a platform-neutral `AppState::media_playback_command` /
+  `handle_media_command` (macOS `handle_media_key` now delegates), with a test
+  matrix covering Toggle/Play/Pause/Next/Previous/Stop against
+  Playing/Paused/Stopped. This is what SMTC and MPRIS will call.
+  MPRIS finding: `mpris-server`'s ready-made `Player` has no runtime setters
+  for metadata/playback status after `build()` (only `set_position`), so a
+  real implementation must use the manual `Server` + `PlayerInterface` route
+  with dynamic state; recorded before writing unverifiable async code.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.

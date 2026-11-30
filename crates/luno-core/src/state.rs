@@ -2638,6 +2638,38 @@ exit 1
     }
 
     #[test]
+    fn media_commands_follow_the_playback_status() {
+        use crate::contracts::{events::Command, types::PlaybackStatus};
+        use crate::platform::media_session::MediaCommand;
+        let track = || Some(TrackId("t1".into()));
+        assert!(matches!(
+            AppState::media_playback_command(MediaCommand::Toggle, PlaybackStatus::Playing, None),
+            Some(Command::Pause)
+        ));
+        assert!(matches!(
+            AppState::media_playback_command(MediaCommand::Toggle, PlaybackStatus::Paused, None),
+            Some(Command::Resume)
+        ));
+        assert!(matches!(
+            AppState::media_playback_command(MediaCommand::Toggle, PlaybackStatus::Stopped, track()),
+            Some(Command::Play { .. })
+        ));
+        assert!(AppState::media_playback_command(MediaCommand::Toggle, PlaybackStatus::Stopped, None).is_none());
+        assert!(AppState::media_playback_command(MediaCommand::Play, PlaybackStatus::Playing, None).is_none());
+        assert!(AppState::media_playback_command(MediaCommand::Pause, PlaybackStatus::Paused, None).is_none());
+        assert!(matches!(
+            AppState::media_playback_command(MediaCommand::Pause, PlaybackStatus::Playing, None),
+            Some(Command::Pause)
+        ));
+        assert!(matches!(AppState::media_playback_command(MediaCommand::Next, PlaybackStatus::Playing, None), Some(Command::Next)));
+        assert!(matches!(
+            AppState::media_playback_command(MediaCommand::Previous, PlaybackStatus::Paused, None),
+            Some(Command::Previous)
+        ));
+        assert!(matches!(AppState::media_playback_command(MediaCommand::Stop, PlaybackStatus::Playing, None), Some(Command::Pause)));
+    }
+
+    #[test]
     fn event_drain_has_one_consumer_and_requeues_failures() {
         let state = AppState::new(1);
         state.publish(state.event(
@@ -10119,46 +10151,67 @@ fn promotion_error(error: PromotionError) -> ContractError {
     /// resumes a paused one, and starts the current track when stopped.
     /// The Settings ▸ Playback "media keys" switch is honored live.
     #[cfg(target_os = "macos")]
-    pub fn handle_media_key(&self, key: crate::media_keys::MediaKey) {
+    /// Maps a platform transport command to the engine's status-aware playback
+    /// command. Pure, so the policy is testable without OS hooks.
+    pub(crate) fn media_playback_command(
+        command: crate::platform::media_session::MediaCommand,
+        status: crate::contracts::types::PlaybackStatus,
+        current: Option<TrackId>,
+    ) -> Option<crate::contracts::events::Command> {
         use crate::contracts::{events::Command, types::PlaybackStatus};
+        use crate::platform::media_session::MediaCommand;
+        match command {
+            MediaCommand::Toggle => match status {
+                PlaybackStatus::Playing => Some(Command::Pause),
+                PlaybackStatus::Paused => Some(Command::Resume),
+                _ => current.map(|track_id| Command::Play { track_id }),
+            },
+            MediaCommand::Play => match status {
+                PlaybackStatus::Playing => None,
+                PlaybackStatus::Paused => Some(Command::Resume),
+                _ => current.map(|track_id| Command::Play { track_id }),
+            },
+            MediaCommand::Pause => (status == PlaybackStatus::Playing).then_some(Command::Pause),
+            MediaCommand::Next => Some(Command::Next),
+            MediaCommand::Previous => Some(Command::Previous),
+            // The engine pauses rather than unloads; Stop is the closest.
+            MediaCommand::Stop => Some(Command::Pause),
+        }
+    }
+
+    /// Platform-neutral transport handler used by SMTC/MPRIS and the macOS
+    /// bridge. Honors the Settings ▸ media-keys switch.
+    pub fn handle_media_command(&self, command: crate::platform::media_session::MediaCommand) {
         if !self.media_keys_enabled.load(Ordering::Acquire) {
             return;
         }
-        static MEDIA_KEY_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let status = *self.playback_status.lock().unwrap_or_else(|e| e.into_inner());
         let current = self.playback.lock().unwrap_or_else(|e| e.into_inner()).current().cloned();
-        let command = match key {
-            MediaKey::Toggle => match status {
-                PlaybackStatus::Playing => Command::Pause,
-                PlaybackStatus::Paused => Command::Resume,
-                _ => match current {
-                    Some(track_id) => Command::Play { track_id },
-                    None => return,
-                },
-            },
-            MediaKey::Play => match status {
-                PlaybackStatus::Playing => return,
-                PlaybackStatus::Paused => Command::Resume,
-                _ => match current {
-                    Some(track_id) => Command::Play { track_id },
-                    None => return,
-                },
-            },
-            MediaKey::Pause => {
-                if status == PlaybackStatus::Playing { Command::Pause } else { return; }
-            }
-            MediaKey::Next => Command::Next,
-            MediaKey::Previous => Command::Previous,
-        };
+        let Some(command) = Self::media_playback_command(command, status, current) else { return };
+        static MEDIA_KEY_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let seq = MEDIA_KEY_SEQ.fetch_add(1, Ordering::Relaxed);
         let envelope = crate::contracts::events::CommandEnvelope {
             version: 1,
-            request_id: format!("media-key-{}-{seq}", std::process::id()),
+            request_id: format!("media-command-{}-{seq}", std::process::id()),
             command,
         };
         if let Err(error) = self.dispatch(envelope) {
-            eprintln!("[luno-media] key dispatch failed: {error:?}");
+            eprintln!("[luno-media] command dispatch failed: {error:?}");
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn handle_media_key(&self, key: crate::media_keys::MediaKey) {
+        use crate::media_keys::MediaKey;
+        use crate::platform::media_session::MediaCommand;
+        let command = match key {
+            MediaKey::Play => MediaCommand::Play,
+            MediaKey::Pause => MediaCommand::Pause,
+            MediaKey::Toggle => MediaCommand::Toggle,
+            MediaKey::Next => MediaCommand::Next,
+            MediaKey::Previous => MediaCommand::Previous,
+        };
+        self.handle_media_command(command);
     }
 
     #[cfg(target_os = "macos")]
