@@ -2436,10 +2436,26 @@ fn main() -> Result<(), slint::PlatformError> {
                                 }
                                 _ => {
                                     // Staged (or upgraded in place): remember the
-                                    // file; the playback pump starts/stops the
-                                    // decoder so it follows audio.
+                                    // file, clear the staging status, and start the
+                                    // decoder now when audio is already playing. It
+                                    // used to wait for the next playback snapshot,
+                                    // which left "Downloading video… 99%" over a
+                                    // black pane when the ready event was the last
+                                    // one to arrive.
                                     if let Some(path) = &video.staged_path {
                                         *video_path.borrow_mut() = Some(path.clone());
+                                        ui.set_video_status("Video".into());
+                                        if ui.get_playing() && !video_playing.get() {
+                                            start_video_decoder(
+                                                &video_source,
+                                                &video_path,
+                                                &video_start_ms,
+                                                &video_started_at,
+                                                &ui,
+                                                path,
+                                                last_audible_ms.get(),
+                                            );
+                                        }
                                     }
                                 }
                             }
