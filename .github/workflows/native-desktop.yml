@@ -3,6 +3,9 @@ name: Native Desktop
 # Cross-platform gate for the Rust engine and the Slint shell. The native app
 # has no Node/WebView dependency: these jobs are the authority for the
 # "macOS + Windows + Linux from one codebase" acceptance criterion.
+#
+# Every command goes through scripts/ci-run.sh so a failure republishes its
+# tail as public check annotations (job logs need admin rights).
 
 on:
   push:
@@ -40,18 +43,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev pkg-config
-      # The engine's test suite drives POSIX shell fixtures (stub yt-dlp/ffmpeg,
-      # file permissions), so Windows gets a compile gate until those fixtures
-      # are ported (tracked as P5.2).
-      - name: Engine tests
+      - name: Engine tests (macOS/Linux)
         if: runner.os != 'Windows'
-        run: cargo test --manifest-path crates/luno-core/Cargo.toml
+        shell: bash
+        run: ./scripts/ci-run.sh cargo test --manifest-path crates/luno-core/Cargo.toml
       - name: Engine build (Windows compile gate)
         if: runner.os == 'Windows'
-        run: cargo build --release --manifest-path crates/luno-core/Cargo.toml
-      - name: Download helper contract tests
+        shell: bash
+        run: ./scripts/ci-run.sh cargo build --release --manifest-path crates/luno-core/Cargo.toml
+      - name: Download helper tests (macOS/Linux)
         if: runner.os != 'Windows'
-        run: cargo test --manifest-path crates/luno-download-helper/Cargo.toml
+        shell: bash
+        run: ./scripts/ci-run.sh cargo test --manifest-path crates/luno-download-helper/Cargo.toml
 
   native:
     name: Native shell (${{ matrix.os }})
@@ -67,14 +70,15 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          # ALSA headers are required by cpal's Linux host; the rest by winit/Slint.
           sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev libgl1-mesa-dev
-      - name: Native shell tests (headless)
+      - name: Native shell tests (macOS/Linux)
         if: runner.os != 'Windows'
-        run: cargo test --manifest-path apps/luno-native/Cargo.toml
+        shell: bash
+        run: ./scripts/ci-run.sh cargo test --manifest-path apps/luno-native/Cargo.toml
       - name: Native shell build (Windows compile gate)
         if: runner.os == 'Windows'
-        run: cargo build --release --manifest-path apps/luno-native/Cargo.toml
+        shell: bash
+        run: ./scripts/ci-run.sh cargo build --release --manifest-path apps/luno-native/Cargo.toml
 
   artifact:
     name: Release artifact (${{ matrix.os }})
@@ -92,7 +96,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev libgl1-mesa-dev
       - name: Build native release binary
-        run: cargo build --release --manifest-path apps/luno-native/Cargo.toml
+        shell: bash
+        run: ./scripts/ci-run.sh cargo build --release --manifest-path apps/luno-native/Cargo.toml
       - uses: actions/upload-artifact@v4
         with:
           name: luno-native-${{ matrix.os }}
