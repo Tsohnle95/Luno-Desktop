@@ -802,6 +802,12 @@ Format: `date | item | evidence`. Append only.
   Download/Cancel/Retry buttons are width-bounded. Settings and the queue render
   cleanly. Removing the wrapper's min sizes also fixed a Slint build error
   (height + min-height cannot coexist).
+- 2026-11-30 | discover/artwork snapshots | the route snapshots showed layout
+  stretch bloating Discover's Play/Save to half the pane and misaligning the
+  artwork actions. Both panes now place text and actions absolutely (title left,
+  score/actions right, fixed 30 px buttons), and the artwork header is a
+  title/status block with a right-aligned Scan button. Verified by re-rendering
+  both routes; transfer and settings were already clean.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
