@@ -80,6 +80,20 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: ./scripts/ci-run.sh cargo build --release --manifest-path apps/luno-native/Cargo.toml
+      - name: Render UI snapshots (software renderer)
+        shell: bash
+        run: |
+          ./scripts/ci-run.sh cargo run --quiet --manifest-path apps/luno-native/Cargo.toml --bin render_ui -- ui-library.png library
+          ./scripts/ci-run.sh cargo run --quiet --manifest-path apps/luno-native/Cargo.toml --bin render_ui -- ui-playing.png playing
+          ./scripts/ci-run.sh cargo run --quiet --manifest-path apps/luno-native/Cargo.toml --bin render_ui -- ui-discover.png discover
+          ./scripts/ci-run.sh cargo run --quiet --manifest-path apps/luno-native/Cargo.toml --bin render_ui -- ui-download.png download
+          ./scripts/ci-run.sh cargo run --quiet --manifest-path apps/luno-native/Cargo.toml --bin render_ui -- ui-settings.png settings
+          ./scripts/ci-run.sh cargo run --quiet --manifest-path apps/luno-native/Cargo.toml --bin render_ui -- ui-song.png song
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luno-ui-snapshots-${{ matrix.os }}
+          path: ui-*.png
+          if-no-files-found: error
 
   artifact:
     name: Release artifact (${{ matrix.os }})

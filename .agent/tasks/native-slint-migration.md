@@ -822,6 +822,12 @@ Format: `date | item | evidence`. Append only.
   progress track (green fill at 42%), right-aligned controls and the queue panel
   highlight. The video pane renders a letterboxed frame, status and fullscreen
   button.
+- 2026-11-30 | bundle re-verification + CI snapshots | rebuilt the dev bundle
+  after all UI changes and re-ran the bundled probes: download 11,087,385 bytes
+  + rescan, previews prepared=2, video staged + 518,400-byte frame, 43.9 MB
+  headless RSS. The CI native job now renders six UI snapshots with the software
+  renderer and uploads them as `luno-ui-snapshots-<os>` artifacts, so layout is
+  reviewable straight from a run.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
