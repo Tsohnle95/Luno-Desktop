@@ -1619,6 +1619,31 @@ fn main() -> Result<(), slint::PlatformError> {
             app::transport(&state, Command::ToggleFavorite { track_id: track });
         });
     }
+    // Accent preference persists in a tiny sidecar (the web uses localStorage).
+    {
+        let home = home.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_accent_changed(move |orange| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.global::<AccentColors>().set_orange(orange);
+            if let Some(home) = &home {
+                let path = home.join(".luno_accent");
+                let value = if orange { "orange" } else { "green" };
+                if let Err(error) = std::fs::write(&path, value) {
+                    eprintln!("[luno-native] accent persistence failed: {error}");
+                }
+            }
+        });
+    }
+    {
+        let home = home.clone();
+        let orange = home
+            .as_ref()
+            .and_then(|home| std::fs::read_to_string(home.join(".luno_accent")).ok())
+            .map(|value| value.trim() != "green")
+            .unwrap_or(true);
+        ui.global::<AccentColors>().set_orange(orange);
+    }
     {
         let state = state.clone();
         ui.on_set_volume(move |volume| {

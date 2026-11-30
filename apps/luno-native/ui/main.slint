@@ -817,6 +817,7 @@ export component MainWindow inherits Window {
     callback toggle-shuffle();
     callback cycle-repeat();
     callback toggle-current-favorite();
+    callback accent-changed(bool);
 
     Rectangle {
         width: 100%;
@@ -1911,8 +1912,8 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             spacing: 10px;
                             Text { text: "Accent"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
-                            Chip { label: "Green"; pressed: !AccentColors.orange; clicked => { AccentColors.orange = false; } }
-                            Chip { label: "Orange"; pressed: AccentColors.orange; clicked => { AccentColors.orange = true; } }
+                            Chip { label: "Green"; pressed: !AccentColors.orange; clicked => { AccentColors.orange = false; root.accent-changed(false); } }
+                            Chip { label: "Orange"; pressed: AccentColors.orange; clicked => { AccentColors.orange = true; root.accent-changed(true); } }
                         }
                         HorizontalLayout {
                             spacing: 10px;
