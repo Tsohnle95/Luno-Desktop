@@ -2510,6 +2510,17 @@ fn main() -> Result<(), slint::PlatformError> {
                         playlist_model.set_vec(playlist_rows(library));
                         let scope = current_scope.borrow().clone();
                         *context.borrow_mut() = refresh_visible(&ui, library, &scope, &search.borrow(), sort.get(), &model_handle);
+                        // Warm the bounded artwork byte cache off the UI thread so
+                        // the first scroll through a fresh library does not decode
+                        // covers synchronously per row.
+                        let warm_state = state.clone();
+                        let warm_ids: Vec<TrackId> = context.borrow().iter().take(150).cloned().collect();
+                        std::thread::spawn(move || {
+                            for id in warm_ids {
+                                let _ = warm_state
+                                    .track_artwork_image(&id.0, luno_core::library::artwork::ROW_ARTWORK_DIM);
+                            }
+                        });
                     }
                     _ => {}
                 }
