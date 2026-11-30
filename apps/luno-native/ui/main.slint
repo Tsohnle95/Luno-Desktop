@@ -620,6 +620,7 @@ component SectionHead inherits Rectangle {
 
 component PillButton inherits Rectangle {
     in property <string> label;
+    in property <string> text: "";
     in property <bool> accent: false;
     in property <bool> enabled: true;
     callback clicked();
@@ -631,7 +632,7 @@ component PillButton inherits Rectangle {
     width: pill-label.preferred-width + 28px;
     hover := TouchArea { clicked => { if root.enabled { root.clicked(); } } }
     pill-label := Text {
-        text: root.label;
+        text: root.text != "" ? root.text : root.label;
         color: !root.enabled ? #535353 : (root.accent ? #000000 : #ffffff);
         font-size: 12px;
         horizontal-alignment: center;
@@ -1126,8 +1127,8 @@ export component MainWindow inherits Window {
                             Text { x: 134px; y: 26px; height: 16px; text: root.collection-kind; color: #b3b3b3; font-size: 11px; vertical-alignment: center; }
                             Text { x: 134px; y: 44px; height: 34px; width: parent.width - 300px; text: root.collection-title; color: #ffffff; font-size: 24px; font-weight: 700; vertical-alignment: center; overflow: elide; }
                             Text { x: 134px; y: 82px; height: 16px; text: root.collection-subtitle; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
-                            Button { x: parent.width - 156px; y: 45px; width: 70px; height: 30px; text: "Play"; clicked => { root.play-collection(0); } }
-                            Button { x: parent.width - 78px; y: 45px; width: 70px; height: 30px; text: "Back"; clicked => { root.route = "library"; } }
+                            PillButton { x: parent.width - 156px; y: 45px; width: 70px; height: 30px; text: "Play"; clicked => { root.play-collection(0); } }
+                            PillButton { x: parent.width - 78px; y: 45px; width: 70px; height: 30px; text: "Back"; clicked => { root.route = "library"; } }
                         }
 
                         ListView {
@@ -1166,7 +1167,7 @@ export component MainWindow inherits Window {
                             font-size: 13px;
                             horizontal-alignment: center;
                         }
-                        Button { text: "Open Settings"; clicked => { root.route = "settings"; } }
+                        PillButton { text: "Open Settings"; clicked => { root.route = "settings"; } }
                     }
                 }
 
@@ -1593,12 +1594,12 @@ export component MainWindow inherits Window {
                                             background: AccentColors.base;
                                         }
                                     }
-                                    if job.retryable : Button {
+                                    if job.retryable : PillButton {
                                         text: "Retry";
                                         width: 80px;
                                         clicked => { root.retry-job(job.id); }
                                     }
-                                    if !job.terminal : Button {
+                                    if !job.terminal : PillButton {
                                         text: "Cancel";
                                         width: 84px;
                                         clicked => { root.cancel-job(job.id); }
@@ -1621,7 +1622,7 @@ export component MainWindow inherits Window {
                             height: 52px;
                             Text { x: 0; y: 2px; height: 26px; text: "Sync review"; color: #ffffff; font-size: 28px; font-weight: 800; vertical-alignment: center; }
                             Text { x: 0; y: 30px; height: 16px; text: root.sync-status; color: #b3b3b3; font-size: 12px; vertical-alignment: center; overflow: elide; }
-                            Button { x: parent.width - 100px; y: 11px; width: 100px; height: 30px; text: "Refresh"; clicked => { root.refresh-sync(); } }
+                            PillButton { x: parent.width - 100px; y: 11px; width: 100px; height: 30px; text: "Refresh"; clicked => { root.refresh-sync(); } }
                         }
                         ListView {
                             height: 170px;
@@ -1629,7 +1630,7 @@ export component MainWindow inherits Window {
                                 height: 44px;
                                 Text { x: 8px; y: 12px; height: 20px; width: parent.width - 220px; text: playlist.name; color: #ffffff; font-size: 13px; vertical-alignment: center; overflow: elide; }
                                 Text { x: parent.width - 204px; y: 12px; height: 20px; width: 110px; text: "\{playlist.unresolved} unresolved"; color: #b3b3b3; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; }
-                                Button { x: parent.width - 86px; y: 7px; width: 78px; height: 30px; text: "Open"; clicked => { root.open-sync-issues(playlist.id); } }
+                                PillButton { x: parent.width - 86px; y: 7px; width: 78px; height: 30px; text: "Open"; clicked => { root.open-sync-issues(playlist.id); } }
                             }
                         }
                         Text { text: "Issues"; color: #b3b3b3; font-size: 12px; font-weight: 700; }
@@ -1639,7 +1640,7 @@ export component MainWindow inherits Window {
                                 height: 44px;
                                 Text { x: 8px; y: 8px; height: 18px; width: parent.width - 280px; text: issue.title; color: #ffffff; font-size: 12px; vertical-alignment: center; overflow: elide; }
                                 Text { x: 8px; y: 26px; height: 14px; width: parent.width - 280px; text: issue.detail; color: #b3b3b3; font-size: 10px; vertical-alignment: center; overflow: elide; }
-                                Button {
+                                PillButton {
                                     x: parent.width - 264px;
                                     y: 7px;
                                     width: 118px;
@@ -1647,7 +1648,7 @@ export component MainWindow inherits Window {
                                     text: "Candidates";
                                     clicked => { root.find-sync-candidates(issue.playlist, issue.video); }
                                 }
-                                if issue.can-resolve : Button {
+                                if issue.can-resolve : PillButton {
                                     x: parent.width - 138px;
                                     y: 7px;
                                     width: 130px;
@@ -1672,7 +1673,7 @@ export component MainWindow inherits Window {
                             height: 52px;
                             Text { x: 0; y: 2px; height: 26px; text: "Artwork"; color: #ffffff; font-size: 28px; font-weight: 800; vertical-alignment: center; }
                             Text { x: 0; y: 30px; height: 16px; text: root.art-status; color: #b3b3b3; font-size: 12px; vertical-alignment: center; overflow: elide; }
-                            Button {
+                            PillButton {
                                 x: parent.width - 168px;
                                 y: 11px;
                                 width: 168px;
@@ -1707,7 +1708,7 @@ export component MainWindow inherits Window {
                                     vertical-alignment: center;
                                     overflow: elide;
                                 }
-                                Button {
+                                PillButton {
                                     x: parent.width - 104px;
                                     y: 7px;
                                     width: 96px;
@@ -1733,7 +1734,7 @@ export component MainWindow inherits Window {
                                     vertical-alignment: center;
                                     overflow: elide;
                                 }
-                                Button {
+                                PillButton {
                                     x: parent.width - 92px;
                                     y: 5px;
                                     width: 84px;
@@ -1763,7 +1764,7 @@ export component MainWindow inherits Window {
                                 font-weight: 800;
                                 horizontal-stretch: 1;
                             }
-                            Button { text: "Clear"; clicked => { root.clear-errors(); } }
+                            PillButton { text: "Clear"; clicked => { root.clear-errors(); } }
                         }
                         ListView {
                             for entry in root.errors : Rectangle {
@@ -1820,9 +1821,9 @@ export component MainWindow inherits Window {
                                 text <=> root.transfer-destination;
                                 placeholder: "Destination folder (inside the music root)";
                             }
-                            Button { text: "Export"; clicked => { root.transfer-export(); } }
-                            Button { text: "Preview"; clicked => { root.transfer-preview(); } }
-                            Button { text: "Apply"; clicked => { root.transfer-apply(); } }
+                            PillButton { text: "Export"; clicked => { root.transfer-export(); } }
+                            PillButton { text: "Preview"; clicked => { root.transfer-preview(); } }
+                            PillButton { text: "Apply"; clicked => { root.transfer-apply(); } }
                         }
                         Text {
                             text: root.transfer-status;
@@ -1941,7 +1942,7 @@ export component MainWindow inherits Window {
                         x: 12px;
                         y: 10px;
                     }
-                    Button {
+                    PillButton {
                         text: "Fullscreen";
                         x: 12px;
                         y: 180px;
@@ -2151,15 +2152,15 @@ export component MainWindow inherits Window {
                             color: #b3b3b3;
                             font-size: 11px;
                         }
-                        Button {
+                        PillButton {
                             text: "Play next";
                             clicked => { root.menu-action("next", root.menu-track); root.menu-track = ""; }
                         }
-                        Button {
+                        PillButton {
                             text: "Add to queue";
                             clicked => { root.menu-action("queue", root.menu-track); root.menu-track = ""; }
                         }
-                        Button {
+                        PillButton {
                             text: "Add to playlist…";
                             clicked => {
                                 root.dialog = "add";
@@ -2168,27 +2169,27 @@ export component MainWindow inherits Window {
                                 root.menu-track = "";
                             }
                         }
-                        Button {
+                        PillButton {
                             text: "Song page";
                             clicked => { root.open-song(root.menu-track); root.menu-track = ""; }
                         }
-                        Button {
+                        PillButton {
                             text: "Edit metadata…";
                             clicked => { root.menu-action("edit", root.menu-track); root.menu-track = ""; }
                         }
-                        Button {
+                        PillButton {
                             text: "Delete track…";
                             clicked => { root.menu-action("delete", root.menu-track); root.menu-track = ""; }
                         }
-                        if root.menu-artist != "" : Button {
+                        if root.menu-artist != "" : PillButton {
                             text: "Go to artist";
                             clicked => { root.open-collection("artist", root.menu-artist); root.menu-track = ""; }
                         }
-                        if root.menu-album != "" : Button {
+                        if root.menu-album != "" : PillButton {
                             text: "Go to album";
                             clicked => { root.open-collection("album", root.menu-album); root.menu-track = ""; }
                         }
-                        Button {
+                        PillButton {
                             text: "Cancel";
                             clicked => { root.menu-track = ""; }
                         }
@@ -2211,7 +2212,7 @@ export component MainWindow inherits Window {
             height: 100%;
             image-fit: contain;
         }
-        Button {
+        PillButton {
             text: "Exit fullscreen";
             x: 20px;
             y: 20px;
@@ -2266,7 +2267,7 @@ export component MainWindow inherits Window {
                                 placeholder: "Playlist name";
                             }
                         }
-                        if root.dialog == "create" : Button {
+                        if root.dialog == "create" : PillButton {
                             text: "Create";
                             clicked => { root.submit-name(root.name-input); root.dialog = ""; }
                         }
@@ -2302,7 +2303,7 @@ export component MainWindow inherits Window {
                                 Text { text: file; color: #ffffff; font-size: 11px; vertical-alignment: center; overflow: elide; }
                             }
                         }
-                        if root.dialog == "delete-playlist" : Button {
+                        if root.dialog == "delete-playlist" : PillButton {
                             text: "Delete playlist anyway";
                             clicked => { root.confirm-delete-playlist(); }
                         }
@@ -2318,14 +2319,14 @@ export component MainWindow inherits Window {
                                 HorizontalLayout {
                                     spacing: 8px;
                                     Text { text: candidate.label; color: #ffffff; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                                    Button {
+                                    PillButton {
                                         text: "Use this";
                                         clicked => { root.select-sync-source(candidate.playlist, candidate.video, candidate.source); }
                                     }
                                 }
                             }
                         }
-                        if root.dialog == "sync-candidates" : Button {
+                        if root.dialog == "sync-candidates" : PillButton {
                             text: "Cancel";
                             clicked => { root.dialog = ""; }
                         }
@@ -2341,7 +2342,7 @@ export component MainWindow inherits Window {
                                 Text { text: entry; color: #ffffff; font-size: 11px; vertical-alignment: center; overflow: elide; }
                             }
                         }
-                        if root.dialog == "sync-log" : Button {
+                        if root.dialog == "sync-log" : PillButton {
                             text: "Close";
                             clicked => { root.dialog = ""; }
                         }
@@ -2355,7 +2356,7 @@ export component MainWindow inherits Window {
                             text <=> root.name-input;
                             placeholder: "https://www.youtube.com/playlist?list=…";
                         }
-                        if root.dialog == "playlist-url" : Button {
+                        if root.dialog == "playlist-url" : PillButton {
                             text: "Save URL";
                             clicked => { root.set-playlist-url(root.dialog-detail, root.name-input); root.dialog = ""; }
                         }
@@ -2382,19 +2383,19 @@ export component MainWindow inherits Window {
                             label: "Delete anyway";
                             clicked => { root.confirm-delete-track(); }
                         }
-                        if root.dialog == "delete" : Button {
+                        if root.dialog == "delete" : PillButton {
                             text: "Delete playlist";
                             clicked => { root.confirm-delete(root.dialog-target); root.dialog = ""; }
                         }
-                        if root.dialog == "delete" : Button {
+                        if root.dialog == "delete" : PillButton {
                             text: "Set playlist URL…";
                             clicked => { root.dialog = "playlist-url"; root.dialog-detail = root.dialog-target; root.name-input = ""; }
                         }
-                        if root.dialog == "delete" : Button {
+                        if root.dialog == "delete" : PillButton {
                             text: "Sync log";
                             clicked => { root.open-sync-log(root.dialog-target); root.dialog = ""; }
                         }
-                        if root.dialog == "delete" : Button {
+                        if root.dialog == "delete" : PillButton {
                             text: "Sync playlist now";
                             clicked => { root.sync-playlist(root.dialog-target); root.dialog = ""; }
                         }

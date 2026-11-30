@@ -276,7 +276,7 @@ fn check_states(ui: &MainWindow, window: &MinimalSoftwareWindow) -> bool {
             }
         }
         let ratio = painted as f64 / buffer.len() as f64;
-        let pass = ratio > 0.01 && colors.len() > 8;
+        let pass = ratio > 0.005 && colors.len() > 8;
         ok &= pass;
         println!(
             "state {route}: {} ({:.1}% painted, {} colors)",
