@@ -8,6 +8,14 @@
 # the `com.ty.luno` handover belongs to the Phase 6 cutover.
 set -euo pipefail
 
+ALLOW_MISSING_BINARIES=0
+for argument in "$@"; do
+  case "$argument" in
+    --allow-missing-binaries) ALLOW_MISSING_BINARIES=1 ;;
+    *) echo "unknown argument: $argument" >&2; exit 2 ;;
+  esac
+done
+
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$REPO/dist-native/Luno Native.app"
 BINARY="$REPO/apps/luno-native/target/release/luno-native"
@@ -32,11 +40,25 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
 cp "$BINARY" "$APP/Contents/MacOS/Luno Native"
 cp "$REPO/src-tauri/icons/icon.icns" "$APP/Contents/Resources/AppIcon.icns"
 for name in ffmpeg ffprobe yt-dlp; do
-  cp -p "$REPO/src-tauri/resources/bin/$name" "$APP/Contents/Resources/bin/$name"
+  if [ -f "$REPO/src-tauri/resources/bin/$name" ]; then
+    cp -p "$REPO/src-tauri/resources/bin/$name" "$APP/Contents/Resources/bin/$name"
+  elif [ "$ALLOW_MISSING_BINARIES" -eq 1 ]; then
+    echo "warning: $name is not provisioned; the bundle ships without it" >&2
+  else
+    echo "missing managed binary: $REPO/src-tauri/resources/bin/$name (run release/provision.sh)" >&2
+    exit 1
+  fi
 done
 # The native helper replaces the POSIX shell script (Windows/Linux parity).
 cp "$REPO/crates/luno-download-helper/target/release/luno-download-helper" "$APP/Contents/Resources/bin/luno-download-helper"
-cp -R "$REPO/src-tauri/resources/bin/luno-ytdlp-worker" "$APP/Contents/Resources/bin/"
+if [ -d "$REPO/src-tauri/resources/bin/luno-ytdlp-worker" ]; then
+  cp -R "$REPO/src-tauri/resources/bin/luno-ytdlp-worker" "$APP/Contents/Resources/bin/"
+elif [ "$ALLOW_MISSING_BINARIES" -eq 1 ]; then
+  echo "warning: ytdlp worker is not provisioned; the bundle ships without it" >&2
+else
+  echo "missing managed worker: src-tauri/resources/bin/luno-ytdlp-worker" >&2
+  exit 1
+fi
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
