@@ -1385,19 +1385,41 @@ export component MainWindow inherits Window {
                         Text {
                             text: "Downloads";
                             color: #ffffff;
-                            font-size: 20px;
-                            font-weight: 700;
+                            font-size: 28px;
+                            font-weight: 800;
                         }
                         HorizontalLayout {
                             spacing: 10px;
-                            LineEdit {
+                            Rectangle {
+                                height: 36px;
+                                border-radius: 18px;
+                                background: #1a1a1a;
                                 horizontal-stretch: 1;
-                                text <=> root.download-query;
-                                placeholder-text: "Search a song or paste a link";
-                                edited(text) => { root.download-query = text; }
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 8px;
+                                    SearchMark { }
+                                    Text {
+                                        text: "Search a song or paste a link";
+                                        color: #b3b3b3;
+                                        font-size: 13px;
+                                        vertical-alignment: center;
+                                        visible: root.download-query == "";
+                                    }
+                                    TextInput {
+                                        text <=> root.download-query;
+                                        color: #ffffff;
+                                        font-size: 13px;
+                                        single-line: true;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                }
                             }
-                            Button {
-                                text: "Search";
+                            PillButton {
+                                label: "Search";
+                                accent: true;
                                 clicked => { root.search-downloads(root.download-query); }
                             }
                             Text {
@@ -1431,8 +1453,8 @@ export component MainWindow inherits Window {
                         }
                         HorizontalLayout {
                             spacing: 10px;
-                            Button {
-                                text: "Import CSV → playlist";
+                            PillButton {
+                                label: "Import CSV → playlist";
                                 clicked => {
                                     root.dialog = "csv";
                                     root.dialog-title = "Import CSV";
@@ -1448,8 +1470,8 @@ export component MainWindow inherits Window {
                         }
                         HorizontalLayout {
                             spacing: 10px;
-                            Button {
-                                text: "Queue URLs → playlist";
+                            PillButton {
+                                label: "Queue URLs → playlist";
                                 clicked => {
                                     root.dialog = "urls";
                                     root.dialog-title = "Queue URLs";
@@ -1487,8 +1509,8 @@ export component MainWindow inherits Window {
                                         horizontal-alignment: right;
                                         vertical-alignment: center;
                                     }
-                                    Button {
-                                        text: "Download";
+                                    PillButton {
+                                        label: "Download";
                                         width: 96px;
                                         clicked => {
                                             root.dialog = "download";
