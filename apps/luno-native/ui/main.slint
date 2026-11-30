@@ -15,6 +15,10 @@ export struct ScopeRow {
     id: string,
     name: string,
     count: int,
+    art1: string,
+    art2: string,
+    art3: string,
+    art4: string,
 }
 
 export struct SearchRow {
@@ -463,6 +467,77 @@ component SearchMark inherits Rectangle {
 }
 
 
+component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> pressed: false;
+    callback clicked();
+    height: 30px;
+    border-radius: 15px;
+    background: root.pressed ? #fa8d76 : (hover.has-hover ? #3e3e3e : #282828);
+    hover := TouchArea { clicked => { root.clicked(); } }
+    chip-label := Text {
+        text: root.label;
+        color: root.pressed ? #000000 : #ffffff;
+        font-size: 13px;
+        vertical-alignment: center;
+        x: 14px;
+    }
+    width: self.preferred-width;
+    preferred-width: chip-label.preferred-width + 28px;
+}
+
+component PlaylistCard inherits Rectangle {
+    in property <string> title;
+    in property <int> count: 0;
+    in property <bool> selected: false;
+    in property <image> art1;
+    in property <image> art2;
+    in property <image> art3;
+    in property <image> art4;
+    callback picked();
+    callback menu-picked();
+    height: 56px;
+    border-radius: 6px;
+    background: selected ? #232323 : (hover.has-hover ? #1a1a1a : transparent);
+    hover := TouchArea {
+        clicked => { root.picked(); }
+        double-clicked => { root.picked(); }
+    }
+    Rectangle {
+        x: 6px;
+        y: 4px;
+        width: 48px;
+        height: 48px;
+        border-radius: 4px;
+        background: #282828;
+        clip: true;
+        Image { x: 0; y: 0; width: 24px; height: 24px; source: root.art1; image-fit: cover; }
+        Image { x: 24px; y: 0; width: 24px; height: 24px; source: root.art2; image-fit: cover; }
+        Image { x: 0; y: 24px; width: 24px; height: 24px; source: root.art3; image-fit: cover; }
+        Image { x: 24px; y: 24px; width: 24px; height: 24px; source: root.art4; image-fit: cover; }
+    }
+    VerticalLayout {
+        x: 62px;
+        width: parent.width - 70px;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.title;
+            color: root.selected ? #ffffff : #f2f2f2;
+            font-size: 14px;
+            font-weight: 600;
+            overflow: elide;
+        }
+        Text {
+            text: "\{root.count} songs";
+            color: #b3b3b3;
+            font-size: 12px;
+            overflow: elide;
+        }
+    }
+}
+
+
 export component MainWindow inherits Window {
     title: "Luno";
     preferred-width: 1180px;
@@ -692,35 +767,58 @@ export component MainWindow inherits Window {
         height: parent.height - 56px;
         spacing: 0px;
 
-        // Sidebar
+        // Sidebar: Your Library with playlist cards (web parity).
         Rectangle {
-            width: 232px;
-            background: #000000;
+            width: 240px;
+            background: #121212;
             VerticalLayout {
-                padding-top: 18px;
+                padding-top: 16px;
                 padding-bottom: 12px;
                 padding-left: 10px;
                 padding-right: 10px;
-                spacing: 4px;
-                Rectangle {
-                    height: 30px;
-                    HorizontalLayout {
-                        padding-left: 8px;
-                        Text {
-                            text: "Luno";
-                            color: #1db954;
-                            font-size: 22px;
-                            font-weight: 900;
-                            vertical-alignment: center;
+                spacing: 6px;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 8px;
+                    Text {
+                        text: "Your Library";
+                        color: #ffffff;
+                        font-size: 17px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: "+";
+                        color: #b3b3b3;
+                        font-size: 20px;
+                        vertical-alignment: center;
+                        TouchArea {
+                            clicked => {
+                                root.dialog = "create";
+                                root.dialog-title = "New playlist";
+                                root.name-input = "";
+                            }
                         }
                     }
                 }
-                Rectangle { height: 12px; }
+                HorizontalLayout {
+                    padding-left: 6px;
+                    spacing: 8px;
+                    Chip { label: "Playlists"; pressed: true; }
+                    Chip { label: "Albums"; }
+                }
+                Rectangle { height: 4px; }
                 ListView {
-                    for scope in root.scopes : SidebarEntry {
-                        label: scope.name;
+                    for scope in root.scopes : PlaylistCard {
+                        title: scope.name;
                         count: scope.count;
                         selected: scope.id == root.scope-id;
+                        art1: root.artwork-for(scope.art1);
+                        art2: root.artwork-for(scope.art2);
+                        art3: root.artwork-for(scope.art3);
+                        art4: root.artwork-for(scope.art4);
                         picked => { root.select-scope(scope.id); }
                         menu-picked => {
                             if (scope.id != "all" && scope.id != "favorites") {
@@ -729,15 +827,6 @@ export component MainWindow inherits Window {
                                 root.dialog-title = scope.name;
                             }
                         }
-                    }
-                }
-                Rectangle { height: 8px; }
-                Button {
-                    text: "+ New playlist";
-                    clicked => {
-                        root.dialog = "create";
-                        root.dialog-title = "New playlist";
-                        root.name-input = "";
                     }
                 }
             }

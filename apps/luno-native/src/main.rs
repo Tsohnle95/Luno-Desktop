@@ -2653,18 +2653,29 @@ fn lookup_of(snapshot: &LibrarySnapshot) -> HashMap<String, (String, String)> {
         .collect()
 }
 
+fn scope_row(snapshot: &LibrarySnapshot, entry: app::ScopeEntry) -> ScopeRow {
+    let art = app::scope_sample_ids(snapshot, &entry.id, 4);
+    let art_at = |index: usize| art.get(index).cloned().unwrap_or_default().into();
+    ScopeRow {
+        id: entry.id.into(),
+        name: entry.name.into(),
+        count: entry.count as i32,
+        art1: art_at(0),
+        art2: art_at(1),
+        art3: art_at(2),
+        art4: art_at(3),
+    }
+}
+
 fn scope_rows(snapshot: &LibrarySnapshot) -> Vec<ScopeRow> {
-    app::scopes(snapshot)
-        .into_iter()
-        .map(|entry| ScopeRow { id: entry.id.into(), name: entry.name.into(), count: entry.count as i32 })
-        .collect()
+    app::scopes(snapshot).into_iter().map(|entry| scope_row(snapshot, entry)).collect()
 }
 
 fn playlist_rows(snapshot: &LibrarySnapshot) -> Vec<ScopeRow> {
     app::scopes(snapshot)
         .into_iter()
         .filter(|entry| entry.id != app::ALL_SCOPE && entry.id != app::FAVORITES_SCOPE)
-        .map(|entry| ScopeRow { id: entry.id.into(), name: entry.name.into(), count: entry.count as i32 })
+        .map(|entry| scope_row(snapshot, entry))
         .collect()
 }
 

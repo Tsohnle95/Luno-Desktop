@@ -323,11 +323,11 @@ fn main() {
     ];
     ui.set_tracks(ModelRc::from(Rc::new(VecModel::from(rows))));
     let scopes = vec![
-        ScopeRow { id: "all".into(), name: "All Music".into(), count: 4339 },
-        ScopeRow { id: "favorites".into(), name: "Favorites".into(), count: 16 },
-        ScopeRow { id: "unsorted".into(), name: "Unsorted".into(), count: 79 },
-        ScopeRow { id: "playlist:abstract".into(), name: "Abstract".into(), count: 13 },
-        ScopeRow { id: "playlist:atmosphere".into(), name: "Atmosphere".into(), count: 7 },
+        ScopeRow { id: "all".into(), name: "All Music".into(), count: 4339, art1: "t1".into(), art2: "t2".into(), art3: "t3".into(), art4: "t4".into() },
+        ScopeRow { id: "favorites".into(), name: "Favorites".into(), count: 16, art1: "t2".into(), art2: "t3".into(), art3: "".into(), art4: "".into() },
+        ScopeRow { id: "unsorted".into(), name: "Unsorted".into(), count: 79, art1: "t3".into(), art2: "t4".into(), art3: "".into(), art4: "".into() },
+        ScopeRow { id: "playlist:abstract".into(), name: "Abstract".into(), count: 13, art1: "t1".into(), art2: "t2".into(), art3: "t3".into(), art4: "".into() },
+        ScopeRow { id: "playlist:atmosphere".into(), name: "Atmosphere".into(), count: 7, art1: "t3".into(), art2: "t1".into(), art3: "".into(), art4: "".into() },
     ];
     ui.set_scopes(ModelRc::from(Rc::new(VecModel::from(scopes))));
     ui.set_scope_id("all".into());

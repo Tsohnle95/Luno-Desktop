@@ -251,6 +251,37 @@ pub fn rows_for_scope(snapshot: &LibrarySnapshot, scope: &str) -> Vec<RowData> {
         .collect()
 }
 
+/// Up to `limit` track ids from a scope, for sidebar/card mosaics. Cheaper than
+/// building full rows: it stops at the limit instead of cloning every track.
+pub fn scope_sample_ids(snapshot: &luno_core::contracts::types::LibrarySnapshot, scope: &str, limit: usize) -> Vec<String> {
+    let take = |iter: &mut dyn Iterator<Item = &luno_core::contracts::types::Track>| -> Vec<String> {
+        iter.take(limit).map(|track| track.id.0.clone()).collect()
+    };
+    if scope == ALL_SCOPE {
+        return take(&mut snapshot.tracks.iter());
+    }
+    if scope == FAVORITES_SCOPE {
+        return take(&mut snapshot.tracks.iter().filter(|track| track.favorite));
+    }
+    if scope == UNSORTED_SCOPE {
+        return snapshot
+            .playlists
+            .iter()
+            .find(|playlist| playlist.name.eq_ignore_ascii_case("unsorted"))
+            .map(|playlist| playlist.ordered_track_ids.iter().take(limit).map(|id| id.0.clone()).collect())
+            .unwrap_or_default();
+    }
+    if let Some(album) = scope.strip_prefix(ALBUM_PREFIX) {
+        return take(&mut snapshot.tracks.iter().filter(|track| track.album.as_deref().map(str::trim) == Some(album)));
+    }
+    snapshot
+        .playlists
+        .iter()
+        .find(|playlist| playlist.id.0 == scope)
+        .map(|playlist| playlist.ordered_track_ids.iter().take(limit).map(|id| id.0.clone()).collect())
+        .unwrap_or_default()
+}
+
 /// Load the user's live settings (`~/.luno_config.json`) so favorites,
 /// volume and the configured music root match the Tauri app, then scan.
 /// An explicit `music_root` (CLI/env) overrides the configured one.
