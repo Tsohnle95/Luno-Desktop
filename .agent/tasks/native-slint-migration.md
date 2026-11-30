@@ -752,6 +752,13 @@ Format: `date | item | evidence`. Append only.
   `scripts/capture-native-window.sh` for window-only visual reviews. Also
   raised a 100 ms receive timeout in the downloader-coordinator test that
   flaked on a loaded Linux runner. CI 9/9 green after both changes.
+- 2026-11-30 | headless UI renderer | `apps/luno-native/src/bin/render_ui.rs` +
+  `scripts/render-native-ui.sh` render the real Slint component to a PNG with
+  the software renderer — visual review without a window server. The snapshot
+  confirms the row fix (artist under title, album right) and the compact nav
+  strip fitting at 1180 px; standard widgets follow the system scheme, so
+  snapshots show light buttons while the app follows the dark system theme.
+  CI 9/9 green on 585da0ea.
 - 2026-11-24 | P0.4 partial | `scripts/bench-memory.sh` added (RSS min/avg/max
   + CPU + optional `footprint`); cannot be self-tested inside the agent
   sandbox because `ps` process enumeration is denied there — owner run needed.
