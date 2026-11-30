@@ -14,6 +14,7 @@ on:
       - "crates/**"
       - "src-tauri/**"
       - "contracts/**"
+      - "scripts/**"
       - ".github/workflows/native-desktop.yml"
   pull_request:
     paths:
