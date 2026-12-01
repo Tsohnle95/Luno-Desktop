@@ -648,6 +648,16 @@ fn main() -> Result<(), slint::PlatformError> {
     if let Ok(route) = std::env::var("LUNO_ROUTE") {
         ui.set_route(route.as_str().into());
         ui.window().set_size(window_size);
+        // The layout clamps the window to its minimum on the next event-loop
+        // turn; reapply the size once the layout has settled.
+        let weak = ui.as_weak();
+        let retry = slint::Timer::default();
+        retry.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(250), move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.window().set_size(window_size);
+            }
+        });
+        std::mem::forget(retry);
     }
     activate_window();
     eprintln!(
