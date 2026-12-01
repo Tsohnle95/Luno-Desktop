@@ -1306,25 +1306,25 @@ export component MainWindow inherits Window {
                         }
 
                         ListView {
-                            for row[i] in root.collection-rows : Rectangle {
-                                height: 48px;
-                                background: collection-hover.has-hover ? #232323 : transparent;
-                                collection-hover := TouchArea {
-                                    clicked => { root.play-collection(i); }
-                                }
-                                HorizontalLayout {
-                                    padding-left: 8px;
-                                    padding-right: 8px;
-                                    spacing: 10px;
-                                    Text { text: "\{i + 1}"; color: #535353; font-size: 11px; width: 28px; vertical-alignment: center; }
-                                    VerticalLayout {
-                                        alignment: center;
-                                        spacing: 1px;
-                                        Text { text: row.title; color: #ffffff; font-size: 13px; overflow: elide; }
-                                        Text { text: row.artist; color: #b3b3b3; font-size: 11px; overflow: elide; }
+                            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                            // Same table row as the library scope view.
+                            for row[i] in root.collection-rows : TrackEntry {
+                                    index: i;
+                                    track: row;
+                                    current: row.id == root.current-track-id;
+                                    art: root.artwork-for(row.id);
+                                    favorite-toggled => { root.toggle-favorite(row.id); }
+                                    picked => { root.play-collection(i); }
+                                    menu => {
+                                        root.menu-track = row.id;
+                                        root.menu-title = row.title;
+                                        root.menu-artist = row.artist;
+                                        root.menu-album = row.album;
                                     }
+                                    open-artist => { root.open-collection("artist", row.artist); }
+                                    open-album => { root.open-collection("album", row.album); }
+                                    open-song => { root.open-song(row.id); }
                                 }
-                            }
                         }
                     }
                 }
