@@ -198,6 +198,11 @@ mod temp_isolation_tests {
         let result = supervisor.run_cancellable(ProcessSpec::new(&path, Vec::new(), Duration::from_secs(10)), &token);
         assert!(matches!(result, Err(SuperviseError::Cancelled)), "expected cancellation, got {result:?}");
         let temp = reported_temp(&path);
+        // Cleanup after cancellation can race the supervisor thread; poll briefly.
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while temp.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         assert!(!temp.exists(), "helper temp tree must be removed after cancellation");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
