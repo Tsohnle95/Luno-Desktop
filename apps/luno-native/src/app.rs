@@ -152,6 +152,17 @@ pub const ALL_SCOPE: &str = "all";
 pub const FAVORITES_SCOPE: &str = "favorites";
 pub const UNSORTED_SCOPE: &str = "unsorted";
 pub const ALBUM_PREFIX: &str = "album:";
+/// Virtual scope: the 50 most-recently-added tracks, matching the web shell's
+/// "Recently downloaded" pin.
+pub const RECENT_DOWNLOADS_SCOPE: &str = "recent-downloads";
+
+/// Tracks ordered by their added timestamp, newest first, capped at 50.
+pub fn recent_downloads(snapshot: &LibrarySnapshot) -> Vec<&luno_core::contracts::types::Track> {
+    let mut tracks: Vec<_> = snapshot.tracks.iter().filter(|track| track.added_ms.is_some()).collect();
+    tracks.sort_by(|left, right| right.added_ms.cmp(&left.added_ms).then_with(|| left.id.0.cmp(&right.id.0)));
+    tracks.truncate(50);
+    tracks
+}
 
 pub fn scopes(snapshot: &LibrarySnapshot) -> Vec<ScopeEntry> {
     let mut entries = vec![
@@ -168,6 +179,14 @@ pub fn scopes(snapshot: &LibrarySnapshot) -> Vec<ScopeEntry> {
     ];
     if let Some(unsorted) = snapshot.playlists.iter().find(|playlist| playlist.name.eq_ignore_ascii_case("unsorted")) {
         entries.push(ScopeEntry { id: UNSORTED_SCOPE.into(), name: "Unsorted".into(), count: unsorted.ordered_track_ids.len() });
+    }
+    let downloaded = recent_downloads(snapshot);
+    if !downloaded.is_empty() {
+        entries.push(ScopeEntry {
+            id: RECENT_DOWNLOADS_SCOPE.into(),
+            name: "Recently downloaded".into(),
+            count: downloaded.len(),
+        });
     }
     let mut playlists: Vec<ScopeEntry> = snapshot
         .playlists
@@ -212,6 +231,9 @@ pub fn rows_for_scope(snapshot: &LibrarySnapshot, scope: &str) -> Vec<RowData> {
     }
     if scope == FAVORITES_SCOPE {
         return snapshot.tracks.iter().filter(|track| track.favorite).map(row_for).collect();
+    }
+    if scope == RECENT_DOWNLOADS_SCOPE {
+        return recent_downloads(snapshot).into_iter().map(row_for).collect();
     }
     if scope == UNSORTED_SCOPE {
         return snapshot
@@ -355,6 +377,9 @@ pub fn scope_sample_ids(snapshot: &luno_core::contracts::types::LibrarySnapshot,
     }
     if scope == FAVORITES_SCOPE {
         return take(&mut snapshot.tracks.iter().filter(|track| track.favorite));
+    }
+    if scope == RECENT_DOWNLOADS_SCOPE {
+        return recent_downloads(snapshot).into_iter().take(limit).map(|track| track.id.0.clone()).collect();
     }
     if scope == UNSORTED_SCOPE {
         return snapshot

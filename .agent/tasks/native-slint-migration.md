@@ -10,6 +10,16 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Native UI parity — round 113
+
+Added the "Recently downloaded" sidebar scope (the 50 newest tracks by added
+timestamp, matching the web's pin) with rows and mosaic ids, and a soft radial
+hero glow. Live autoplay capture at 1180x801 now shows: the reference queue
+structure (now-playing row, "Next from: <source>" + count, upcoming rows), the
+downloads scope in the sidebar, and the playing transport. Remaining: a final
+sub-20-pixel pass on the table's star/clock columns and the queue's now-playing
+``heartbeat``.
+
 ## Native UI parity — round 112 (hands-free captures)
 
 `LUNO_AUTOPLAY=1` starts the first library track quietly at launch so live
