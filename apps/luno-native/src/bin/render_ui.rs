@@ -15,6 +15,9 @@ slint::include_modules!();
 #[path = "../app.rs"]
 mod app;
 
+#[path = "../artwork.rs"]
+mod artwork;
+
 use slint::platform::software_renderer::MinimalSoftwareWindow;
 use slint::platform::{Platform, WindowAdapter};
 use slint::{Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
@@ -347,6 +350,7 @@ fn main() {
     let window = MinimalSoftwareWindow::new(slint::platform::software_renderer::RepaintBufferType::ReusedBuffer);
     slint::platform::set_platform(Box::new(HeadlessPlatform { window: window.clone() })).expect("headless platform");
 
+    let live = std::env::args().any(|argument| argument == "--live");
     let ui = MainWindow::new().expect("component");
     let rows = vec![
         track("t1", "22 (feat. Delaney)", "Abstract", "Rare Seconds", false),
@@ -443,6 +447,40 @@ fn main() {
             ui.set_duration_label(first.duration_label.clone());
         }
         ui.set_tracks(ModelRc::from(Rc::new(VecModel::from(rows))));
+        // Real covers, like the running app: decode through the engine.
+        let textures = Rc::new(std::cell::RefCell::new(artwork::ArtworkTextures::new(artwork::TEXTURE_BUDGET_BYTES)));
+        let lookup: Rc<std::cell::RefCell<std::collections::HashMap<String, String>>> =
+            Rc::new(std::cell::RefCell::new(
+                snapshot
+                    .tracks
+                    .iter()
+                    .map(|track| (format!("{}|{}", track.artist.as_deref().unwrap_or("").trim().to_lowercase(), track.title.trim().to_lowercase()), track.id.0.clone()))
+                    .collect(),
+            ));
+        let state_for_art = state.clone();
+        let textures_for_art = textures.clone();
+        ui.on_artwork_for(move |id| textures_for_art.borrow_mut().for_track(&state_for_art, id.as_str()));
+        let by_artist: Rc<std::cell::RefCell<std::collections::HashMap<String, String>>> =
+            Rc::new(std::cell::RefCell::new(
+                snapshot
+                    .tracks
+                    .iter()
+                    .filter_map(|track| {
+                        let artist = track.artist.as_deref().unwrap_or("").trim().to_lowercase();
+                        (!artist.is_empty()).then(|| (artist, track.id.0.clone()))
+                    })
+                    .collect(),
+            ));
+        let textures_for_rec = textures.clone();
+        let state_for_rec = state.clone();
+        ui.on_artwork_for_rec(move |artist, title| {
+            let key = format!("{}|{}", artist.trim().to_lowercase(), title.trim().to_lowercase());
+            let id = lookup.borrow().get(&key).cloned().or_else(|| by_artist.borrow().get(artist.trim().to_lowercase().as_str()).cloned());
+            match id {
+                Some(id) => textures_for_rec.borrow_mut().for_track(&state_for_rec, &id),
+                None => slint::Image::default(),
+            }
+        });
     }
 
     ui.set_route("library".into());
@@ -451,6 +489,7 @@ fn main() {
     ui.set_duration_label("3:28".into());
     let swatches: Vec<Image> = (0..9).map(swatch).collect();
     let cache = Rc::new(std::cell::RefCell::new(swatches));
+    if !live {
     let lookup = cache.clone();
     {
         let lookup = cache.clone();
@@ -466,6 +505,7 @@ fn main() {
         let hash = id.bytes().fold(0u32, |acc, byte| acc.wrapping_mul(31).wrapping_add(byte as u32));
         lookup.borrow().get((hash % 9) as usize).cloned().unwrap_or_default()
     });
+    }
 
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|arg| arg == "--check") {
