@@ -37,6 +37,26 @@ buttons, font metrics (documented), reference-session data.
 spacer with 17 px gaps, so moving it up needs a layout restructure rather than a
 guess. Left unchanged this round; recorded as open.
 
+## Round 172 — measured parity table (reference capture vs live render)
+
+Region diff (percent of pixels differing beyond 10% per channel):
+
+| Region | Diff | Note |
+|---|---|---|
+| topbar | 6.2% | icons exact; font metrics |
+| sidebar header | 5.4% | title/chips/art boxes match |
+| table header | 4.9% | glyphs at 277/359 vs 276/358 |
+| queue header | 7.6% | tabs exact (950..994, 1019..1119) |
+| hero actions | 13.9% | play 64 px circle, pill/shuffle measured |
+| footer | 9.6% | elapsed 189..206, meta 703..730, art 26 |
+
+Measured element boxes that now match the capture: search pill 472..808
+(ref 471..809); hero eyebrow/title/subtitle tops 169/205/248; hero art band
+242 (ref 242); sidebar art 27..74/190..234 exact; sidebar title 23/92; queue tabs
+exact; footer elapsed and art inset within 2 px; table star/duration columns.
+Remaining residuals are content data (different artwork/queue items), font
+rasterization (Slint vs WebView) and icon anti-aliasing.
+
 ## Round 145 — live capture still unavailable
 
 Retried after waking the display: the app logs window shown/visible, but the
