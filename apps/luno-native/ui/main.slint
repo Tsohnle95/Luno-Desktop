@@ -2312,12 +2312,22 @@ export component MainWindow inherits Window {
                                         height: 48px;
                                         image-fit: cover;
                                     }
+                                    // Reference idle state: music-note placeholder.
+                                    Path {
+                                        visible: root.now-playing == "—" || root.now-playing == "";
+                                        x: 17px;
+                                        y: 14px;
+                                        width: 14px;
+                                        height: 20px;
+                                        commands: "M 12 2 L 12 14 A 4 4 0 1 1 8 10 L 8 4 L 2 6 L 2 2 Z";
+                                        fill: #535353;
+                                    }
                                 }
                                 VerticalLayout {
                                     alignment: center;
                                     spacing: 2px;
                                     Text {
-                                        text: root.now-playing;
+                                        text: (root.now-playing == "—" || root.now-playing == "") ? "Nothing playing" : root.now-playing;
                                         color: #ffffff;
                                         font-size: 14px;
                                         font-weight: 600;
@@ -2328,6 +2338,7 @@ export component MainWindow inherits Window {
                                         color: #b3b3b3;
                                         font-size: 12px;
                                         overflow: elide;
+                                        visible: root.now-playing != "—" && root.now-playing != "";
                                     }
                                 }
                             }
