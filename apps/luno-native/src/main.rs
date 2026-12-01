@@ -560,6 +560,7 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
 
+    let artwork_textures = Rc::new(RefCell::new(artwork::ArtworkTextures::new(artwork::TEXTURE_BUDGET_BYTES)));
     let snapshot = Rc::new(RefCell::new(state.library()));
     let metadata = Rc::new(RefCell::new(metadata_of(&snapshot.borrow())));
     let lookup = Rc::new(RefCell::new(lookup_of(&snapshot.borrow())));
@@ -1508,6 +1509,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let state = state.clone();
         let snapshot = snapshot.clone();
+        let artwork_textures = artwork_textures.clone();
         let ui_weak = ui.as_weak();
         ui.on_refresh_home(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
@@ -1519,12 +1521,25 @@ fn main() -> Result<(), slint::PlatformError> {
                 snapshot.borrow().playlists.len(),
                 rows.values().filter(|row| row.favorite).count()
             );
+            let to_cards = |rows: &[TrackRow]| -> Vec<HomeCard> {
+                rows.iter()
+                    .map(|row| HomeCard {
+                        id: row.id.clone(),
+                        key: "".into(),
+                        title: row.title.clone(),
+                        subtitle: row.artist.clone(),
+                        art: artwork_textures.borrow_mut().for_track(&state, row.id.as_str()),
+                    })
+                    .collect()
+            };
             ui.set_home_summary(summary.as_str().into());
             ui.set_home_greeting(app::home_greeting().into());
             ui.set_home_subtitle(
                 format!("{} songs in your library — your next favorite is waiting.", rows.len()).into(),
             );
+            let favorite_cards = to_cards(&favorites);
             ui.set_home_favorites(Rc::new(slint::VecModel::from(favorites)).into());
+            ui.set_home_favorite_cards(Rc::new(slint::VecModel::from(favorite_cards)).into());
             let outcome: Result<Vec<String>, String> = state.dispatch(CommandEnvelope {
                 version: CONTRACT_VERSION,
                 request_id: "native-home-recent".into(),
@@ -1537,7 +1552,9 @@ fn main() -> Result<(), slint::PlatformError> {
               });
             if let Ok(ids) = outcome {
                 let rows: Vec<TrackRow> = ids.iter().take(10).filter_map(|id| rows.get(id).cloned()).collect();
+                let recent_cards = to_cards(&rows);
                 ui.set_home_recent(Rc::new(slint::VecModel::from(rows)).into());
+                ui.set_home_recent_cards(Rc::new(slint::VecModel::from(recent_cards)).into());
             }
         });
     }
@@ -1865,7 +1882,7 @@ fn main() -> Result<(), slint::PlatformError> {
     // budgeted texture cache (no base64, no webview decoder).
     {
         let state = state.clone();
-        let textures = Rc::new(RefCell::new(artwork::ArtworkTextures::new(artwork::TEXTURE_BUDGET_BYTES)));
+        let textures = artwork_textures.clone();
         let rec_state = state.clone();
         let rec_textures = textures.clone();
         ui.on_artwork_for(move |id| textures.borrow_mut().for_track(&state, id.as_str()));

@@ -168,13 +168,37 @@ fn apply_route(ui: &MainWindow, route: &str) {
             ui.set_home_summary("4339 tracks · 63 playlists · 16 favorites".into());
             ui.set_home_greeting("Good evening".into());
             ui.set_home_subtitle("4339 songs in your library — your next favorite is waiting.".into());
-            ui.set_home_recent(ModelRc::from(Rc::new(VecModel::from(vec![
+            let recent_rows = vec![
                 track("t1", "22 (feat. Delaney)", "Abstract", "Rare Seconds", false),
                 track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true),
-            ]))));
-            ui.set_home_favorites(ModelRc::from(Rc::new(VecModel::from(vec![
-                track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true),
-            ]))));
+            ];
+            let recent_cards: Vec<HomeCard> = recent_rows
+                .iter()
+                .enumerate()
+                .map(|(index, row)| HomeCard {
+                    id: row.id.clone(),
+                    key: "".into(),
+                    title: row.title.clone(),
+                    subtitle: row.artist.clone(),
+                    art: swatch(index as u32),
+                })
+                .collect();
+            ui.set_home_recent_cards(ModelRc::from(Rc::new(VecModel::from(recent_cards))));
+            ui.set_home_recent(ModelRc::from(Rc::new(VecModel::from(recent_rows))));
+            let favorite_rows = vec![track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true)];
+            let favorite_cards: Vec<HomeCard> = favorite_rows
+                .iter()
+                .enumerate()
+                .map(|(index, row)| HomeCard {
+                    id: row.id.clone(),
+                    key: "".into(),
+                    title: row.title.clone(),
+                    subtitle: row.artist.clone(),
+                    art: swatch(index as u32 + 2),
+                })
+                .collect();
+            ui.set_home_favorite_cards(ModelRc::from(Rc::new(VecModel::from(favorite_cards))));
+            ui.set_home_favorites(ModelRc::from(Rc::new(VecModel::from(favorite_rows))));
             ui.set_recommendations(ModelRc::from(Rc::new(VecModel::from(vec![
                 RecRow { artist: "Abstract".into(), title: "22".into(), key: "Abstract-22".into(), score: "92%".into() },
                 RecRow { artist: "Abstract".into(), title: "Exposed".into(), key: "Abstract-Exposed".into(), score: "88%".into() },

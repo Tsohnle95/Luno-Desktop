@@ -90,6 +90,14 @@ export struct RecRow {
     score: string,
 }
 
+export struct HomeCard {
+    id: string,
+    key: string,
+    title: string,
+    subtitle: string,
+    art: image,
+}
+
 export struct QueueRow {
     id: string,
     title: string,
@@ -755,6 +763,9 @@ export component MainWindow inherits Window {
     in property <[TrackRow]> tracks: [];
     in property <[ScopeRow]> scopes: [];
     in property <[QueueRow]> queue-rows: [];
+    in property <[HomeCard]> home-cards: [];
+    in property <[HomeCard]> home-recent-cards: [];
+    in property <[HomeCard]> home-favorite-cards: [];
     in property <QueueRow> queue-current;
     in property <[RecRow]> recommendations: [];
     in property <[SearchRow]> search-results: [];
@@ -1091,38 +1102,37 @@ export component MainWindow inherits Window {
                                     for rec in root.recommendations : MediaCard {
                                         title: rec.title;
                                         subtitle: rec.artist;
-                                        // Gradient shows through when no library copy matches.
                                         gradient: true;
                                         art: root.artwork-for-rec(rec.artist, rec.title);
                                         picked => { root.play-recommendation(rec.key); }
                                     }
                                 }
                             }
-                            if root.home-recent.length > 0 : SectionHead { label: "Recently played"; action => { root.route = "recent"; root.refresh-recent(); } }
-                            if root.home-recent.length > 0 : Rectangle {
+                            if root.home-recent-cards.length > 0 : SectionHead { label: "Recently played"; action => { root.route = "recent"; root.refresh-recent(); } }
+                            if root.home-recent-cards.length > 0 : Rectangle {
                                 height: 202px;
                                 clip: true;
                                 HorizontalLayout {
                                     spacing: 16px;
-                                    for row in root.home-recent : MediaCard {
-                                        title: row.title;
-                                        subtitle: row.artist;
-                                        art: root.artwork-for(row.id);
-                                        picked => { root.play-track(row.id); }
+                                    for card in root.home-recent-cards : MediaCard {
+                                        title: card.title;
+                                        subtitle: card.subtitle;
+                                        art: card.art;
+                                        picked => { root.play-track(card.id); }
                                     }
                                 }
                             }
-                            if root.home-favorites.length > 0 : SectionHead { label: "Favorite songs"; action => { root.select-scope("favorites"); } }
-                            if root.home-favorites.length > 0 : Rectangle {
+                            if root.home-favorite-cards.length > 0 : SectionHead { label: "Favorite songs"; action => { root.select-scope("favorites"); } }
+                            if root.home-favorite-cards.length > 0 : Rectangle {
                                 height: 202px;
                                 clip: true;
                                 HorizontalLayout {
                                     spacing: 16px;
-                                    for row in root.home-favorites : MediaCard {
-                                        title: row.title;
-                                        subtitle: row.artist;
-                                        art: root.artwork-for(row.id);
-                                        picked => { root.play-track(row.id); }
+                                    for card in root.home-favorite-cards : MediaCard {
+                                        title: card.title;
+                                        subtitle: card.subtitle;
+                                        art: card.art;
+                                        picked => { root.play-track(card.id); }
                                     }
                                 }
                             }
