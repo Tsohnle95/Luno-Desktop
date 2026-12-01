@@ -566,9 +566,12 @@ fn main() {
     }
 
     ui.set_route("library".into());
-    ui.set_now_playing("22 (feat. Delaney)".into());
-    ui.set_position_label("1:24".into());
-    ui.set_duration_label("3:28".into());
+    if !live {
+        // Fixture transport values; live mode sets these from the real track.
+        ui.set_now_playing("22 (feat. Delaney)".into());
+        ui.set_position_label("1:24".into());
+        ui.set_duration_label("3:28".into());
+    }
     let swatches: Vec<Image> = (0..9).map(swatch).collect();
     let cache = Rc::new(std::cell::RefCell::new(swatches));
     if !live {
