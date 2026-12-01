@@ -447,8 +447,8 @@ fn main() {
         );
         let recent: Vec<TrackRow> = rows.iter().take(10).cloned().collect();
         let favorites: Vec<TrackRow> = rows.iter().filter(|row| row.favorite).take(10).cloned().collect();
-        ui.set_home_recent(ModelRc::from(Rc::new(VecModel::from(recent))));
-        ui.set_home_favorites(ModelRc::from(Rc::new(VecModel::from(favorites))));
+        ui.set_home_recent(ModelRc::from(Rc::new(VecModel::from(recent.clone()))));
+        ui.set_home_favorites(ModelRc::from(Rc::new(VecModel::from(favorites.clone()))));
         let queue: Vec<QueueRow> = rows
             .iter()
             .take(6)
@@ -505,6 +505,20 @@ fn main() {
                 None => slint::Image::default(),
             }
         });
+        // Card models carry real artwork, like the app's Home refresh.
+        let cards_from = |rows: &[TrackRow]| -> Vec<HomeCard> {
+            rows.iter()
+                .map(|row| HomeCard {
+                    id: row.id.clone(),
+                    key: "".into(),
+                    title: row.title.clone(),
+                    subtitle: row.artist.clone(),
+                    art: textures.borrow_mut().for_track(&state, row.id.as_str()),
+                })
+                .collect()
+        };
+        ui.set_home_recent_cards(ModelRc::from(Rc::new(VecModel::from(cards_from(&recent)))));
+        ui.set_home_favorite_cards(ModelRc::from(Rc::new(VecModel::from(cards_from(&favorites)))));
     }
 
     ui.set_route("library".into());
