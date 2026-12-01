@@ -10,6 +10,16 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Native UI parity — round 112 (hands-free captures)
+
+`LUNO_AUTOPLAY=1` starts the first library track quietly at launch so live
+captures need no owner interaction. The queue now renders the reference
+structure: "Now playing" row, "Next from: <source>" with a song count, then the
+upcoming rows (the current row is split from the list in the pump). Table
+columns nudged to the reference star/duration insets. Remaining: the sidebar's
+"Recently downloaded" virtual scope, the hero's radial glow, and a final
+pixel pass on the queue/columns.
+
 ## Native UI parity — round 135 (live window)
 
 Launched the packaged app at the reference content size (1180x801, via

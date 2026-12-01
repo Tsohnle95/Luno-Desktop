@@ -248,7 +248,7 @@ component TrackEntry inherits Rectangle {
         vertical-alignment: center;
     }
     Text {
-        x: parent.width - 120px;
+        x: parent.width - 105px;
         y: 0;
         width: 24px;
         height: parent.height;
@@ -262,7 +262,7 @@ component TrackEntry inherits Rectangle {
         }
     }
     Text {
-        x: parent.width - 88px;
+        x: parent.width - 99px;
         y: 0;
         width: 52px;
         height: parent.height;
@@ -753,6 +753,7 @@ export component MainWindow inherits Window {
     in property <[TrackRow]> tracks: [];
     in property <[ScopeRow]> scopes: [];
     in property <[QueueRow]> queue-rows: [];
+    in property <QueueRow> queue-current;
     in property <[RecRow]> recommendations: [];
     in property <[SearchRow]> search-results: [];
     in property <[JobRow]> jobs: [];
@@ -2633,8 +2634,22 @@ export component MainWindow inherits Window {
             }
             Rectangle { height: 12px; }
             Text { text: "Now playing"; color: #b3b3b3; font-size: 12px; font-weight: 700; }
+            if root.queue-current.id != "" : QueueEntry {
+                title: root.queue-current.title;
+                artist: root.queue-current.artist;
+                current: true;
+                art: root.artwork-for(root.queue-current.id);
+                picked => { }
+            }
             Text {
                 text: root.queue-source == "" ? "" : "Next from: " + root.queue-source;
+                color: #ffffff;
+                font-size: 13px;
+                font-weight: 700;
+                visible: root.queue-source != "";
+            }
+            Text {
+                text: "\{root.queue-rows.length} songs";
                 color: #b3b3b3;
                 font-size: 12px;
                 visible: root.queue-source != "";

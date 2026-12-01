@@ -511,6 +511,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 request_id: "native-autoplay-play".into(),
                 command: Command::PlayWithContext { track_id: first, context: ids },
             });
+            ui.set_queue_source("All Music".into());
         }
     }
     app::apply_scope_gradient(&ui, &state.library(), "all");
@@ -2436,16 +2437,23 @@ fn main() -> Result<(), slint::PlatformError> {
                         if queue_dirty || last_current.get() != current {
                             last_current.set(current);
                             let rows = app::queue_rows(&queue_ids.borrow(), &lookup.borrow(), current);
-                            queue_model.set_vec(
-                                rows.into_iter()
-                                    .map(|row| QueueRow {
-                                        id: row.id.into(),
-                                        title: row.title.into(),
-                                        artist: row.artist.into(),
-                                        current: row.current,
-                                    })
-                                    .collect::<Vec<_>>(),
-                            );
+                            let mut current_row: Option<QueueRow> = None;
+                            let mut upcoming: Vec<QueueRow> = Vec::new();
+                            for row in rows {
+                                let converted = QueueRow {
+                                    id: row.id.into(),
+                                    title: row.title.into(),
+                                    artist: row.artist.into(),
+                                    current: row.current,
+                                };
+                                if row.current && current_row.is_none() {
+                                    current_row = Some(converted);
+                                } else {
+                                    upcoming.push(converted);
+                                }
+                            }
+                            ui.set_queue_current(current_row.unwrap_or_default());
+                            queue_model.set_vec(upcoming);
                         }
                     }
                     Event::Error { error } => {
