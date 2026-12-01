@@ -112,7 +112,9 @@ fn apply_home_fixtures(ui: &MainWindow) {
                     art: swatch(index as u32 + 4),
                 })
                 .collect();
-            ui.set_home_popular_cards(ModelRc::from(Rc::new(VecModel::from(popular_cards))));
+            if ui.get_home_popular_cards().row_count() == 0 {
+                ui.set_home_popular_cards(ModelRc::from(Rc::new(VecModel::from(popular_cards))));
+            }
             ui.set_recommendations(ModelRc::from(Rc::new(VecModel::from(vec![
                 RecRow { artist: "Abstract".into(), title: "22".into(), key: "Abstract-22".into(), score: "92%".into() },
                 RecRow { artist: "Abstract".into(), title: "Exposed".into(), key: "Abstract-Exposed".into(), score: "88%".into() },
