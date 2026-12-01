@@ -102,6 +102,29 @@ thread_local! {
     /// artist|title -> track id, for recommendation artwork.
     static REC_LOOKUP: std::cell::RefCell<std::collections::HashMap<String, String>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
+    /// artist -> first track id, used when the title does not match exactly.
+    static ARTIST_LOOKUP: std::cell::RefCell<std::collections::HashMap<String, String>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn rebuild_rec_lookups(library: &luno_core::contracts::types::LibrarySnapshot) {
+    REC_LOOKUP.with(|lookup| {
+        *lookup.borrow_mut() = library
+            .tracks
+            .iter()
+            .map(|track| (rec_key(track.artist.as_deref().unwrap_or(""), &track.title), track.id.0.clone()))
+            .collect();
+    });
+    ARTIST_LOOKUP.with(|lookup| {
+        let mut map = std::collections::HashMap::new();
+        for track in &library.tracks {
+            let artist = track.artist.as_deref().unwrap_or("").trim().to_lowercase();
+            if !artist.is_empty() {
+                map.entry(artist).or_insert_with(|| track.id.0.clone());
+            }
+        }
+        *lookup.borrow_mut() = map;
+    });
 }
 
 fn rec_key(artist: &str, title: &str) -> String {
@@ -583,23 +606,27 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     app::apply_scope_gradient(&ui, &state.library(), "all");
     app::apply_scope_gradient(&ui, &state.library(), "all");
-    // Optional initial route for automated captures.
-    if let Ok(route) = std::env::var("LUNO_ROUTE") {
-        ui.set_route(route.as_str().into());
-        if route == "home" {
-            ui.invoke_refresh_home();
-        }
-    }
     // Optional window size override for like-for-like captures against a
     // reference at a specific content size.
     let env_size = |key: &str, default: u32| {
         std::env::var(key).ok().and_then(|value| value.parse().ok()).unwrap_or(default)
     };
-    ui.window().set_size(slint::PhysicalSize::new(
+    let window_size = slint::PhysicalSize::new(
         env_size("LUNO_WINDOW_W", 1180),
         env_size("LUNO_WINDOW_H", 720),
-    ));
+    );
+    ui.window().set_size(window_size);
     ui.show()?;
+    // The Home layout's ScrollView can collapse the first layout pass to the
+    // platform default size, so reapply the requested size once shown.
+    ui.window().set_size(window_size);
+    // Apply the capture route only after the window exists. Switching to a
+    // route whose content is inside a ScrollView can shrink the window to the
+    // layout's minimum, so restore the requested size afterwards.
+    if let Ok(route) = std::env::var("LUNO_ROUTE") {
+        ui.set_route(route.as_str().into());
+        ui.window().set_size(window_size);
+    }
     activate_window();
     eprintln!(
         "[luno-native] window shown after {:?} (visible: {})",
@@ -1812,7 +1839,10 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.on_artwork_for(move |id| textures.borrow_mut().for_track(&state, id.as_str()));
         ui.on_artwork_for_rec(move |artist, title| {
             let key = rec_key(artist.as_str(), title.as_str());
-            let id = REC_LOOKUP.with(|lookup| lookup.borrow().get(&key).cloned());
+            let mut id = REC_LOOKUP.with(|lookup| lookup.borrow().get(&key).cloned());
+            if id.is_none() {
+                id = ARTIST_LOOKUP.with(|lookup| lookup.borrow().get(artist.trim().to_lowercase().as_str()).cloned());
+            }
             match id {
                 Some(id) => rec_textures.borrow_mut().for_track(&rec_state, &id),
                 None => slint::Image::default(),
@@ -1898,14 +1928,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let video_enabled = Rc::new(Cell::new(false));
     let video_source: Rc<RefCell<Option<video::FrameSource>>> = Rc::new(RefCell::new(None));
     let video_path: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
-    REC_LOOKUP.with(|lookup| {
-        *lookup.borrow_mut() = state
-            .library()
-            .tracks
-            .iter()
-            .map(|track| (rec_key(track.artist.as_deref().unwrap_or(""), &track.title), track.id.0.clone()))
-            .collect();
-    });
+    rebuild_rec_lookups(&state.library());
     let video_staged_track: Rc<RefCell<Option<TrackId>>> = Rc::new(RefCell::new(None));
     let video_start_ms: Rc<Cell<u64>> = Rc::new(Cell::new(0));
     let video_started_at: Rc<RefCell<Option<std::time::Instant>>> = Rc::new(RefCell::new(None));
@@ -2707,13 +2730,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         // sidebar, lookups and the visible scope.
                         *snapshot.borrow_mut() = library.clone();
                         *metadata.borrow_mut() = metadata_of(library);
-                        REC_LOOKUP.with(|lookup| {
-                            *lookup.borrow_mut() = library
-                                .tracks
-                                .iter()
-                                .map(|track| (rec_key(track.artist.as_deref().unwrap_or(""), &track.title), track.id.0.clone()))
-                                .collect();
-                        });
+                        rebuild_rec_lookups(library);
                         *lookup.borrow_mut() = lookup_of(library);
                         scope_model.set_vec(scope_rows(library));
                         playlist_model.set_vec(playlist_rows(library));
