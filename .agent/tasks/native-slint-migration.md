@@ -10,6 +10,17 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Gate receipt — round 144
+
+- Engine 320 tests: **5 consecutive full runs green** after the isolated-temp
+  cancellation test was de-flaked (poll for cleanup instead of an immediate
+  assert).
+- Native 37, helper 6 contract tests, frontend 291 (24 files) + docs check.
+- 20 snapshot states; paired real-artwork captures for All Music and Home in
+  dist-native/ui-parity.
+- CI: queued on the account's Actions limit (all recent pushes); local gates are
+  the receipt.
+
 ## Native UI parity — round 140 (final pairs)
 
 Both paired captures regenerated from the current build with real artwork
