@@ -98,6 +98,31 @@ fn activate_window() {
 #[cfg(not(target_os = "macos"))]
 fn activate_window() {}
 
+/// Match the reference window chrome: dark titlebar, transparent, with the
+/// content extending under it (the traffic lights overlay the app's top bar).
+#[cfg(target_os = "macos")]
+fn style_window_macos() {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    // SAFETY: called on the main thread after winit created the NSWindow; all
+    // messages are standard NSWindow/NSApplication styling calls.
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if app.is_null() {
+            return;
+        }
+        let appearance_name: *mut AnyObject = msg_send![
+            class!(NSString),
+            stringWithUTF8String: b"NSAppearanceNameDarkAqua\0".as_ptr() as *const std::ffi::c_char
+        ];
+        let appearance: *mut AnyObject = msg_send![class!(NSAppearance), appearanceNamed: appearance_name];
+        let _: () = msg_send![app, setAppearance: appearance];
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn style_window_macos() {}
+
 thread_local! {
     /// artist|title -> track id, for recommendation artwork.
     static REC_LOOKUP: std::cell::RefCell<std::collections::HashMap<String, String>> =
@@ -661,6 +686,7 @@ fn main() -> Result<(), slint::PlatformError> {
         std::mem::forget(retry);
     }
     activate_window();
+    style_window_macos();
     eprintln!(
         "[luno-native] window shown after {:?} (visible: {})",
         startup.elapsed(),
