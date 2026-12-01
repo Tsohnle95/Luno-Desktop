@@ -491,6 +491,28 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let ui = MainWindow::new()?;
     eprintln!("[luno-native] window built after {:?}", startup.elapsed());
+    // Optional hands-free playback for automated captures: start the first
+    // library track quietly so the transport and queue render live.
+    if std::env::var("LUNO_AUTOPLAY").map(|value| value == "1").unwrap_or(false) {
+        let library = state.library();
+        let ids: Vec<TrackId> = app::rows_for_scope(&library, app::ALL_SCOPE)
+            .into_iter()
+            .take(12)
+            .map(|row| TrackId(row.id))
+            .collect();
+        if let Some(first) = ids.first().cloned() {
+            let _ = state.dispatch(CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "native-autoplay".into(),
+                command: Command::SetVolume { volume: 0.05 },
+            });
+            let _ = state.dispatch(CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "native-autoplay-play".into(),
+                command: Command::PlayWithContext { track_id: first, context: ids },
+            });
+        }
+    }
     app::apply_scope_gradient(&ui, &state.library(), "all");
     app::apply_scope_gradient(&ui, &state.library(), "all");
     // Optional window size override for like-for-like captures against a
@@ -863,6 +885,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         let metadata = metadata.clone();
         let context = context.clone();
+        let snapshot = snapshot.clone();
+        let current_scope = current_scope.clone();
         ui.on_play_track(move |id| {
             let ids = context.borrow();
             let Some(index) = ids.iter().position(|track| track.0 == id.as_str()) else { return };
@@ -870,6 +894,13 @@ fn main() -> Result<(), slint::PlatformError> {
                 let title = metadata.borrow().get(id.as_str()).map(|meta| meta.title.clone()).unwrap_or_else(|| id.to_string());
                 ui.set_now_playing(title.as_str().into());
                 ui.set_playing(true);
+                let scope = current_scope.borrow().clone();
+                let name = app::scopes(&snapshot.borrow())
+                    .into_iter()
+                    .find(|entry| entry.id == scope)
+                    .map(|entry| entry.name)
+                    .unwrap_or_default();
+                ui.set_queue_source(name.into());
             }
             app::play_with_context(&state, &ids[index], &ids);
         });

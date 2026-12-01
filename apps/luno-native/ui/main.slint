@@ -779,6 +779,7 @@ export component MainWindow inherits Window {
     in-out property <string> transfer-destination: "";
     in property <string> transfer-status: "";
     in-out property <bool> queue-visible: true;
+    in-out property <string> queue-source: "";
     in-out property <string> scope-id: "all";
     in property <string> scope-name: "All Music";
     in property <string> now-playing: "—";
@@ -2170,7 +2171,7 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 10px;
                                 alignment: end;
-                                padding-right: 60px;
+                                padding-right: 40px;
                                 PlayerIconButton {
                                     kind: "star";
                                     tint: root.current-favorite ? AccentColors.base : #b3b3b3;
@@ -2208,7 +2209,7 @@ export component MainWindow inherits Window {
 
                         // Progress row (reference insets the bar: 232..1040).
                         HorizontalLayout {
-                            padding-left: 168px;
+                            padding-left: 180px;
                             padding-right: 76px;
                             spacing: 24px;
                             Text {
@@ -2632,6 +2633,12 @@ export component MainWindow inherits Window {
             }
             Rectangle { height: 12px; }
             Text { text: "Now playing"; color: #b3b3b3; font-size: 12px; font-weight: 700; }
+            Text {
+                text: root.queue-source == "" ? "" : "Next from: " + root.queue-source;
+                color: #b3b3b3;
+                font-size: 12px;
+                visible: root.queue-source != "";
+            }
             ListView {
                 for entry[i] in root.queue-rows : QueueEntry {
                     title: entry.title;
