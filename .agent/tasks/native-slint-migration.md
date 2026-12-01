@@ -10,6 +10,14 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Native UI parity — round 140 (final pairs)
+
+Both paired captures regenerated from the current build with real artwork
+(render_ui --live): dist-native/ui-parity/side-by-side.png and
+home-side-by-side.png. Panel bounds, hero, table columns, queue and player align;
+remaining differences are data (recommendations/session history, sort order in
+the fixture) and the documented bold-face width delta.
+
 ## Native UI parity — round 139 (font investigation)
 
 Font families are honoured by Slint (a "Courier New" title measured 215 px vs
