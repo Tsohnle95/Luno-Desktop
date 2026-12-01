@@ -10,6 +10,20 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Native UI parity — round 136 (sweep complete)
+
+Dialog sweep at 1180x801 finished: reviewed-delete, edit-metadata, playlist-URL
+and sync-candidate dialogs verified; primary actions sit on one row, the URL
+save is accented, and duplicate Cancels are gone (sync-candidates relies on the
+shared Cancel, sync-log keeps Close). Earlier in the sweep: accent checkboxes
+and volume slider, Downloads placeholders, collection pages using the table
+row, and the queue kept visible in staged snapshots.
+
+All 19 states render consistently at the reference size; paired real-artwork
+captures for All Music and Home live in dist-native/ui-parity. Known gaps stay:
+font metrics, Home data differences, live-window verification (display/session),
+and queued CI (account Actions limit).
+
 ## Native UI parity — round 130 (evidence path)
 
 Paired captures with **real artwork and real library data** live in

@@ -2577,10 +2577,6 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        if root.dialog == "sync-candidates" : PillButton {
-                            text: "Cancel";
-                            clicked => { root.dialog = ""; }
-                        }
                         if root.dialog == "sync-log" : Text {
                             text: "Sync log";
                             color: #b3b3b3;
@@ -2609,6 +2605,7 @@ export component MainWindow inherits Window {
                         }
                         if root.dialog == "playlist-url" : PillButton {
                             text: "Save URL";
+                            accent: true;
                             clicked => { root.set-playlist-url(root.dialog-detail, root.name-input); root.dialog = ""; }
                         }
                         if root.dialog == "edit-track" : Text {
@@ -2674,7 +2671,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        if root.dialog != "edit-track" && root.dialog != "delete-track" : PillButton {
+                        if root.dialog != "edit-track" && root.dialog != "delete-track" && root.dialog != "sync-log" : PillButton {
                             label: "Cancel";
                             clicked => { root.dialog = ""; }
                         }
