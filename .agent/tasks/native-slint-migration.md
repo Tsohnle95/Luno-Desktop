@@ -29,6 +29,14 @@ footer 9.6 (percent differing pixels; content regions are data-dominated).
 Open: row date column (measurement ambiguous - need 1x row crop), hero action
 buttons, font metrics (documented), reference-session data.
 
+## Round 164 — sidebar cards measurement
+
+1x crops of the first sidebar card: chip row matches (136..144), title x matches
+(88), but the card block starts ~9 px lower than the reference (native card top
+~190 vs reference ~181; title glyphs 202 vs 188). The list sits after a 4 px
+spacer with 17 px gaps, so moving it up needs a layout restructure rather than a
+guess. Left unchanged this round; recorded as open.
+
 ## Round 145 — live capture still unavailable
 
 Retried after waking the display: the app logs window shown/visible, but the
