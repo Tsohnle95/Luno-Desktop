@@ -1059,7 +1059,7 @@ export component MainWindow inherits Window {
         background: #000000;
         HorizontalLayout {
             padding-left: 34px;
-            padding-right: 34px;
+            padding-right: 22px;
             spacing: 8px;
             TopChevron { clicked => { root.route = "library"; } }
             TopChevron { forward: true; clicked => { } }
@@ -1068,14 +1068,15 @@ export component MainWindow inherits Window {
             Rectangle { width: 8px; }
             TopHome { clicked => { root.route = "home"; root.refresh-home(); } }
             Rectangle {
-                width: 356px;
-                height: 36px;
-                border-radius: 18px;
-                background: #1a1a1a;
+                width: 368px;
+                height: 34px;
+                border-radius: 17px;
+                background: rgba(24, 24, 24, 0.9);
                 HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 8px;
+                    padding-left: 14px;
+                    padding-right: 14px;
                     spacing: 8px;
+                    alignment: center;
                     SearchMark { }
                     Text {
                         text: "Search a song";
@@ -1137,14 +1138,14 @@ export component MainWindow inherits Window {
             border-radius: 8px;
             clip: true;
             VerticalLayout {
-                padding-top: 16px;
-                padding-bottom: 12px;
-                padding-left: 2px;
-                padding-right: 10px;
-                spacing: 6px;
+                padding-top: 18px;
+                padding-bottom: 10px;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 10px;
                 HorizontalLayout {
-                    padding-left: 6px;
-                    padding-right: 6px;
+                    padding-left: 0px;
+                    padding-right: 0px;
                     spacing: 8px;
                     Text {
                         text: "Your Library";
@@ -1169,8 +1170,8 @@ export component MainWindow inherits Window {
                     }
                 }
                 HorizontalLayout {
-                    padding-left: 6px;
-                    spacing: 8px;
+                    padding-left: 0px;
+                    spacing: 10px;
                     Chip { label: "Playlists"; pressed: true; }
                     Chip { label: "Albums"; }
                 }
