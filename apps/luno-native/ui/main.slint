@@ -504,12 +504,13 @@ component PlayerIconButton inherits Rectangle {
 
 component PlayCircle inherits Rectangle {
     in property <bool> playing;
+    in property <length> diameter: 44px;
     accessible-role: button;
     accessible-label: root.playing ? "Pause" : "Play";
     callback clicked();
-    width: 46px;
-    height: 46px;
-    border-radius: 23px;
+    width: diameter;
+    height: diameter;
+    border-radius: diameter / 2;
     background: hover.has-hover ? AccentColors.hover : AccentColors.base;
     hover := TouchArea { clicked => { root.clicked(); } }
     PlayerGlyph {
@@ -1488,8 +1489,9 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                         }
                         PlayCircle {
-                            x: 27px;
-                            y: 217px;
+                            x: 24px;
+                            y: 221px;
+                            diameter: 64px;
                             playing: false;
                             clicked => {
                                 if (root.tracks.length > 0) {
