@@ -396,6 +396,8 @@ component PlayerGlyph inherits Rectangle {
 
 component PlayerIconButton inherits Rectangle {
     in property <string> kind;
+    accessible-role: button;
+    accessible-label: root.kind;
     in property <color> tint: #b3b3b3;
     callback clicked();
     width: 30px;
@@ -413,6 +415,8 @@ component PlayerIconButton inherits Rectangle {
 
 component PlayCircle inherits Rectangle {
     in property <bool> playing;
+    accessible-role: button;
+    accessible-label: root.playing ? "Pause" : "Play";
     callback clicked();
     width: 46px;
     height: 46px;
@@ -454,6 +458,8 @@ component PlayerSeek inherits Rectangle {
 
 component TopChevron inherits Rectangle {
     in property <bool> forward: false;
+    accessible-role: button;
+    accessible-label: root.forward ? "Forward" : "Back";
     callback clicked();
     width: 28px;
     height: 28px;
@@ -473,6 +479,8 @@ component TopChevron inherits Rectangle {
 
 component TopHome inherits Rectangle {
     callback clicked();
+    accessible-role: button;
+    accessible-label: "Home";
     width: 34px;
     height: 34px;
     border-radius: 8px;
@@ -516,6 +524,8 @@ component SearchMark inherits Rectangle {
 
 component Chip inherits Rectangle {
     in property <string> label;
+    accessible-role: button;
+    accessible-label: root.label;
     in property <bool> pressed: false;
     callback clicked();
     height: 30px;
@@ -544,6 +554,9 @@ component PlaylistCard inherits Rectangle {
     callback picked();
     callback menu-picked();
     height: 56px;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: "\{root.count} songs";
     border-radius: 6px;
     background: selected ? #232323 : (hover.has-hover ? #1a1a1a : transparent);
     hover := TouchArea {
@@ -587,6 +600,8 @@ component PlaylistCard inherits Rectangle {
 
 component AvatarItem inherits Rectangle {
     in property <string> label;
+    accessible-role: button;
+    accessible-label: root.label;
     callback picked();
     height: 32px;
     border-radius: 4px;
@@ -633,6 +648,8 @@ component SectionHead inherits Rectangle {
 component PillButton inherits Rectangle {
     in property <string> label;
     in property <string> text: "";
+    accessible-role: button;
+    accessible-label: root.text != "" ? root.text : root.label;
     in property <bool> accent: false;
     in property <bool> enabled: true;
     callback clicked();
@@ -655,6 +672,8 @@ component PillButton inherits Rectangle {
 
 component Field inherits Rectangle {
     in-out property <string> text;
+    accessible-role: text-input;
+    accessible-label: root.placeholder;
     in property <string> placeholder;
     callback edited(string);
     height: 36px;

@@ -164,9 +164,10 @@ stay in this file so nothing is lost.
       round-trip unchanged (mobile compatibility). Promotion/validation are
       unchanged (engine tests + live `--download-check`); transfer live export
       is blocked (A8).
-- [~] Accessibility: row/sidebar/queue elements expose list-item roles with
-      labels; the VoiceOver / Narrator / Orca audit (focus order, activation,
-      keyboard-only) still needs an owner run.
+- [~] Accessibility: every interactive control now exposes a role and label
+      (buttons, chips, playlist cards, queue rows, fields, transport); the
+      VoiceOver / Narrator / Orca audit (focus order, activation, keyboard-only)
+      still needs an owner run.
 - [ ] Tauri shell removed only after parity + budgets are recorded and a
       rollback decision is made (kept buildable until then).
 
