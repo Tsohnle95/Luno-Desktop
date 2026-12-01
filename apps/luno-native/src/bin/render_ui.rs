@@ -229,6 +229,12 @@ fn apply_route(ui: &MainWindow, route: &str) {
         "home" => {
             apply_home_fixtures(ui);
         }
+        "idle" => {
+            ui.set_route("library".into());
+            ui.set_now_playing("—".into());
+            ui.set_now_playing_artist("".into());
+            ui.set_current_track_id("".into());
+        }
         "recent" => {
             ui.set_route("recent".into());
             ui.set_recent_rows(ModelRc::from(Rc::new(VecModel::from(vec![
@@ -325,7 +331,7 @@ fn check_states(ui: &MainWindow, window: &MinimalSoftwareWindow) -> bool {
     let routes = [
         "library", "playing", "discover", "download", "settings", "queue", "artwork", "sync",
         "transfer", "home", "recent", "song", "collection", "dialog-delete", "dialog-edit",
-        "dialog-url", "dialog-candidates", "video", "video-wait", "home-scrolled",
+        "dialog-url", "dialog-candidates", "video", "video-wait", "home-scrolled", "idle",
     ];
     let mut ok = true;
     for route in routes {
@@ -636,7 +642,7 @@ fn main() {
         for route in [
             "library", "playing", "discover", "download", "settings", "queue", "artwork", "sync",
             "transfer", "home", "recent", "song", "collection", "dialog-delete", "dialog-edit",
-            "dialog-url", "dialog-candidates", "video", "video-wait", "home-scrolled",
+            "dialog-url", "dialog-candidates", "video", "video-wait", "home-scrolled", "idle",
         ] {
             reset_baseline(&ui);
             apply_route(&ui, route);
