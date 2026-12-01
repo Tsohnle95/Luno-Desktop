@@ -349,7 +349,8 @@ fn check_states(ui: &MainWindow, window: &MinimalSoftwareWindow) -> bool {
 fn reset_baseline(ui: &MainWindow) {
     ui.set_route("library".into());
     ui.set_dialog("".into());
-    ui.set_queue_visible(false);
+    // The shell opens with the queue visible; mirror that in staged snapshots.
+    ui.set_queue_visible(true);
     ui.set_video_enabled(false);
     ui.set_playing(false);
 }
