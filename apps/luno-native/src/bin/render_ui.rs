@@ -374,6 +374,18 @@ fn render_window(window: &MinimalSoftwareWindow, out: &std::path::Path, buffer: 
     println!("rendered {}", out.display());
 }
 
+fn normalized(title: &str) -> String {
+    title
+        .split(" (")
+        .next()
+        .unwrap_or(title)
+        .split(" - ")
+        .next()
+        .unwrap_or(title)
+        .trim()
+        .to_lowercase()
+}
+
 fn main() {
     let window = MinimalSoftwareWindow::new(slint::platform::software_renderer::RepaintBufferType::ReusedBuffer);
     slint::platform::set_platform(Box::new(HeadlessPlatform { window: window.clone() })).expect("headless platform");
@@ -482,7 +494,7 @@ fn main() {
                 snapshot
                     .tracks
                     .iter()
-                    .map(|track| (format!("{}|{}", track.artist.as_deref().unwrap_or("").trim().to_lowercase(), track.title.trim().to_lowercase()), track.id.0.clone()))
+                    .map(|track| (format!("{}|{}", track.artist.as_deref().unwrap_or("").trim().to_lowercase(), normalized(&track.title)), track.id.0.clone()))
                     .collect(),
             ));
         let state_for_art = state.clone();
@@ -502,7 +514,7 @@ fn main() {
         let textures_for_rec = textures.clone();
         let state_for_rec = state.clone();
         ui.on_artwork_for_rec(move |artist, title| {
-            let key = format!("{}|{}", artist.trim().to_lowercase(), title.trim().to_lowercase());
+            let key = format!("{}|{}", artist.trim().to_lowercase(), normalized(title.as_str()));
             let id = lookup.borrow().get(&key).cloned().or_else(|| by_artist.borrow().get(artist.trim().to_lowercase().as_str()).cloned());
             match id {
                 Some(id) => textures_for_rec.borrow_mut().for_track(&state_for_rec, &id),
