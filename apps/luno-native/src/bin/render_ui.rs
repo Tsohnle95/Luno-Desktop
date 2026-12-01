@@ -20,7 +20,7 @@ mod artwork;
 
 use slint::platform::software_renderer::MinimalSoftwareWindow;
 use slint::platform::{Platform, WindowAdapter};
-use slint::{Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
+use slint::{Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use std::rc::Rc;
 
 struct HeadlessPlatform {
@@ -183,7 +183,9 @@ fn apply_route(ui: &MainWindow, route: &str) {
                     art: swatch(index as u32),
                 })
                 .collect();
-            ui.set_home_recent_cards(ModelRc::from(Rc::new(VecModel::from(recent_cards))));
+            if ui.get_home_recent_cards().row_count() == 0 {
+                ui.set_home_recent_cards(ModelRc::from(Rc::new(VecModel::from(recent_cards))));
+            }
             ui.set_home_recent(ModelRc::from(Rc::new(VecModel::from(recent_rows))));
             let favorite_rows = vec![track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true)];
             let favorite_cards: Vec<HomeCard> = favorite_rows
@@ -197,7 +199,9 @@ fn apply_route(ui: &MainWindow, route: &str) {
                     art: swatch(index as u32 + 2),
                 })
                 .collect();
-            ui.set_home_favorite_cards(ModelRc::from(Rc::new(VecModel::from(favorite_cards))));
+            if ui.get_home_favorite_cards().row_count() == 0 {
+                ui.set_home_favorite_cards(ModelRc::from(Rc::new(VecModel::from(favorite_cards))));
+            }
             ui.set_home_favorites(ModelRc::from(Rc::new(VecModel::from(favorite_rows))));
             ui.set_recommendations(ModelRc::from(Rc::new(VecModel::from(vec![
                 RecRow { artist: "Abstract".into(), title: "22".into(), key: "Abstract-22".into(), score: "92%".into() },
