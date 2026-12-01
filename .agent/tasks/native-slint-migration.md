@@ -10,6 +10,26 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Native UI parity — round 134 (measured against captures)
+
+Built a live comparison path: `render_ui --live` bootstraps the real engine
+snapshot and `LUNO_RENDER_W/H` renders at the owner's window size. Measured the
+reference (All Music, 1180x801) with pixel scans: panels at 7..247 / 255..923 /
+931..1171, row top 64, hero 64..352, player 682..801. Native now measures
+8..248 / 256..924 / 932..1172, hero 64..~350, player 682..801.
+
+Fixed along the way: panels were invisible (same colour as the background, no
+gaps or radius); the row was centred by the window instead of pinned (x=0);
+the sidebar expanded to 373 px because the row's width ignored the queue; hero
+copy and actions sat at the wrong offsets; the table had an extra Album column;
+queue pills and arrows differed; the player progress inset and right-hand group
+were off; Home lacked its greeting, subtitle and card layout.
+
+Known deltas in the paired captures (dist-native/ui-parity): sidebar artwork is
+swatches in the renderer, Home's Made-for-you row is empty without a playing
+track, and player/progress insets are within ~20 px. Real-window captures with
+the app playing are still the final arbiter.
+
 ## Native UI parity — round 132 (owner screenshot review)
 
 Owner review against live captures found: sidebar cards did not navigate

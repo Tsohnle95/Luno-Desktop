@@ -237,7 +237,7 @@ component TrackEntry inherits Rectangle {
         background: #1f1f1f;
     }
     Text {
-        x: parent.width - 300px;
+        x: parent.width - 224px;
         y: 0;
         width: 120px;
         height: parent.height;
@@ -296,6 +296,7 @@ component QueueEntry inherits Rectangle {
         y: 0;
         width: 64px;
         height: parent.height;
+        visible: hover.has-hover;
         alignment: end;
         spacing: 2px;
         Text {
@@ -746,7 +747,7 @@ export component MainWindow inherits Window {
     title: "Luno";
     preferred-width: 1180px;
     preferred-height: 720px;
-    background: #121212;
+    background: #000000;
 
     in property <[TrackRow]> tracks: [];
     in property <[ScopeRow]> scopes: [];
@@ -909,16 +910,17 @@ export component MainWindow inherits Window {
         height: 56px;
         background: #000000;
         HorizontalLayout {
-            padding-left: 14px;
-            padding-right: 14px;
+            padding-left: 34px;
+            padding-right: 34px;
             spacing: 8px;
             TopChevron { clicked => { root.route = "library"; } }
             TopChevron { forward: true; clicked => { } }
             Rectangle { width: 4px; }
-            TopHome { clicked => { root.route = "home"; root.refresh-home(); } }
             Rectangle { horizontal-stretch: 1; }
+            Rectangle { width: 40px; }
+            TopHome { clicked => { root.route = "home"; root.refresh-home(); } }
             Rectangle {
-                width: 420px;
+                width: 340px;
                 height: 36px;
                 border-radius: 18px;
                 background: #1a1a1a;
@@ -974,19 +976,24 @@ export component MainWindow inherits Window {
     }
 
     HorizontalLayout {
-        y: 56px;
-        width: parent.width - (root.queue-visible ? 268px : 0px);
-        height: parent.height - 56px - 118px;
-        spacing: 0px;
+        x: 0px;
+        y: 64px;
+        width: parent.width - (root.queue-visible ? 256px : 8px);
+        height: parent.height - 64px - 127px;
+        padding-left: 8px;
+        spacing: 8px;
 
         // Sidebar: Your Library with playlist cards (web parity).
         Rectangle {
             width: 240px;
+            horizontal-stretch: 0;
             background: #121212;
+            border-radius: 8px;
+            clip: true;
             VerticalLayout {
                 padding-top: 16px;
                 padding-bottom: 12px;
-                padding-left: 10px;
+                padding-left: 2px;
                 padding-right: 10px;
                 spacing: 6px;
                 HorizontalLayout {
@@ -1044,8 +1051,11 @@ export component MainWindow inherits Window {
             }
         }
 
-        HorizontalLayout {
-            spacing: 0px;
+        Rectangle {
+            horizontal-stretch: 1;
+            background: #121212;
+            border-radius: 8px;
+            clip: true;
 
             VerticalLayout {
                 spacing: 0px;
@@ -1258,27 +1268,28 @@ export component MainWindow inherits Window {
                 if root.route == "library" && !root.library-empty : VerticalLayout {
                     spacing: 0px;
 
-                    // Library hero (web parity): gradient, mosaic, scope title, actions.
+                    // Library hero (web parity): measured from the reference at
+                    // 1180 wide: 288 px tall, 156 px mosaic, 40 px title.
                     Rectangle {
-                        height: 196px;
+                        height: 288px;
                         background: @linear-gradient(135deg, root.hero-start 0%, root.hero-end 100%);
 
                         Rectangle {
                             x: 28px;
-                            y: 26px;
-                            width: 144px;
-                            height: 144px;
+                            y: 28px;
+                            width: 156px;
+                            height: 156px;
                             border-radius: 4px;
                             background: #00000033;
                             clip: true;
-                            Image { x: 0; y: 0; width: 72px; height: 72px; source: root.artwork-for(root.tracks.length > 0 ? root.tracks[0].id : ""); image-fit: cover; }
-                            Image { x: 72px; y: 0; width: 72px; height: 72px; source: root.artwork-for(root.tracks.length > 1 ? root.tracks[1].id : ""); image-fit: cover; }
-                            Image { x: 0; y: 72px; width: 72px; height: 72px; source: root.artwork-for(root.tracks.length > 2 ? root.tracks[2].id : ""); image-fit: cover; }
-                            Image { x: 72px; y: 72px; width: 72px; height: 72px; source: root.artwork-for(root.tracks.length > 3 ? root.tracks[3].id : ""); image-fit: cover; }
+                            Image { x: 0; y: 0; width: 78px; height: 78px; source: root.artwork-for(root.tracks.length > 0 ? root.tracks[0].id : ""); image-fit: cover; }
+                            Image { x: 78px; y: 0; width: 78px; height: 78px; source: root.artwork-for(root.tracks.length > 1 ? root.tracks[1].id : ""); image-fit: cover; }
+                            Image { x: 0; y: 78px; width: 78px; height: 78px; source: root.artwork-for(root.tracks.length > 2 ? root.tracks[2].id : ""); image-fit: cover; }
+                            Image { x: 78px; y: 78px; width: 78px; height: 78px; source: root.artwork-for(root.tracks.length > 3 ? root.tracks[3].id : ""); image-fit: cover; }
                         }
                         Text {
-                            x: 196px;
-                            y: 30px;
+                            x: 223px;
+                            y: 104px;
                             height: 16px;
                             text: "Library";
                             color: #ffffffcc;
@@ -1286,20 +1297,20 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                         }
                         Text {
-                            x: 196px;
-                            y: 50px;
-                            width: parent.width - 220px;
-                            height: 52px;
+                            x: 223px;
+                            y: 141px;
+                            width: parent.width - 250px;
+                            height: 48px;
                             text: root.scope-name;
                             color: #ffffff;
-                            font-size: 38px;
+                            font-size: 40px;
                             font-weight: 800;
                             vertical-alignment: center;
                             overflow: elide;
                         }
                         Text {
-                            x: 196px;
-                            y: 106px;
+                            x: 223px;
+                            y: 183px;
                             height: 18px;
                             text: "Luno · \{root.tracks.length} songs";
                             color: #ffffffcc;
@@ -1307,8 +1318,8 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                         }
                         PlayCircle {
-                            x: 196px;
-                            y: 138px;
+                            x: 27px;
+                            y: 217px;
                             playing: false;
                             clicked => {
                                 if (root.tracks.length > 0) {
@@ -1317,35 +1328,33 @@ export component MainWindow inherits Window {
                             }
                         }
                         Rectangle {
-                            x: 254px;
-                            y: 144px;
-                            width: 96px;
-                            height: 32px;
-                            border-radius: 16px;
+                            x: 91px;
+                            y: 222px;
+                            width: 34px;
+                            height: 34px;
+                            border-radius: 17px;
                             background: shuffle-touch.has-hover ? #00000033 : transparent;
-                            shuffle-touch := TouchArea {
-                                clicked => { root.toggle-shuffle(); }
-                            }
-                            Text {
-                                text: "⇄  Shuffle";
-                                color: #ffffff;
-                                font-size: 13px;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
+                            shuffle-touch := TouchArea { clicked => { root.toggle-shuffle(); } }
+                            Path {
+                                x: 9px;
+                                y: 9px;
+                                width: 16px;
+                                height: 16px;
+                                commands: "M 1 4 L 10 4 M 8 1.5 L 10 4 L 8 6.5 M 1 12 L 10 12 M 8 9.5 L 10 12 L 8 14.5";
+                                stroke: #ffffff;
+                                stroke-width: 1.4px;
                             }
                         }
                         Rectangle {
-                            x: 360px;
-                            y: 144px;
-                            width: 118px;
+                            x: 154px;
+                            y: 217px;
+                            width: 128px;
                             height: 32px;
                             border-radius: 16px;
                             border-width: 1px;
                             border-color: #ffffff55;
                             background: fav-touch.has-hover ? #00000022 : transparent;
-                            fav-touch := TouchArea {
-                                clicked => { root.select-scope("favorites"); }
-                            }
+                            fav-touch := TouchArea { clicked => { root.select-scope("favorites"); } }
                             Text {
                                 text: "☆  Favorites";
                                 color: #ffffff;
@@ -1372,9 +1381,9 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                             TouchArea { clicked => { root.cycle-sort(); } }
                         }
-                        Text { x: parent.width - 300px; y: 0; width: 120px; height: parent.height; visible: parent.width > 560px; text: "Date added"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
+                        Text { x: parent.width - 224px; y: 0; width: 120px; height: parent.height; visible: parent.width > 560px; text: "Date added"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
                         Rectangle {
-                            x: parent.width - 56px;
+                            x: parent.width - 44px;
                             y: (parent.height - 12px) / 2;
                             width: 12px;
                             height: 12px;
@@ -2072,16 +2081,16 @@ export component MainWindow inherits Window {
                 // Player bar (web parity)
                 Rectangle {
                     x: 0;
-                    y: parent.height - 118px;
+                    y: parent.height - 119px;
                     width: parent.width;
-                    height: 118px;
+                    height: 119px;
                     background: #000000;
                     VerticalLayout {
                         padding-left: 16px;
                         padding-right: 16px;
-                        padding-top: 8px;
-                        padding-bottom: 6px;
-                        spacing: 4px;
+                        padding-top: 2px;
+                        padding-bottom: 4px;
+                        spacing: 2px;
 
                         HorizontalLayout {
                             spacing: 12px;
@@ -2185,15 +2194,17 @@ export component MainWindow inherits Window {
                                     }
                                 }
                                 PlayerSeek {
-                                    width: 96px;
+                                    width: 90px;
                                     value: root.volume;
                                     scrubbed(volume) => { root.set-volume(volume); }
                                 }
                             }
                         }
 
-                        // Progress row
+                        // Progress row (reference insets the bar: 232..1040).
                         HorizontalLayout {
+                            padding-left: 168px;
+                            padding-right: 76px;
                             spacing: 8px;
                             Text {
                                 text: root.position-label;
@@ -2562,15 +2573,17 @@ export component MainWindow inherits Window {
     }
     // Queue drawer (web right column); overlays content until U3 restructures the grid.
     if root.queue-visible : Rectangle {
-        x: parent.width - 268px;
-        y: 56px;
-        width: 260px;
-        height: parent.height - 56px - 118px;
-        background: #121212;
+        x: parent.width - 248px;
+        y: 64px;
+        width: 240px;
+        height: parent.height - 64px - 127px;
         border-radius: 8px;
+        clip: true;
+        background: #121212;
         VerticalLayout {
-            padding: 14px;
-            spacing: 8px;
+            padding: 18px;
+            padding-bottom: 14px;
+            spacing: 4px;
             HorizontalLayout {
                 spacing: 18px;
                 Text {
@@ -2604,35 +2617,13 @@ export component MainWindow inherits Window {
                     TouchArea { clicked => { root.queue-visible = false; } }
                 }
             }
-            HorizontalLayout {
-                spacing: 6px;
-                Rectangle {
-                    height: 26px;
-                    border-radius: 13px;
-                    border-width: 1px;
-                    border-color: #282828;
-                    background: transparent;
-                    width: 74px;
-                    Text { text: "Shuffle"; color: #b3b3b3; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
-                    TouchArea { clicked => { root.toggle-shuffle(); } }
-                }
-                Rectangle {
-                    height: 26px;
-                    border-radius: 13px;
-                    border-width: 1px;
-                    border-color: #282828;
-                    background: transparent;
-                    width: 74px;
-                    Text { text: "Repeat"; color: #b3b3b3; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
-                    TouchArea { clicked => { root.cycle-repeat(); } }
-                }
-                Rectangle { horizontal-stretch: 1; }
-            }
             Rectangle {
                 height: 2px;
-                width: 44px;
+                width: 52px;
                 background: AccentColors.base;
+                x: 14px;
             }
+            Rectangle { height: 12px; }
             Text { text: "Now playing"; color: #b3b3b3; font-size: 12px; font-weight: 700; }
             ListView {
                 for entry[i] in root.queue-rows : QueueEntry {

@@ -12,6 +12,9 @@
 
 slint::include_modules!();
 
+#[path = "../app.rs"]
+mod app;
+
 use slint::platform::software_renderer::MinimalSoftwareWindow;
 use slint::platform::{Platform, WindowAdapter};
 use slint::{Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
@@ -271,11 +274,13 @@ fn check_states(ui: &MainWindow, window: &MinimalSoftwareWindow) -> bool {
         // not just the damaged region (which could hide a blank shell).
         window.set_size(slint::PhysicalSize::new(1, 1));
         slint::platform::update_timers_and_animations();
-        window.set_size(slint::PhysicalSize::new(1180, 720));
+        {
+            let (width, height) = render_size();
+            window.set_size(slint::PhysicalSize::new(width as u32, height as u32));
+        }
         slint::platform::update_timers_and_animations();
         window.request_redraw();
-        let width = 1180;
-        let height = 720;
+        let (width, height) = render_size();
         let mut buffer = vec![Rgb8Pixel { r: 18, g: 18, b: 18 }; width * height];
         window.draw_if_needed(|renderer| {
             renderer.render(&mut buffer, width);
@@ -312,12 +317,18 @@ fn reset_baseline(ui: &MainWindow) {
     ui.set_playing(false);
 }
 
+fn render_size() -> (usize, usize) {
+    let env = |key: &str, default: usize| {
+        std::env::var(key).ok().and_then(|value| value.parse().ok()).unwrap_or(default)
+    };
+    (env("LUNO_RENDER_W", 1180), env("LUNO_RENDER_H", 720))
+}
+
 fn render_window(window: &MinimalSoftwareWindow, out: &std::path::Path, buffer: &mut [Rgb8Pixel]) {
-    let width = 1180;
+    let (width, height) = render_size();
     window.draw_if_needed(|renderer| {
         renderer.render(buffer, width);
     });
-    let height = 720;
     let mut png = image::RgbImage::new(width as u32, height as u32);
     for (index, pixel) in buffer.iter().enumerate() {
         png.put_pixel((index % width) as u32, (index / width) as u32, image::Rgb([pixel.r, pixel.g, pixel.b]));
@@ -354,6 +365,80 @@ fn main() {
     ui.set_scope_id("all".into());
     ui.set_scope_name("All Music".into());
     ui.set_status("4339 tracks · Collection order".into());
+    if std::env::args().any(|arg| arg == "--live") {
+        let state = app::bootstrap(None).expect("live engine");
+        let snapshot = state.library();
+        let scopes: Vec<ScopeRow> = app::scopes(&snapshot)
+            .into_iter()
+            .map(|entry| {
+                let art = app::scope_sample_ids(&snapshot, &entry.id, 4);
+                let mut art = art.into_iter();
+                ScopeRow {
+                    id: entry.id.into(),
+                    name: entry.name.into(),
+                    count: entry.count as i32,
+                    art1: art.next().unwrap_or_default().into(),
+                    art2: art.next().unwrap_or_default().into(),
+                    art3: art.next().unwrap_or_default().into(),
+                    art4: art.next().unwrap_or_default().into(),
+                }
+            })
+            .collect();
+        ui.set_scopes(ModelRc::from(Rc::new(VecModel::from(scopes))));
+        let rows: Vec<TrackRow> = app::rows_for_scope(&snapshot, "all")
+            .into_iter()
+            .map(|row| TrackRow {
+                id: row.id.clone().into(),
+                title: row.title.clone().into(),
+                artist: row.artist.clone().into(),
+                album: row.album.clone().into(),
+                favorite: row.favorite,
+                duration_label: app::format_duration(row.duration_ms).into(),
+                added_label: app::format_added(row.added_ms).into(),
+            })
+            .collect();
+        ui.set_status(format!("{} tracks · Collection order", rows.len()).into());
+        ui.set_home_summary(
+            format!(
+                "{} tracks · {} playlists · {} favorites",
+                rows.len(),
+                snapshot.playlists.len(),
+                rows.iter().filter(|row| row.favorite).count()
+            )
+            .into(),
+        );
+        ui.set_home_greeting(app::home_greeting().into());
+        ui.set_home_subtitle(
+            format!("{} songs in your library — your next favorite is waiting.", rows.len()).into(),
+        );
+        let recent: Vec<TrackRow> = rows.iter().take(10).cloned().collect();
+        let favorites: Vec<TrackRow> = rows.iter().filter(|row| row.favorite).take(10).cloned().collect();
+        ui.set_home_recent(ModelRc::from(Rc::new(VecModel::from(recent))));
+        ui.set_home_favorites(ModelRc::from(Rc::new(VecModel::from(favorites))));
+        let queue: Vec<QueueRow> = rows
+            .iter()
+            .take(6)
+            .enumerate()
+            .map(|(index, row)| QueueRow {
+                id: row.id.clone(),
+                title: row.title.clone(),
+                artist: row.artist.clone(),
+                current: index == 0,
+            })
+            .collect();
+        ui.set_queue_rows(ModelRc::from(Rc::new(VecModel::from(queue))));
+        if let Some(first) = rows.first() {
+            ui.set_now_playing(first.title.clone());
+            ui.set_now_playing_artist(first.artist.clone());
+            ui.set_current_track_id(first.id.clone());
+            ui.set_playing(true);
+            ui.set_progress(0.35);
+            ui.set_position_label("1:24".into());
+            ui.set_duration_label(first.duration_label.clone());
+        }
+        ui.set_tracks(ModelRc::from(Rc::new(VecModel::from(rows))));
+    }
+
     ui.set_route("library".into());
     ui.set_now_playing("22 (feat. Delaney)".into());
     ui.set_position_label("1:24".into());
@@ -362,14 +447,17 @@ fn main() {
     let cache = Rc::new(std::cell::RefCell::new(swatches));
     let lookup = cache.clone();
     ui.on_artwork_for(move |id| {
-        let index = id.rsplit('t').next().and_then(|n| n.parse::<usize>().ok()).unwrap_or(1);
-        lookup.borrow().get(index.saturating_sub(1) % 9).cloned().unwrap_or_default()
+        let hash = id.bytes().fold(0u32, |acc, byte| acc.wrapping_mul(31).wrapping_add(byte as u32));
+        lookup.borrow().get((hash % 9) as usize).cloned().unwrap_or_default()
     });
 
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|arg| arg == "--check") {
         ui.show().expect("show");
-        window.set_size(slint::PhysicalSize::new(1180, 720));
+        {
+            let (width, height) = render_size();
+            window.set_size(slint::PhysicalSize::new(width as u32, height as u32));
+        }
         if !check_states(&ui, &window) {
             std::process::exit(1);
         }
@@ -386,7 +474,8 @@ fn main() {
     if all {
         let directory = std::path::Path::new(&out);
         std::fs::create_dir_all(directory).expect("snapshot dir");
-        let mut buffer = vec![Rgb8Pixel { r: 18, g: 18, b: 18 }; 1180 * 720];
+        let (width, height) = render_size();
+        let mut buffer = vec![Rgb8Pixel { r: 18, g: 18, b: 18 }; width * height];
         for route in [
             "library", "playing", "discover", "download", "settings", "queue", "artwork", "sync",
             "transfer", "home", "recent", "song", "collection", "dialog-delete", "dialog-edit",
@@ -398,7 +487,10 @@ fn main() {
             // forces a full relayout and a whole-window repaint for every state.
             window.set_size(slint::PhysicalSize::new(1, 1));
             slint::platform::update_timers_and_animations();
-            window.set_size(slint::PhysicalSize::new(1180, 720));
+            {
+            let (width, height) = render_size();
+            window.set_size(slint::PhysicalSize::new(width as u32, height as u32));
+        }
             slint::platform::update_timers_and_animations();
             window.request_redraw();
             render_window(&window, &directory.join(format!("ui-{route}.png")), &mut buffer);
@@ -408,9 +500,13 @@ fn main() {
     let route = args.get(2).cloned().unwrap_or_else(|| "library".into());
     apply_route(&ui, &route);
     ui.show().expect("show");
-    window.set_size(slint::PhysicalSize::new(1180, 720));
+    {
+            let (width, height) = render_size();
+            window.set_size(slint::PhysicalSize::new(width as u32, height as u32));
+        }
     slint::platform::update_timers_and_animations();
     window.request_redraw();
-    let mut buffer = vec![Rgb8Pixel { r: 18, g: 18, b: 18 }; 1180 * 720];
+    let (width, height) = render_size();
+        let mut buffer = vec![Rgb8Pixel { r: 18, g: 18, b: 18 }; width * height];
     render_window(&window, std::path::Path::new(&out), &mut buffer);
 }
