@@ -60,6 +60,67 @@ fn track(id: &str, title: &str, artist: &str, album: &str, favorite: bool) -> Tr
     }
 }
 
+fn apply_home_fixtures(ui: &MainWindow) {
+
+            ui.set_route("home".into());
+            ui.set_home_summary("4339 tracks · 63 playlists · 16 favorites".into());
+            ui.set_home_greeting("Good evening".into());
+            ui.set_home_subtitle("4339 songs in your library — your next favorite is waiting.".into());
+            let recent_rows = vec![
+                track("t1", "22 (feat. Delaney)", "Abstract", "Rare Seconds", false),
+                track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true),
+            ];
+            let recent_cards: Vec<HomeCard> = recent_rows
+                .iter()
+                .enumerate()
+                .map(|(index, row)| HomeCard {
+                    id: row.id.clone(),
+                    key: "".into(),
+                    title: row.title.clone(),
+                    subtitle: row.artist.clone(),
+                    art: swatch(index as u32),
+                })
+                .collect();
+            if ui.get_home_recent_cards().row_count() == 0 {
+                ui.set_home_recent_cards(ModelRc::from(Rc::new(VecModel::from(recent_cards))));
+            }
+            ui.set_home_recent(ModelRc::from(Rc::new(VecModel::from(recent_rows.clone()))));
+            let favorite_rows = vec![track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true)];
+            let favorite_cards: Vec<HomeCard> = favorite_rows
+                .iter()
+                .enumerate()
+                .map(|(index, row)| HomeCard {
+                    id: row.id.clone(),
+                    key: "".into(),
+                    title: row.title.clone(),
+                    subtitle: row.artist.clone(),
+                    art: swatch(index as u32 + 2),
+                })
+                .collect();
+            if ui.get_home_favorite_cards().row_count() == 0 {
+                ui.set_home_favorite_cards(ModelRc::from(Rc::new(VecModel::from(favorite_cards))));
+            }
+            ui.set_home_favorites(ModelRc::from(Rc::new(VecModel::from(favorite_rows))));
+            let popular_cards: Vec<HomeCard> = recent_rows
+                .iter()
+                .enumerate()
+                .map(|(index, row)| HomeCard {
+                    id: row.id.clone(),
+                    key: "".into(),
+                    title: row.title.clone(),
+                    subtitle: row.artist.clone(),
+                    art: swatch(index as u32 + 4),
+                })
+                .collect();
+            ui.set_home_popular_cards(ModelRc::from(Rc::new(VecModel::from(popular_cards))));
+            ui.set_recommendations(ModelRc::from(Rc::new(VecModel::from(vec![
+                RecRow { artist: "Abstract".into(), title: "22".into(), key: "Abstract-22".into(), score: "92%".into() },
+                RecRow { artist: "Abstract".into(), title: "Exposed".into(), key: "Abstract-Exposed".into(), score: "88%".into() },
+                RecRow { artist: "Bonobo".into(), title: "Kong".into(), key: "Bonobo-Kong".into(), score: "81%".into() },
+                RecRow { artist: "Tycho".into(), title: "Awake".into(), key: "Tycho-Awake".into(), score: "74%".into() },
+            ]))));
+}
+
 fn apply_route(ui: &MainWindow, route: &str) {
     if route == "library" {
         // "All Music" hashes to gradient 4 in the web shell; mirror it here so
@@ -164,63 +225,7 @@ fn apply_route(ui: &MainWindow, route: &str) {
             ui.set_collection_art_id("t2".into());
         }
         "home" => {
-            ui.set_route("home".into());
-            ui.set_home_summary("4339 tracks · 63 playlists · 16 favorites".into());
-            ui.set_home_greeting("Good evening".into());
-            ui.set_home_subtitle("4339 songs in your library — your next favorite is waiting.".into());
-            let recent_rows = vec![
-                track("t1", "22 (feat. Delaney)", "Abstract", "Rare Seconds", false),
-                track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true),
-            ];
-            let recent_cards: Vec<HomeCard> = recent_rows
-                .iter()
-                .enumerate()
-                .map(|(index, row)| HomeCard {
-                    id: row.id.clone(),
-                    key: "".into(),
-                    title: row.title.clone(),
-                    subtitle: row.artist.clone(),
-                    art: swatch(index as u32),
-                })
-                .collect();
-            if ui.get_home_recent_cards().row_count() == 0 {
-                ui.set_home_recent_cards(ModelRc::from(Rc::new(VecModel::from(recent_cards))));
-            }
-            ui.set_home_recent(ModelRc::from(Rc::new(VecModel::from(recent_rows.clone()))));
-            let favorite_rows = vec![track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true)];
-            let favorite_cards: Vec<HomeCard> = favorite_rows
-                .iter()
-                .enumerate()
-                .map(|(index, row)| HomeCard {
-                    id: row.id.clone(),
-                    key: "".into(),
-                    title: row.title.clone(),
-                    subtitle: row.artist.clone(),
-                    art: swatch(index as u32 + 2),
-                })
-                .collect();
-            if ui.get_home_favorite_cards().row_count() == 0 {
-                ui.set_home_favorite_cards(ModelRc::from(Rc::new(VecModel::from(favorite_cards))));
-            }
-            ui.set_home_favorites(ModelRc::from(Rc::new(VecModel::from(favorite_rows))));
-            let popular_cards: Vec<HomeCard> = recent_rows
-                .iter()
-                .enumerate()
-                .map(|(index, row)| HomeCard {
-                    id: row.id.clone(),
-                    key: "".into(),
-                    title: row.title.clone(),
-                    subtitle: row.artist.clone(),
-                    art: swatch(index as u32 + 4),
-                })
-                .collect();
-            ui.set_home_popular_cards(ModelRc::from(Rc::new(VecModel::from(popular_cards))));
-            ui.set_recommendations(ModelRc::from(Rc::new(VecModel::from(vec![
-                RecRow { artist: "Abstract".into(), title: "22".into(), key: "Abstract-22".into(), score: "92%".into() },
-                RecRow { artist: "Abstract".into(), title: "Exposed".into(), key: "Abstract-Exposed".into(), score: "88%".into() },
-                RecRow { artist: "Bonobo".into(), title: "Kong".into(), key: "Bonobo-Kong".into(), score: "81%".into() },
-                RecRow { artist: "Tycho".into(), title: "Awake".into(), key: "Tycho-Awake".into(), score: "74%".into() },
-            ]))));
+            apply_home_fixtures(ui);
         }
         "recent" => {
             ui.set_route("recent".into());
@@ -283,6 +288,11 @@ fn apply_route(ui: &MainWindow, route: &str) {
             ui.set_video_enabled(true);
             ui.set_video_status("Downloading video… 99%".into());
         }
+        "home-scrolled" => {
+            ui.set_route("home".into());
+            ui.set_home_scroll(-380.0);
+            apply_home_fixtures(ui);
+        }
         "playing" => {
             ui.set_route("library".into());
             ui.set_playing(true);
@@ -313,7 +323,7 @@ fn check_states(ui: &MainWindow, window: &MinimalSoftwareWindow) -> bool {
     let routes = [
         "library", "playing", "discover", "download", "settings", "queue", "artwork", "sync",
         "transfer", "home", "recent", "song", "collection", "dialog-delete", "dialog-edit",
-        "dialog-url", "dialog-candidates", "video", "video-wait",
+        "dialog-url", "dialog-candidates", "video", "video-wait", "home-scrolled",
     ];
     let mut ok = true;
     for route in routes {
@@ -602,7 +612,7 @@ fn main() {
         for route in [
             "library", "playing", "discover", "download", "settings", "queue", "artwork", "sync",
             "transfer", "home", "recent", "song", "collection", "dialog-delete", "dialog-edit",
-            "dialog-url", "dialog-candidates", "video", "video-wait",
+            "dialog-url", "dialog-candidates", "video", "video-wait", "home-scrolled",
         ] {
             reset_baseline(&ui);
             apply_route(&ui, route);

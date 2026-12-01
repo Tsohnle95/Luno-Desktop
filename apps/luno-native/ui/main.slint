@@ -828,6 +828,7 @@ export component MainWindow inherits Window {
     in property <[HomeCard]> home-recent-cards: [];
     in property <[HomeCard]> home-favorite-cards: [];
     in property <[HomeCard]> home-popular-cards: [];
+    in-out property <length> home-scroll: 0px;
     in property <QueueRow> queue-current;
     in property <[RecRow]> recommendations: [];
     in property <[SearchRow]> search-results: [];
@@ -1147,6 +1148,7 @@ export component MainWindow inherits Window {
                     background: #121212;
                     ScrollView {
                         vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        viewport-y <=> root.home-scroll;
                         VerticalLayout {
                             padding-left: 32px;
                             padding-right: 32px;
