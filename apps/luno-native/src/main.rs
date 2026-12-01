@@ -128,6 +128,17 @@ fn style_window_macos() {
                 let black: *mut AnyObject = msg_send![class!(NSColor), blackColor];
                 let _: () = msg_send![window, setBackgroundColor: black];
                 let _: () = msg_send![window, setIsMovableByWindowBackground: true];
+        // Borderless windows are square by default; clip the content view so the
+        // shell keeps the reference's rounded corners.
+        let content: *mut AnyObject = msg_send![window, contentView];
+        if !content.is_null() {
+            let _: () = msg_send![content, setWantsLayer: true];
+            let layer: *mut AnyObject = msg_send![content, layer];
+            if !layer.is_null() {
+                let _: () = msg_send![layer, setCornerRadius: 10.0f64];
+                let _: () = msg_send![layer, setMasksToBounds: true];
+            }
+        }
             }
         }
     }
@@ -135,6 +146,44 @@ fn style_window_macos() {
 
 #[cfg(not(target_os = "macos"))]
 fn style_window_macos() {}
+
+/// Drag the window from the current mouse-down event (borderless chrome).
+#[cfg(target_os = "macos")]
+fn begin_window_drag() {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    // SAFETY: called from the Slint event handler for the pointer-down event, so
+    // NSApp's currentEvent is that event and performWindowDragWithEvent: runs the
+    // standard window-drag loop until mouse up.
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if app.is_null() {
+            return;
+        }
+        let event: *mut AnyObject = msg_send![app, currentEvent];
+        if event.is_null() {
+            return;
+        }
+        let windows: *mut AnyObject = msg_send![app, windows];
+        if windows.is_null() {
+            return;
+        }
+        let count: usize = msg_send![windows, count];
+        if count == 0 {
+            return;
+        }
+        for index in 0..count {
+            let window: *mut AnyObject = msg_send![windows, objectAtIndex: index];
+            if !window.is_null() {
+                let _: () = msg_send![window, performWindowDragWithEvent: event];
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn begin_window_drag() {}
 
 thread_local! {
     /// artist|title -> track id, for recommendation artwork.
@@ -610,6 +659,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let preferences = home.as_deref().map(app::load_preferences).unwrap_or_default();
 
     let ui = MainWindow::new()?;
+    ui.on_begin_window_drag(begin_window_drag);
     // Style as early as the platform window exists; the post-show call is a
     // fallback for backends that create the window lazily.
     style_window_macos();

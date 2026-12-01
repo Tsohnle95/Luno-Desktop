@@ -1013,6 +1013,7 @@ export component MainWindow inherits Window {
     callback refresh-recent();
     callback clear-recent();
     callback refresh-home();
+    callback begin-window-drag();
     callback open-song(string);
     callback submit-name(string);
     callback confirm-delete(string);
@@ -1063,6 +1064,14 @@ export component MainWindow inherits Window {
         width: parent.width;
         height: 56px;
         background: #000000;
+        // Whole bar drags the window (borderless chrome).
+        drag-bar := TouchArea {
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                    root.begin-window-drag();
+                }
+            }
+        }
         // Traffic lights (borderless window): centred in the 56 px bar.
         Rectangle { x: 16px; y: 22px; width: 12px; height: 12px; border-radius: 6px; background: #ff5f57; }
         Rectangle { x: 36px; y: 22px; width: 12px; height: 12px; border-radius: 6px; background: #febc2e; }
@@ -1475,12 +1484,11 @@ export component MainWindow inherits Window {
                             width: 177px;
                             height: 177px;
                             border-radius: 4px;
-                            background: #00000033;
                             clip: true;
-                            Image { x: 0; y: 0; width: 78px; height: 78px; source: root.artwork-for(root.hero-art-ids.length > 0 ? root.hero-art-ids[0] : (root.tracks.length > 0 ? root.tracks[0].id : "")); image-fit: cover; }
-                            Image { x: 78px; y: 0; width: 78px; height: 78px; source: root.artwork-for(root.hero-art-ids.length > 1 ? root.hero-art-ids[1] : (root.tracks.length > 1 ? root.tracks[1].id : "")); image-fit: cover; }
-                            Image { x: 0; y: 78px; width: 78px; height: 78px; source: root.artwork-for(root.hero-art-ids.length > 2 ? root.hero-art-ids[2] : (root.tracks.length > 2 ? root.tracks[2].id : "")); image-fit: cover; }
-                            Image { x: 78px; y: 78px; width: 78px; height: 78px; source: root.artwork-for(root.hero-art-ids.length > 3 ? root.hero-art-ids[3] : (root.tracks.length > 3 ? root.tracks[3].id : "")); image-fit: cover; }
+                            Image { x: 0; y: 0; width: parent.width / 2; height: parent.height / 2; source: root.artwork-for(root.hero-art-ids.length > 0 ? root.hero-art-ids[0] : (root.tracks.length > 0 ? root.tracks[0].id : "")); image-fit: cover; }
+                            Image { x: parent.width / 2; y: 0; width: parent.width / 2; height: parent.height / 2; source: root.artwork-for(root.hero-art-ids.length > 1 ? root.hero-art-ids[1] : (root.tracks.length > 1 ? root.tracks[1].id : "")); image-fit: cover; }
+                            Image { x: 0; y: parent.height / 2; width: parent.width / 2; height: parent.height / 2; source: root.artwork-for(root.hero-art-ids.length > 2 ? root.hero-art-ids[2] : (root.tracks.length > 2 ? root.tracks[2].id : "")); image-fit: cover; }
+                            Image { x: parent.width / 2; y: parent.height / 2; width: parent.width / 2; height: parent.height / 2; source: root.artwork-for(root.hero-art-ids.length > 3 ? root.hero-art-ids[3] : (root.tracks.length > 3 ? root.tracks[3].id : "")); image-fit: cover; }
                         }
                         Text {
                             x: 223px;
