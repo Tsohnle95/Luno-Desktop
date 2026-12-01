@@ -2793,12 +2793,13 @@ export component MainWindow inherits Window {
         clip: true;
         background: #121212;
         VerticalLayout {
-            padding-left: 17px;
+            padding-left: 11px;
             padding-right: 16px;
             padding-top: 19px;
             padding-bottom: 14px;
             spacing: 4px;
             HorizontalLayout {
+                padding-left: 6px;
                 spacing: 22px;
                 Text {
                     text: "Queue";
@@ -2835,7 +2836,6 @@ export component MainWindow inherits Window {
                 background: AccentColors.base;
                 x: 0px;
             }
-            Rectangle { height: 8px; }
             Text { text: "Now playing"; color: #b3b3b3; font-size: 12px; font-weight: 700; visible: root.queue-rows.length > 0 || root.queue-current.id != ""; }
             if root.queue-rows.length == 0 && root.queue-current.id == "" : Text {
                 text: "Queue is empty";
