@@ -172,6 +172,12 @@ fn apply_route(ui: &MainWindow, route: &str) {
             ui.set_home_favorites(ModelRc::from(Rc::new(VecModel::from(vec![
                 track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true),
             ]))));
+            ui.set_recommendations(ModelRc::from(Rc::new(VecModel::from(vec![
+                RecRow { artist: "Bonobo".into(), title: "Kong".into(), key: "Bonobo-Kong".into(), score: "92%".into() },
+                RecRow { artist: "Bonobo".into(), title: "Kiara".into(), key: "Bonobo-Kiara".into(), score: "88%".into() },
+                RecRow { artist: "Tycho".into(), title: "Awake".into(), key: "Tycho-Awake".into(), score: "81%".into() },
+                RecRow { artist: "Emancipator".into(), title: "Soon It Will Be Cold".into(), key: "Emancipator-Soon".into(), score: "74%".into() },
+            ]))));
         }
         "recent" => {
             ui.set_route("recent".into());

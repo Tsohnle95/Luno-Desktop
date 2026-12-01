@@ -121,6 +121,32 @@ fn prefetch_artwork(state: &std::sync::Arc<luno_core::state::AppState>, ids: &[T
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // CLI equivalents for the capture env vars, so the app can be launched with
+    // `open ... --args` and come to the front.
+    {
+        let args: Vec<String> = std::env::args().collect();
+        let mut index = 1;
+        while index < args.len() {
+            match args[index].as_str() {
+                "--route" => {
+                    if let Some(value) = args.get(index + 1) {
+                        std::env::set_var("LUNO_ROUTE", value);
+                        index += 1;
+                    }
+                }
+                "--autoplay" => std::env::set_var("LUNO_AUTOPLAY", "1"),
+                "--window" => {
+                    if let Some((width, height)) = args.get(index + 1).and_then(|value| value.split_once('x')) {
+                        std::env::set_var("LUNO_WINDOW_W", width);
+                        std::env::set_var("LUNO_WINDOW_H", height);
+                        index += 1;
+                    }
+                }
+                _ => {}
+            }
+            index += 1;
+        }
+    }
     let startup = std::time::Instant::now();
     let requested_root = music_root_from_args();
     let (state, startup_warning) = match app::bootstrap(requested_root) {

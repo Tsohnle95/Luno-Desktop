@@ -706,25 +706,25 @@ component MediaCard inherits Rectangle {
     in property <image> art;
     in property <bool> gradient: false;
     callback picked();
-    width: 168px;
-    height: 214px;
+    width: 155px;
+    height: 201px;
     border-radius: 6px;
     background: hover.has-hover ? #232323 : #181818;
     hover := TouchArea { clicked => { root.picked(); } }
     Rectangle {
         x: 8px;
         y: 8px;
-        width: 152px;
-        height: 152px;
+        width: 139px;
+        height: 139px;
         border-radius: 4px;
         background: root.gradient ? @linear-gradient(135deg, #9b59b6 0%, #6c3483 100%) : #282828;
         clip: true;
-        Image { source: root.art; width: 152px; height: 152px; image-fit: cover; }
+        Image { source: root.art; width: 139px; height: 139px; image-fit: cover; }
     }
     Text {
         x: 8px;
-        y: 168px;
-        width: 152px;
+        y: 156px;
+        width: 139px;
         height: 18px;
         text: root.title;
         color: #ffffff;
@@ -734,8 +734,8 @@ component MediaCard inherits Rectangle {
     }
     Text {
         x: 8px;
-        y: 188px;
-        width: 152px;
+        y: 176px;
+        width: 139px;
         height: 16px;
         text: root.subtitle;
         color: #b3b3b3;
@@ -1084,7 +1084,7 @@ export component MainWindow inherits Window {
                             Text { text: root.home-subtitle; color: #b3b3b3; font-size: 14px; }
                             if root.recommendations.length > 0 : SectionHead { label: "Made for you"; action => { root.route = "discover"; root.refresh-discover(); } }
                             if root.recommendations.length > 0 : Rectangle {
-                                height: 214px;
+                                height: 202px;
                                 clip: true;
                                 HorizontalLayout {
                                     spacing: 16px;
@@ -1100,7 +1100,7 @@ export component MainWindow inherits Window {
                             }
                             if root.home-recent.length > 0 : SectionHead { label: "Recently played"; action => { root.route = "recent"; root.refresh-recent(); } }
                             if root.home-recent.length > 0 : Rectangle {
-                                height: 214px;
+                                height: 202px;
                                 clip: true;
                                 HorizontalLayout {
                                     spacing: 16px;
@@ -1114,7 +1114,7 @@ export component MainWindow inherits Window {
                             }
                             if root.home-favorites.length > 0 : SectionHead { label: "Favorite songs"; action => { root.select-scope("favorites"); } }
                             if root.home-favorites.length > 0 : Rectangle {
-                                height: 214px;
+                                height: 202px;
                                 clip: true;
                                 HorizontalLayout {
                                     spacing: 16px;
