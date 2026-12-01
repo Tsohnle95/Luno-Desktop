@@ -2170,6 +2170,7 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 10px;
                                 alignment: end;
+                                padding-right: 60px;
                                 PlayerIconButton {
                                     kind: "star";
                                     tint: root.current-favorite ? AccentColors.base : #b3b3b3;
@@ -2209,12 +2210,12 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             padding-left: 168px;
                             padding-right: 76px;
-                            spacing: 8px;
+                            spacing: 24px;
                             Text {
                                 text: root.position-label;
                                 color: #b3b3b3;
                                 font-size: 11px;
-                                width: 40px;
+                                width: 24px;
                                 horizontal-alignment: right;
                                 vertical-alignment: center;
                             }
@@ -2585,7 +2586,9 @@ export component MainWindow inherits Window {
         clip: true;
         background: #121212;
         VerticalLayout {
-            padding: 18px;
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 30px;
             padding-bottom: 14px;
             spacing: 4px;
             HorizontalLayout {
