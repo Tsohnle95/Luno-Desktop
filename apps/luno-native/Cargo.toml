@@ -4,6 +4,8 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 description = "Luno native desktop shell (Rust core + Slint) — migration spike"
+# `cargo run` without --bin must launch the app, not the snapshot renderer.
+default-run = "luno-native"
 
 [build-dependencies]
 slint-build = "1.19.1"
