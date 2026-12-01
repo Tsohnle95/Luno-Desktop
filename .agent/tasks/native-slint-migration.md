@@ -10,6 +10,16 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Native UI parity — round 139 (font investigation)
+
+Font families are honoured by Slint (a "Courier New" title measured 215 px vs
+173 px for the default), but "Helvetica Neue" and "Helvetica" render the same
+173 px width as the default face. So the remaining width delta against the
+WebView is a bold-face/advance-width difference, not a missing family. The hero
+title keeps the 3 px letter-spacing compensation (196 px vs the reference's
+202 px); body text remains ~10-15% narrower at equal cap height and is left
+uncompensated rather than tracked unevenly.
+
 ## Native UI parity — round 136 (sweep complete)
 
 Dialog sweep at 1180x801 finished: reviewed-delete, edit-metadata, playlist-URL
