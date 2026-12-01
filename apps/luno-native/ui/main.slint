@@ -1176,7 +1176,7 @@ export component MainWindow inherits Window {
                     Chip { label: "Playlists"; pressed: true; }
                     Chip { label: "Albums"; }
                 }
-                Rectangle { height: 4px; }
+                Rectangle { height: 0px; }
                 ListView {
                     vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                     for scope in root.scopes : PlaylistCard {
