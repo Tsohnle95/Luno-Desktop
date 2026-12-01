@@ -2482,6 +2482,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let search = search.clone();
         let sort = sort.clone();
         let context = context.clone();
+        let popular_textures = artwork_textures.clone();
         let weak = ui.as_weak();
         // Home models are only populated by the refresh callback, which is
         // wired after ui.show(); invoke it here for LUNO_ROUTE=home captures.
@@ -2759,6 +2760,25 @@ fn main() -> Result<(), slint::PlatformError> {
                         } else {
                             ui.set_preview_status("Preview stopped".into());
                         }
+                    }
+                    Event::PlayStatisticsSnapshot { snapshot: stats } => {
+                        let mut counts = stats.tracks.clone();
+                        counts.sort_by(|left, right| right.plays.cmp(&left.plays));
+                        let cards: Vec<HomeCard> = counts
+                            .iter()
+                            .take(10)
+                            .filter_map(|entry| {
+                                let (title, artist) = lookup.borrow().get(&entry.track_id).cloned()?;
+                                Some(HomeCard {
+                                    id: entry.track_id.clone().into(),
+                                    key: "".into(),
+                                    title: title.into(),
+                                    subtitle: artist.into(),
+                                    art: popular_textures.borrow_mut().for_track(&state, &entry.track_id),
+                                })
+                            })
+                            .collect();
+                        ui.set_home_popular_cards(Rc::new(slint::VecModel::from(cards)).into());
                     }
                     Event::SaveState { state: save } => {
                         match save.state {

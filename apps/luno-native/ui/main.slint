@@ -827,6 +827,7 @@ export component MainWindow inherits Window {
     in property <[HomeCard]> home-cards: [];
     in property <[HomeCard]> home-recent-cards: [];
     in property <[HomeCard]> home-favorite-cards: [];
+    in property <[HomeCard]> home-popular-cards: [];
     in property <QueueRow> queue-current;
     in property <[RecRow]> recommendations: [];
     in property <[SearchRow]> search-results: [];
@@ -1188,8 +1189,22 @@ export component MainWindow inherits Window {
                                 height: 202px;
                                 clip: true;
                                 HorizontalLayout {
-                                    spacing: 16px;
+                                    spacing: 12px;
                                     for card in root.home-favorite-cards : MediaCard {
+                                        title: card.title;
+                                        subtitle: card.subtitle;
+                                        art: card.art;
+                                        picked => { root.play-track(card.id); }
+                                    }
+                                }
+                            }
+                            if root.home-popular-cards.length > 0 : SectionHead { label: "Most popular"; action => { root.route = "library"; root.select-scope("all"); } }
+                            if root.home-popular-cards.length > 0 : Rectangle {
+                                height: 202px;
+                                clip: true;
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    for card in root.home-popular-cards : MediaCard {
                                         title: card.title;
                                         subtitle: card.subtitle;
                                         art: card.art;
