@@ -37,6 +37,12 @@ buttons, font metrics (documented), reference-session data.
 spacer with 17 px gaps, so moving it up needs a layout restructure rather than a
 guess. Left unchanged this round; recorded as open.
 
+## Round 177 — post-UI-change receipt
+
+After the measured-parity changes (icons, hero, cards, rows), the macOS app
+rebuilt and its self-check passed: "self-check ok: 4343 tracks"; native 37 tests
+green. CI for the latest push is still queued (account Actions limit).
+
 ## Round 176 — row-title measurement caveat
 
 Splitting the row into title (white) and artist (grey) bands gave an
