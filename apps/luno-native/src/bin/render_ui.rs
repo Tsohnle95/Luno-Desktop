@@ -218,6 +218,11 @@ fn apply_route(ui: &MainWindow, route: &str) {
             }
             ui.set_video_frame(Image::from_rgba8(buffer));
         }
+        "video-wait" => {
+            ui.set_route("library".into());
+            ui.set_video_enabled(true);
+            ui.set_video_status("Downloading video… 99%".into());
+        }
         "playing" => {
             ui.set_route("library".into());
             ui.set_playing(true);
@@ -377,7 +382,7 @@ fn main() {
         for route in [
             "library", "playing", "discover", "download", "settings", "queue", "artwork", "sync",
             "transfer", "home", "recent", "song", "collection", "dialog-delete", "dialog-edit",
-            "dialog-url", "dialog-candidates", "video",
+            "dialog-url", "dialog-candidates", "video", "video-wait",
         ] {
             reset_baseline(&ui);
             apply_route(&ui, route);

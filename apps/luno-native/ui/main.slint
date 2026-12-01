@@ -1942,6 +1942,18 @@ export component MainWindow inherits Window {
                         x: 12px;
                         y: 10px;
                     }
+                    // Without a decoded frame the pane would be a silent black
+                    // rectangle; say what is happening instead.
+                    Text {
+                        text: root.video-status;
+                        color: #ffffff;
+                        font-size: 15px;
+                        width: parent.width;
+                        height: parent.height;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        visible: root.video-frame.width == 0;
+                    }
                     PillButton {
                         text: "Fullscreen";
                         x: 12px;
