@@ -251,6 +251,65 @@ pub fn rows_for_scope(snapshot: &LibrarySnapshot, scope: &str) -> Vec<RowData> {
         .collect()
 }
 
+/// Same deterministic scope gradient as the web shell (hash of the display
+/// name, mod 10), returned as start/end RGB pairs in order.
+pub fn scope_gradient(name: &str) -> usize {
+    let mut hash: u32 = 0;
+    for character in name.chars() {
+        hash = hash.wrapping_mul(31).wrapping_add(character as u32);
+    }
+    (hash % 10) as usize
+}
+
+pub const SCOPE_GRADIENTS: [((u8, u8, u8), (u8, u8, u8)); 10] = [
+    ((0x1d, 0xb9, 0x54), (0x15, 0x8a, 0x3e)),
+    ((0x4c, 0x8b, 0xf5), (0x2d, 0x46, 0xb9)),
+    ((0xe9, 0x14, 0x29), (0xa0, 0x0d, 0x1c)),
+    ((0xff, 0x55, 0x00), (0xb3, 0x3c, 0x00)),
+    ((0x9b, 0x59, 0xb6), (0x6c, 0x34, 0x83)),
+    ((0x1a, 0xbc, 0x9c), (0x14, 0x8f, 0x77)),
+    ((0xf3, 0x9c, 0x12), (0xb7, 0x77, 0x0d)),
+    ((0xe7, 0x4c, 0x3c), (0x92, 0x2b, 0x21)),
+    ((0x2e, 0xcc, 0x71), (0x1a, 0x7a, 0x43)),
+    ((0x34, 0x98, 0xdb), (0x1a, 0x52, 0x76)),
+];
+
+/// Applies the scope's hero gradient (display name drives the hash, as in the
+/// web shell, so the same playlist always keeps its colour).
+pub fn apply_scope_gradient(
+    ui: &crate::MainWindow,
+    snapshot: &luno_core::contracts::types::LibrarySnapshot,
+    scope: &str,
+) {
+    let name = scopes(snapshot)
+        .into_iter()
+        .find(|entry| entry.id == scope)
+        .map(|entry| entry.name)
+        .unwrap_or_else(|| scope.to_string());
+    let ((sr, sg, sb), (er, eg, eb)) = SCOPE_GRADIENTS[scope_gradient(&name)];
+    ui.set_hero_start(slint::Color::from_rgb_u8(sr, sg, sb));
+    ui.set_hero_end(slint::Color::from_rgb_u8(er, eg, eb));
+}
+
+/// Local-time greeting for the Home page ("Good morning" etc.).
+pub fn home_greeting() -> String {
+    let hour = unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&now, &mut tm).is_null() {
+            19
+        } else {
+            tm.tm_hour
+        }
+    };
+    match hour {
+        5..=11 => "Good morning",
+        12..=17 => "Good afternoon",
+        _ => "Good evening",
+    }
+    .to_string()
+}
+
 /// "m:ss", or "-" when the duration is unknown.
 pub fn format_duration(ms: Option<u64>) -> String {
     match ms {

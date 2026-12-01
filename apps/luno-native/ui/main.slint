@@ -1,7 +1,7 @@
 // Luno native shell — library surfaces, transport, queue panel.
 // One process, typed models, raw 256 px artwork (no base64, no webview).
 
-import { Button, CheckBox, LineEdit, ListView, Slider, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ListView, ScrollView, Slider, TextEdit } from "std-widgets.slint";
 
 export global AccentColors {
     in-out property <bool> orange: true;
@@ -168,6 +168,7 @@ component TrackEntry inherits Rectangle {
     callback open-artist();
     callback open-album();
     callback favorite-toggled();
+    callback open-song();
     height: 56px;
     accessible-role: list-item;
     accessible-label: root.track.title;
@@ -175,6 +176,7 @@ component TrackEntry inherits Rectangle {
     background: root.current ? rgba(250, 141, 118, 0.10) : (hover.has-hover ? #1a1a1a : transparent);
     hover := TouchArea {
         clicked => { root.picked(); }
+        double-clicked => { root.open-song(); }
         pointer-event(event) => {
             if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) {
                 root.menu();
@@ -204,7 +206,7 @@ component TrackEntry inherits Rectangle {
     Text {
         x: 104px;
         y: 10px;
-        width: parent.width - (parent.width > 700px ? 620px : 250px);
+        width: parent.width - (parent.width > 560px ? 420px : 240px);
         height: 20px;
         text: root.track.title;
         color: root.current ? AccentColors.base : #ffffff;
@@ -216,7 +218,7 @@ component TrackEntry inherits Rectangle {
     Text {
         x: 104px;
         y: 30px;
-        width: parent.width - (parent.width > 700px ? 620px : 250px);
+        width: parent.width - (parent.width > 560px ? 420px : 240px);
         height: 16px;
         text: root.track.artist;
         color: #b3b3b3;
@@ -227,27 +229,19 @@ component TrackEntry inherits Rectangle {
             clicked => { root.open-artist(); }
         }
     }
-    Text {
-        x: parent.width - 460px;
-        y: 0;
-        width: 180px;
-        height: parent.height;
-        visible: parent.width > 760px;
-        text: root.track.album;
-        color: #b3b3b3;
-        font-size: 12px;
-        vertical-alignment: center;
-        overflow: elide;
-        TouchArea {
-            clicked => { root.open-album(); }
-        }
+    // Row separator, like the React table.
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        width: 100%;
+        background: #1f1f1f;
     }
     Text {
-        x: parent.width - 270px;
+        x: parent.width - 300px;
         y: 0;
         width: 120px;
         height: parent.height;
-        visible: parent.width > 760px;
+        visible: parent.width > 560px;
         text: root.track.added-label;
         color: #b3b3b3;
         font-size: 12px;
@@ -627,7 +621,7 @@ component SectionHead inherits Rectangle {
         height: parent.height;
         text: root.label;
         color: #ffffff;
-        font-size: 17px;
+        font-size: 20px;
         font-weight: 700;
         vertical-alignment: center;
     }
@@ -704,6 +698,50 @@ component Field inherits Rectangle {
     }
 }
 
+component MediaCard inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <image> art;
+    in property <bool> gradient: false;
+    callback picked();
+    width: 168px;
+    height: 214px;
+    border-radius: 6px;
+    background: hover.has-hover ? #232323 : #181818;
+    hover := TouchArea { clicked => { root.picked(); } }
+    Rectangle {
+        x: 8px;
+        y: 8px;
+        width: 152px;
+        height: 152px;
+        border-radius: 4px;
+        background: root.gradient ? @linear-gradient(135deg, #9b59b6 0%, #6c3483 100%) : #282828;
+        clip: true;
+        Image { source: root.art; width: 152px; height: 152px; image-fit: cover; }
+    }
+    Text {
+        x: 8px;
+        y: 168px;
+        width: 152px;
+        height: 18px;
+        text: root.title;
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        overflow: elide;
+    }
+    Text {
+        x: 8px;
+        y: 188px;
+        width: 152px;
+        height: 16px;
+        text: root.subtitle;
+        color: #b3b3b3;
+        font-size: 12px;
+        overflow: elide;
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Luno";
     preferred-width: 1180px;
@@ -738,7 +776,7 @@ export component MainWindow inherits Window {
     in-out property <string> transfer-manifest: "";
     in-out property <string> transfer-destination: "";
     in property <string> transfer-status: "";
-    in-out property <bool> queue-visible: false;
+    in-out property <bool> queue-visible: true;
     in-out property <string> scope-id: "all";
     in property <string> scope-name: "All Music";
     in property <string> now-playing: "—";
@@ -765,6 +803,10 @@ export component MainWindow inherits Window {
     in property <[TrackRow]> home-recent: [];
     in property <[TrackRow]> home-favorites: [];
     in property <string> home-summary: "";
+    in property <string> home-greeting: "Good evening";
+    in-out property <color> hero-start: #9b59b6;
+    in-out property <color> hero-end: #6c3483;
+    in property <string> home-subtitle: "";
     in property <bool> library-empty: false;
     in property <TrackRow> song: { id: "", title: "", artist: "", album: "", favorite: false };
     in property <string> collection-art-id: "";
@@ -917,13 +959,14 @@ export component MainWindow inherits Window {
                 height: 32px;
                 border-radius: 16px;
                 background: AccentColors.base;
-                Text {
-                    text: "L";
-                    color: #000000;
-                    font-size: 14px;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                Path {
+                    x: 9px;
+                    y: 7px;
+                    width: 14px;
+                    height: 18px;
+                    commands: "M 7 2 A 3.2 3.2 0 1 0 7 8.5 A 3.2 3.2 0 1 0 7 2 M 1 18 C 1 12 13 12 13 18";
+                    stroke: #000000;
+                    stroke-width: 1.6px;
                 }
                 TouchArea { clicked => { root.avatar-menu = !root.avatar-menu; } }
             }
@@ -1011,49 +1054,58 @@ export component MainWindow inherits Window {
                 // Home: counts, recent and favorites.
                 if root.route == "home" : Rectangle {
                     background: #121212;
-                    VerticalLayout {
-                        padding-left: 28px;
-                        padding-right: 28px;
-                        padding-top: 22px;
-                        spacing: 10px;
-                        Text { text: "Home"; color: #ffffff; font-size: 28px; font-weight: 800; }
-                        Text { text: root.home-summary; color: #b3b3b3; font-size: 13px; }
-                        SectionHead { label: "Made for you"; action => { root.route = "discover"; root.refresh-discover(); } }
-                        Text { text: "Recommendations follow the track you are playing."; color: #b3b3b3; font-size: 12px; }
-                        SectionHead { label: "Recently played"; action => { root.route = "recent"; root.refresh-recent(); } }
-                        ListView {
-                            height: 220px;
-                            for row[i] in root.home-recent : TrackEntry {
-                                index: i;
-                                track: row;
-                                art: root.artwork-for(row.id);
-                                picked => { root.play-track(row.id); }
-                                menu => {
-                                    root.menu-track = row.id;
-                                    root.menu-title = row.title;
-                                    root.menu-artist = row.artist;
-                                    root.menu-album = row.album;
+                    ScrollView {
+                        VerticalLayout {
+                            padding-left: 32px;
+                            padding-right: 32px;
+                            padding-top: 26px;
+                            padding-bottom: 24px;
+                            spacing: 14px;
+                            Text { text: root.home-greeting; color: #ffffff; font-size: 30px; font-weight: 800; }
+                            Text { text: root.home-subtitle; color: #b3b3b3; font-size: 14px; }
+                            SectionHead { label: "Made for you"; action => { root.route = "discover"; root.refresh-discover(); } }
+                            if root.recommendations.length > 0 : Rectangle {
+                                height: 214px;
+                                clip: true;
+                                HorizontalLayout {
+                                    spacing: 16px;
+                                    for rec in root.recommendations : MediaCard {
+                                        title: rec.title;
+                                        subtitle: rec.artist;
+                                        gradient: true;
+                                        picked => { root.play-recommendation(rec.key); }
+                                    }
                                 }
-                                open-artist => { root.open-collection("artist", row.artist); }
-                                open-album => { root.open-collection("album", row.album); }
                             }
-                        }
-                        SectionHead { label: "Favorite songs"; action => { root.select-scope("favorites"); } }
-                        ListView {
-                            height: 180px;
-                            for row[i] in root.home-favorites : TrackEntry {
-                                index: i;
-                                track: row;
-                                art: root.artwork-for(row.id);
-                                picked => { root.play-track(row.id); }
-                                menu => {
-                                    root.menu-track = row.id;
-                                    root.menu-title = row.title;
-                                    root.menu-artist = row.artist;
-                                    root.menu-album = row.album;
+                            SectionHead { label: "Recently played"; action => { root.route = "recent"; root.refresh-recent(); } }
+                            Rectangle {
+                                height: 214px;
+                                clip: true;
+                                visible: root.home-recent.length > 0;
+                                HorizontalLayout {
+                                    spacing: 16px;
+                                    for row in root.home-recent : MediaCard {
+                                        title: row.title;
+                                        subtitle: row.artist;
+                                        art: root.artwork-for(row.id);
+                                        picked => { root.play-track(row.id); }
+                                    }
                                 }
-                                open-artist => { root.open-collection("artist", row.artist); }
-                                open-album => { root.open-collection("album", row.album); }
+                            }
+                            SectionHead { label: "Favorite songs"; action => { root.select-scope("favorites"); } }
+                            Rectangle {
+                                height: 214px;
+                                clip: true;
+                                visible: root.home-favorites.length > 0;
+                                HorizontalLayout {
+                                    spacing: 16px;
+                                    for row in root.home-favorites : MediaCard {
+                                        title: row.title;
+                                        subtitle: row.artist;
+                                        art: root.artwork-for(row.id);
+                                        picked => { root.play-track(row.id); }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1126,6 +1178,7 @@ export component MainWindow inherits Window {
                                 }
                                 open-artist => { root.open-collection("artist", row.artist); }
                                 open-album => { root.open-collection("album", row.album); }
+                                open-song => { root.open-song(row.id); }
                             }
                         }
                     }
@@ -1208,7 +1261,7 @@ export component MainWindow inherits Window {
                     // Library hero (web parity): gradient, mosaic, scope title, actions.
                     Rectangle {
                         height: 196px;
-                        background: @linear-gradient(135deg, AccentColors.base 0%, #b4563f 100%);
+                        background: @linear-gradient(135deg, root.hero-start 0%, root.hero-end 100%);
 
                         Rectangle {
                             x: 28px;
@@ -1248,7 +1301,7 @@ export component MainWindow inherits Window {
                             x: 196px;
                             y: 106px;
                             height: 18px;
-                            text: root.status;
+                            text: "Luno · \{root.tracks.length} songs";
                             color: #ffffffcc;
                             font-size: 13px;
                             vertical-alignment: center;
@@ -1319,8 +1372,26 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                             TouchArea { clicked => { root.cycle-sort(); } }
                         }
-                        Text { x: parent.width - 460px; y: 0; width: 180px; height: parent.height; visible: parent.width > 760px; text: "Album"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
-                        Text { x: parent.width - 270px; y: 0; width: 120px; height: parent.height; visible: parent.width > 760px; text: "Date added"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
+                        Text { x: parent.width - 300px; y: 0; width: 120px; height: parent.height; visible: parent.width > 560px; text: "Date added"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
+                        Rectangle {
+                            x: parent.width - 56px;
+                            y: (parent.height - 12px) / 2;
+                            width: 12px;
+                            height: 12px;
+                            border-radius: 6px;
+                            border-width: 1.2px;
+                            border-color: #b3b3b3;
+                            background: transparent;
+                            Path {
+                                x: 3px;
+                                y: 2px;
+                                width: 6px;
+                                height: 6px;
+                                commands: "M 0 0 L 0 4 M 0 4 L 3 4";
+                                stroke: #b3b3b3;
+                                stroke-width: 1.2px;
+                            }
+                        }
                         Text { x: parent.width - 120px; y: 0; width: 24px; height: parent.height; text: "☆"; color: #b3b3b3; font-size: 13px; vertical-alignment: center; horizontal-alignment: center; }
                         Text { x: parent.width - 88px; y: 0; width: 52px; height: parent.height; text: "0:00"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; visible: false; }
                     }
@@ -2091,11 +2162,28 @@ export component MainWindow inherits Window {
                                     tint: root.current-favorite ? AccentColors.base : #b3b3b3;
                                     clicked => { root.toggle-current-favorite(); }
                                 }
-                                Text {
-                                    text: "VOL";
-                                    color: #b3b3b3;
-                                    font-size: 10px;
+                                Rectangle {
+                                    width: 16px;
+                                    height: 16px;
+                                    background: transparent;
+                                    Path {
+                                        x: 1px;
+                                        y: 3px;
+                                        width: 8px;
+                                        height: 10px;
+                                        commands: "M 0 3 L 3 3 L 7 0 L 7 10 L 3 7 L 0 7 Z";
+                                        fill: #b3b3b3;
                                     }
+                                    Path {
+                                        x: 10px;
+                                        y: 4px;
+                                        width: 5px;
+                                        height: 8px;
+                                        commands: "M 0 0 A 4 4 0 0 1 0 8";
+                                        stroke: #b3b3b3;
+                                        stroke-width: 1.3px;
+                                    }
+                                }
                                 PlayerSeek {
                                     width: 96px;
                                     value: root.volume;
@@ -2194,6 +2282,10 @@ export component MainWindow inherits Window {
                             text: "Row actions";
                             color: #b3b3b3;
                             font-size: 11px;
+                        }
+                        PillButton {
+                            text: "Open song page";
+                            clicked => { root.menu-action("song", root.menu-track); root.menu-track = ""; }
                         }
                         PillButton {
                             text: "Play next";
@@ -2480,8 +2572,21 @@ export component MainWindow inherits Window {
             padding: 14px;
             spacing: 8px;
             HorizontalLayout {
-                spacing: 8px;
-                Text { text: "Queue"; color: #ffffff; font-size: 18px; font-weight: 700; }
+                spacing: 18px;
+                Text {
+                    text: "Queue";
+                    color: #ffffff;
+                    font-size: 16px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "Recently played";
+                    color: #b3b3b3;
+                    font-size: 15px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
                 Rectangle { horizontal-stretch: 1; }
                 Rectangle {
                     width: 20px;
@@ -2522,6 +2627,11 @@ export component MainWindow inherits Window {
                     TouchArea { clicked => { root.cycle-repeat(); } }
                 }
                 Rectangle { horizontal-stretch: 1; }
+            }
+            Rectangle {
+                height: 2px;
+                width: 44px;
+                background: AccentColors.base;
             }
             Text { text: "Now playing"; color: #b3b3b3; font-size: 12px; font-weight: 700; }
             ListView {

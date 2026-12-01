@@ -55,6 +55,12 @@ fn track(id: &str, title: &str, artist: &str, album: &str, favorite: bool) -> Tr
 }
 
 fn apply_route(ui: &MainWindow, route: &str) {
+    if route == "library" {
+        // "All Music" hashes to gradient 4 in the web shell; mirror it here so
+        // the hero snapshot matches the reference.
+        ui.set_hero_start(slint::Color::from_rgb_u8(0x9b, 0x59, 0xb6));
+        ui.set_hero_end(slint::Color::from_rgb_u8(0x6c, 0x34, 0x83));
+    }
     match route {
         "discover" => {
             ui.set_route("discover".into());
@@ -154,6 +160,8 @@ fn apply_route(ui: &MainWindow, route: &str) {
         "home" => {
             ui.set_route("home".into());
             ui.set_home_summary("4339 tracks · 63 playlists · 16 favorites".into());
+            ui.set_home_greeting("Good evening".into());
+            ui.set_home_subtitle("4339 songs in your library — your next favorite is waiting.".into());
             ui.set_home_recent(ModelRc::from(Rc::new(VecModel::from(vec![
                 track("t1", "22 (feat. Delaney)", "Abstract", "Rare Seconds", false),
                 track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true),

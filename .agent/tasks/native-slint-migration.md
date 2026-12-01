@@ -10,6 +10,18 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Native UI parity — round 132 (owner screenshot review)
+
+Owner review against live captures found: sidebar cards did not navigate
+(selecting a scope only swapped the model under the current route), the song
+page was unreachable, Home was not the React dashboard, and the library table
+had an extra Album column / wrong hero colour. Fixed: select-scope now opens the
+library; double-click (and a context-menu "Open song page") opens the song view;
+Home rebuilt with the local greeting, subtitle and artwork card sections;
+library table is # / Title / Date added / star / clock with separators; hero
+gradients are the web's name-hash (All Music -> purple); queue defaults open
+with tabs; drawn speaker and avatar icons.
+
 ## Native UI parity — state at round 111
 
 Additions since round 100: accessibility roles/labels on every control, queue

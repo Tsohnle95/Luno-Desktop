@@ -491,6 +491,8 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let ui = MainWindow::new()?;
     eprintln!("[luno-native] window built after {:?}", startup.elapsed());
+    app::apply_scope_gradient(&ui, &state.library(), "all");
+    app::apply_scope_gradient(&ui, &state.library(), "all");
     ui.show()?;
     activate_window();
     eprintln!(
@@ -797,6 +799,12 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.on_select_scope(move |scope| {
             let Some(ui) = ui_weak.upgrade() else { return };
             *current_scope.borrow_mut() = scope.to_string();
+            // Selecting a playlist or album from the sidebar opens it in the
+            // library view (React behaviour); it used to only swap the model
+            // under whichever route was showing, so clicking a card did nothing
+            // visible from Home.
+            ui.set_route("library".into());
+            app::apply_scope_gradient(&ui, &snapshot.borrow(), scope.as_str());
             *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), scope.as_str(), &search.borrow(), sort.get(), &model_handle);
             prefetch_artwork(&state, &context.borrow());
         });
@@ -929,10 +937,19 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let state = state.clone();
         let metadata = metadata.clone();
+        let snapshot = snapshot.clone();
         let pending_delete = pending_delete.clone();
         let ui_weak = ui.as_weak();
         ui.on_menu_action(move |action, track_id| {
             let id = TrackId(track_id.to_string());
+            if action == "song" {
+                let Some(ui) = ui_weak.upgrade() else { return };
+                if let Some(row) = library_rows_by_id(&snapshot.borrow()).get(track_id.as_str()).cloned() {
+                    ui.set_song(row);
+                    ui.set_route("song".into());
+                }
+                return;
+            }
             if action == "edit" {
                 let Some(ui) = ui_weak.upgrade() else { return };
                 let meta = metadata
@@ -1329,6 +1346,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 rows.values().filter(|row| row.favorite).count()
             );
             ui.set_home_summary(summary.as_str().into());
+            ui.set_home_greeting(app::home_greeting().into());
+            ui.set_home_subtitle(
+                format!("{} songs in your library — your next favorite is waiting.", rows.len()).into(),
+            );
             ui.set_home_favorites(Rc::new(slint::VecModel::from(favorites)).into());
             let outcome: Result<Vec<String>, String> = state.dispatch(CommandEnvelope {
                 version: CONTRACT_VERSION,
@@ -2545,6 +2566,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         scope_model.set_vec(scope_rows(library));
                         playlist_model.set_vec(playlist_rows(library));
                         let scope = current_scope.borrow().clone();
+                        app::apply_scope_gradient(&ui, library, &scope);
                         *context.borrow_mut() = refresh_visible(&ui, library, &scope, &search.borrow(), sort.get(), &model_handle);
                         // Warm the bounded artwork byte cache off the UI thread so
                         // the first scroll through a fresh library does not decode

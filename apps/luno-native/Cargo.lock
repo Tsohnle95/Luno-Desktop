@@ -3070,6 +3070,7 @@ version = "0.0.0"
 dependencies = [
  "i-slint-backend-testing",
  "image",
+ "libc",
  "luno-core",
  "objc2 0.5.3",
  "serde",

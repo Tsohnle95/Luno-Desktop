@@ -11,6 +11,7 @@ default-run = "luno-native"
 slint-build = "1.19.1"
 
 [dependencies]
+libc = "0.2"
 # Pinned per .agent/tasks/native-slint-migration.md (P0.2).
 # Production renderer: femtovg (default feature set).
 slint = { version = "1.19.1", features = ["accessibility", "renderer-software"] }
