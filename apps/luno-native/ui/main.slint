@@ -2840,13 +2840,14 @@ export component MainWindow inherits Window {
             if root.queue-rows.length == 0 && root.queue-current.id == "" : Text {
                 text: "Queue is empty";
                 color: #ffffff;
-                font-size: 13px;
-                font-weight: 600;
+                font-size: 14px;
+                font-weight: 700;
             }
             if root.queue-rows.length == 0 && root.queue-current.id == "" : Text {
                 text: "Play a song to build the queue.";
                 color: #b3b3b3;
                 font-size: 12px;
+                font-weight: 400;
                 wrap: word-wrap;
             }
             if root.queue-current.id != "" : QueueEntry {
