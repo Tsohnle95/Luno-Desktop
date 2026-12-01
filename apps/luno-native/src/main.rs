@@ -516,6 +516,13 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     app::apply_scope_gradient(&ui, &state.library(), "all");
     app::apply_scope_gradient(&ui, &state.library(), "all");
+    // Optional initial route for automated captures.
+    if let Ok(route) = std::env::var("LUNO_ROUTE") {
+        ui.set_route(route.as_str().into());
+        if route == "home" {
+            ui.invoke_refresh_home();
+        }
+    }
     // Optional window size override for like-for-like captures against a
     // reference at a specific content size.
     let env_size = |key: &str, default: u32| {
@@ -2319,6 +2326,11 @@ fn main() -> Result<(), slint::PlatformError> {
         let sort = sort.clone();
         let context = context.clone();
         let weak = ui.as_weak();
+        // Home models are only populated by the refresh callback, which is
+        // wired after ui.show(); invoke it here for LUNO_ROUTE=home captures.
+        if std::env::var("LUNO_ROUTE").map(|route| route == "home").unwrap_or(false) {
+            ui.invoke_refresh_home();
+        }
         let timer = slint::Timer::default();
         timer.start(slint::TimerMode::Repeated, Duration::from_millis(150), move || {
             let Some(ui) = weak.upgrade() else { return };
