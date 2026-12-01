@@ -1064,10 +1064,10 @@ export component MainWindow inherits Window {
             TopChevron { forward: true; clicked => { } }
             Rectangle { width: 4px; }
             Rectangle { horizontal-stretch: 1; }
-            Rectangle { width: 40px; }
+            Rectangle { width: 8px; }
             TopHome { clicked => { root.route = "home"; root.refresh-home(); } }
             Rectangle {
-                width: 340px;
+                width: 356px;
                 height: 36px;
                 border-radius: 18px;
                 background: #1a1a1a;
@@ -2372,7 +2372,7 @@ export component MainWindow inherits Window {
 
                         // Progress row (reference insets the bar: 232..1040).
                         HorizontalLayout {
-                            padding-left: 149px;
+                            padding-left: 168px;
                             padding-right: 60px;
                             spacing: 24px;
                             Text {
