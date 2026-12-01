@@ -539,6 +539,7 @@ component Chip inherits Rectangle {
 }
 
 component PlaylistCard inherits Rectangle {
+    x: 0px;
     in property <string> title;
     in property <int> count: 0;
     in property <bool> selected: false;
@@ -1030,6 +1031,7 @@ export component MainWindow inherits Window {
                 }
                 Rectangle { height: 4px; }
                 ListView {
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                     for scope in root.scopes : PlaylistCard {
                         title: scope.name;
                         count: scope.count;
@@ -1065,6 +1067,7 @@ export component MainWindow inherits Window {
                 if root.route == "home" : Rectangle {
                     background: #121212;
                     ScrollView {
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                         VerticalLayout {
                             padding-left: 32px;
                             padding-right: 32px;
@@ -1406,6 +1409,7 @@ export component MainWindow inherits Window {
                     }
 
                     ListView {
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                         for row[i] in root.tracks : TrackEntry {
                         index: i;
                         track: row;

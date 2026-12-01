@@ -10,6 +10,17 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Native UI parity — round 135 (live window)
+
+Launched the packaged app at the reference content size (1180x801, via
+LUNO_WINDOW_W/H) and captured its window directly. Measured: panels 8..248 /
+256..924 / 932..1172 vs the reference 7..247 / 255..923 / 931..1171; hero
+64..~350 vs 64..352; player 682..801 in both. Fixed the visible scrollbars
+(macOS overlay scrollbars are hidden in the reference) and left-aligned the
+sidebar cards (the ListView had centred the fixed-width card). Remaining
+deltas: hero text block ~8 px, queue rhythm ~5 px, player left inset ~20 px,
+sidebar card art 40 px vs 48 px.
+
 ## Native UI parity — round 134 (measured against captures)
 
 Built a live comparison path: `render_ui --live` bootstraps the real engine

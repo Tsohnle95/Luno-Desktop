@@ -493,6 +493,15 @@ fn main() -> Result<(), slint::PlatformError> {
     eprintln!("[luno-native] window built after {:?}", startup.elapsed());
     app::apply_scope_gradient(&ui, &state.library(), "all");
     app::apply_scope_gradient(&ui, &state.library(), "all");
+    // Optional window size override for like-for-like captures against a
+    // reference at a specific content size.
+    let env_size = |key: &str, default: u32| {
+        std::env::var(key).ok().and_then(|value| value.parse().ok()).unwrap_or(default)
+    };
+    ui.window().set_size(slint::PhysicalSize::new(
+        env_size("LUNO_WINDOW_W", 1180),
+        env_size("LUNO_WINDOW_H", 720),
+    ));
     ui.show()?;
     activate_window();
     eprintln!(
