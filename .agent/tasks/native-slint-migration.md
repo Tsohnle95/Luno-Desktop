@@ -10,6 +10,24 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Native UI parity — round 130 (evidence path)
+
+Paired captures with **real artwork and real library data** live in
+`dist-native/ui-parity/` (`side-by-side.png`, `home-side-by-side.png`,
+reference and native halves at 1180x801 / 1179x795). They are produced by
+`render_ui --live`, which now uses the app's ArtworkTextures and normalized
+recommendation lookups, so no WindowServer is involved.
+
+Fixed in rounds 127-129: Home cards carry artwork through a HomeCard model
+(no paint-time pure callback), fixtures no longer overwrite live cards, and
+recommendation titles normalize (`22` matches `22 (feat. Delaney)`, with an
+artist fallback). The live app builds the same models on every Home refresh.
+
+Open: font-metric differences (Slint vs WKWebView; no font embedding),
+reference data differences (recommendations/session history), and live-window
+verification, which the machine's display/session state keeps blocking (windows
+report 0x0/offscreen). CI has been queued for hours (account Actions limit).
+
 ## Native UI parity — round 116
 
 Correct side-by-side capture (both 1180x801 content) in
