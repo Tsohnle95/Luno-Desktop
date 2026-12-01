@@ -505,7 +505,13 @@ fn main() {
             })
             .collect();
         ui.set_queue_rows(ModelRc::from(Rc::new(VecModel::from(queue))));
-        if let Some(first) = rows.first() {
+        // Mirror the reference state for layout comparison where possible.
+        ui.set_volume(0.75);
+        let reference_track = rows
+            .iter()
+            .find(|row| row.title.to_lowercase().contains("pandemonium"))
+            .cloned();
+        if let Some(first) = reference_track.as_ref().or_else(|| rows.first()) {
             ui.set_now_playing(first.title.clone());
             ui.set_now_playing_artist(first.artist.clone());
             ui.set_current_track_id(first.id.clone());

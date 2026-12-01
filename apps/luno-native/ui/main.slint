@@ -489,9 +489,9 @@ component PlayerIconButton inherits Rectangle {
     accessible-label: root.kind;
     in property <color> tint: #b3b3b3;
     callback clicked();
-    width: 30px;
-    height: 30px;
-    border-radius: 15px;
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
     background: hover.has-hover ? #1a1a1a : transparent;
     hover := TouchArea { clicked => { root.clicked(); } }
     PlayerGlyph {
