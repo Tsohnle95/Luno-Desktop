@@ -458,7 +458,7 @@ fn main() {
             })
             .collect();
         ui.set_scopes(ModelRc::from(Rc::new(VecModel::from(scopes))));
-        let rows: Vec<TrackRow> = app::rows_for_scope(&snapshot, "all")
+        let mut rows: Vec<TrackRow> = app::rows_for_scope(&snapshot, "all")
             .into_iter()
             .map(|row| TrackRow {
                 id: row.id.clone().into(),
@@ -470,7 +470,12 @@ fn main() {
                 added_label: app::format_added(row.added_ms).into(),
             })
             .collect();
-        ui.set_status(format!("{} tracks · Collection order", rows.len()).into());
+        // The reference capture is sorted by title; sort the live rows to match
+        // so the paired comparison uses the same order.
+        rows.sort_by(|left, right| {
+            left.title.to_lowercase().cmp(&right.title.to_lowercase())
+        });
+        ui.set_status(format!("{} tracks · Title", rows.len()).into());
         ui.set_home_summary(
             format!(
                 "{} tracks · {} playlists · {} favorites",
