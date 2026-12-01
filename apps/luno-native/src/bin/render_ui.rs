@@ -173,10 +173,10 @@ fn apply_route(ui: &MainWindow, route: &str) {
                 track("t2", "Exposed (feat. Roze)", "Abstract", "Rare Seconds", true),
             ]))));
             ui.set_recommendations(ModelRc::from(Rc::new(VecModel::from(vec![
-                RecRow { artist: "Bonobo".into(), title: "Kong".into(), key: "Bonobo-Kong".into(), score: "92%".into() },
-                RecRow { artist: "Bonobo".into(), title: "Kiara".into(), key: "Bonobo-Kiara".into(), score: "88%".into() },
-                RecRow { artist: "Tycho".into(), title: "Awake".into(), key: "Tycho-Awake".into(), score: "81%".into() },
-                RecRow { artist: "Emancipator".into(), title: "Soon It Will Be Cold".into(), key: "Emancipator-Soon".into(), score: "74%".into() },
+                RecRow { artist: "Abstract".into(), title: "22".into(), key: "Abstract-22".into(), score: "92%".into() },
+                RecRow { artist: "Abstract".into(), title: "Exposed".into(), key: "Abstract-Exposed".into(), score: "88%".into() },
+                RecRow { artist: "Bonobo".into(), title: "Kong".into(), key: "Bonobo-Kong".into(), score: "81%".into() },
+                RecRow { artist: "Tycho".into(), title: "Awake".into(), key: "Tycho-Awake".into(), score: "74%".into() },
             ]))));
         }
         "recent" => {
@@ -452,6 +452,16 @@ fn main() {
     let swatches: Vec<Image> = (0..9).map(swatch).collect();
     let cache = Rc::new(std::cell::RefCell::new(swatches));
     let lookup = cache.clone();
+    {
+        let lookup = cache.clone();
+        ui.on_artwork_for_rec(move |artist, _title| {
+            if artist.eq_ignore_ascii_case("Abstract") {
+                lookup.borrow().first().cloned().unwrap_or_default()
+            } else {
+                slint::Image::default()
+            }
+        });
+    }
     ui.on_artwork_for(move |id| {
         let hash = id.bytes().fold(0u32, |acc, byte| acc.wrapping_mul(31).wrapping_add(byte as u32));
         lookup.borrow().get((hash % 9) as usize).cloned().unwrap_or_default()
