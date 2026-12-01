@@ -597,6 +597,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let preferences = home.as_deref().map(app::load_preferences).unwrap_or_default();
 
     let ui = MainWindow::new()?;
+    // Style as early as the platform window exists; the post-show call is a
+    // fallback for backends that create the window lazily.
+    style_window_macos();
     eprintln!("[luno-native] window built after {:?}", startup.elapsed());
     // Optional hands-free playback for automated captures: start the first
     // library track quietly so the transport and queue render live.
@@ -687,6 +690,19 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     activate_window();
     style_window_macos();
+    // The style-mask change can make winit re-apply its own sizing; re-assert the
+    // requested size once the window server has processed the change.
+    {
+        let weak = ui.as_weak();
+        let size = window_size;
+        let later = slint::Timer::default();
+        later.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(150), move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.window().set_size(size);
+            }
+        });
+        std::mem::forget(later);
+    }
     eprintln!(
         "[luno-native] window shown after {:?} (visible: {})",
         startup.elapsed(),
