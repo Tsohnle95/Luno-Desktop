@@ -614,6 +614,9 @@ fn main() {
         });
     }
     ui.on_artwork_for(move |id| {
+        if id.is_empty() {
+            return slint::Image::default();
+        }
         let hash = id.bytes().fold(0u32, |acc, byte| acc.wrapping_mul(31).wrapping_add(byte as u32));
         lookup.borrow().get((hash % 9) as usize).cloned().unwrap_or_default()
     });
