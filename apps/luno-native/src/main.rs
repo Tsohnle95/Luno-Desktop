@@ -971,6 +971,12 @@ fn main() -> Result<(), slint::PlatformError> {
             // visible from Home.
             ui.set_route("library".into());
             app::apply_scope_gradient(&ui, &snapshot.borrow(), scope.as_str());
+            let hero: Vec<slint::SharedString> = app::rows_for_scope(&snapshot.borrow(), scope.as_str())
+                .into_iter()
+                .take(4)
+                .map(|row| row.id.into())
+                .collect();
+            ui.set_hero_art_ids(Rc::new(slint::VecModel::from(hero)).into());
             *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), scope.as_str(), &search.borrow(), sort.get(), &model_handle);
             prefetch_artwork(&state, &context.borrow());
         });
@@ -2805,6 +2811,12 @@ fn main() -> Result<(), slint::PlatformError> {
                         playlist_model.set_vec(playlist_rows(library));
                         let scope = current_scope.borrow().clone();
                         app::apply_scope_gradient(&ui, library, &scope);
+                        let hero: Vec<slint::SharedString> = app::rows_for_scope(library, &scope)
+                            .into_iter()
+                            .take(4)
+                            .map(|row| row.id.into())
+                            .collect();
+                        ui.set_hero_art_ids(Rc::new(slint::VecModel::from(hero)).into());
                         *context.borrow_mut() = refresh_visible(&ui, library, &scope, &search.borrow(), sort.get(), &model_handle);
                         // Warm the bounded artwork byte cache off the UI thread so
                         // the first scroll through a fresh library does not decode

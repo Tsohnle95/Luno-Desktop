@@ -1435,6 +1435,12 @@ export component MainWindow inherits Window {
                     Rectangle {
                         height: 288px;
                         background: @linear-gradient(135deg, root.hero-start 0%, root.hero-end 100%);
+                        // The web hero darkens top-to-bottom: 5% -> 42% black.
+                        Rectangle {
+                            width: 100%;
+                            height: 100%;
+                            background: @linear-gradient(180deg, #0000000d 0%, #0000006b 100%);
+                        }
                         // Soft light like the reference hero.
                         Rectangle {
                             width: 100%;
