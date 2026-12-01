@@ -697,7 +697,8 @@ component SectionHead inherits Rectangle {
         height: parent.height;
         text: root.label;
         color: #ffffff;
-        font-size: 20px;
+        font-size: 23px;
+        letter-spacing: -0.23px;
         font-weight: 700;
         vertical-alignment: center;
     }
@@ -1222,7 +1223,7 @@ export component MainWindow inherits Window {
                             padding-top: 26px;
                             padding-bottom: 24px;
                             spacing: 14px;
-                            Text { text: root.home-greeting; color: #ffffff; font-size: 30px; font-weight: 800; }
+                            Text { text: root.home-greeting; color: #ffffff; font-size: 38px; font-weight: 900; letter-spacing: -0.76px; }
                             Text { text: root.home-subtitle; color: #b3b3b3; font-size: 14px; }
                             if root.recommendations.length > 0 : SectionHead { label: "Made for you"; action => { root.route = "discover"; root.refresh-discover(); } }
                             if root.recommendations.length > 0 : Rectangle {
