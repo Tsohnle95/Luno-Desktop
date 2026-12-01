@@ -10,6 +10,25 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Rounds 146-159 — measured parity loop
+
+The owner rejected the earlier "matched" claims: icons were approximations and
+verification was coarse. Current method: port exact CSS/SVG values, then measure
+element boxes (1x crops, pixel text boxes) and report per-region diff deltas.
+
+Done: exact web SVG icons (WebIcon), hero CSS overlay + glow removal (hero
+samples now match within ~5/channel), search pill (chord 472..808 vs ref
+471..809), sidebar header (title 23/92 exact, chips 136..144), queue tabs
+(950..994 / 88..98 exact), footer elapsed (189..206 / 765..771), player meta
+(703..730 vs 707..739), player inset (art 26 vs 24), table header glyphs
+(277/359 vs 276/358).
+
+Region diff now: topbar 6.2, sbhead 7.4, theader 4.9, qhead 9.5, heroact 17.7,
+footer 9.6 (percent differing pixels; content regions are data-dominated).
+
+Open: row date column (measurement ambiguous - need 1x row crop), hero action
+buttons, font metrics (documented), reference-session data.
+
 ## Round 145 — live capture still unavailable
 
 Retried after waking the display: the app logs window shown/visible, but the
