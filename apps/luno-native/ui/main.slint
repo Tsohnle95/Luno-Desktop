@@ -524,15 +524,17 @@ component PlayCircle inherits Rectangle {
 component PlayerSeek inherits Rectangle {
     in property <float> value: 0.0;
     callback scrubbed(float);
-    height: 16px;
-    Rectangle { y: 6px; height: 4px; width: 100%; border-radius: 2px; background: #3e3e3e; }
-    Rectangle { y: 6px; height: 4px; width: parent.width * root.value; border-radius: 2px; background: AccentColors.base; }
+    height: 20px;
+    // Grey only to the right of the knob, like the reference; the filled part
+    // reaches the left cap so no grey stub shows at the start.
+    Rectangle { x: parent.width * root.value; y: 7px; height: 6px; width: parent.width - parent.width * root.value; border-radius: 3px; background: #4a4a4a; }
+    Rectangle { x: 0; y: 7px; height: 6px; width: parent.width * root.value; border-radius: 3px; background: AccentColors.base; }
     Rectangle {
-        x: max(0px, min(parent.width - 10px, parent.width * root.value - 5px));
-        y: 3px;
-        width: 10px;
-        height: 10px;
-        border-radius: 5px;
+        x: max(0px, min(parent.width - 18px, parent.width * root.value - 9px));
+        y: 1px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
         background: #ffffff;
     }
     TouchArea {
