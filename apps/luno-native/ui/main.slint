@@ -204,7 +204,7 @@ component TrackEntry inherits Rectangle {
     Text {
         x: 104px;
         y: 10px;
-        width: parent.width - 620px;
+        width: parent.width - (parent.width > 700px ? 620px : 250px);
         height: 20px;
         text: root.track.title;
         color: root.current ? AccentColors.base : #ffffff;
@@ -216,7 +216,7 @@ component TrackEntry inherits Rectangle {
     Text {
         x: 104px;
         y: 30px;
-        width: parent.width - 620px;
+        width: parent.width - (parent.width > 700px ? 620px : 250px);
         height: 16px;
         text: root.track.artist;
         color: #b3b3b3;
@@ -232,6 +232,7 @@ component TrackEntry inherits Rectangle {
         y: 0;
         width: 180px;
         height: parent.height;
+        visible: parent.width > 760px;
         text: root.track.album;
         color: #b3b3b3;
         font-size: 12px;
@@ -246,6 +247,7 @@ component TrackEntry inherits Rectangle {
         y: 0;
         width: 120px;
         height: parent.height;
+        visible: parent.width > 760px;
         text: root.track.added-label;
         color: #b3b3b3;
         font-size: 12px;
@@ -282,6 +284,7 @@ component QueueEntry inherits Rectangle {
     in property <string> title;
     in property <string> artist;
     in property <bool> current;
+    in property <image> art;
     callback picked();
     callback move-up();
     callback move-down();
@@ -316,9 +319,18 @@ component QueueEntry inherits Rectangle {
             ta-down := TouchArea { clicked => { root.move-down(); } }
         }
     }
+    Rectangle {
+        x: 4px;
+        y: 5px;
+        width: 36px;
+        height: 36px;
+        border-radius: 3px;
+        background: #282828;
+        Image { source: root.art; width: 36px; height: 36px; image-fit: cover; }
+    }
     VerticalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
+        padding-left: 46px;
+        padding-right: 70px;
         alignment: center;
         spacing: 1px;
         Text {
@@ -1288,8 +1300,8 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                             TouchArea { clicked => { root.cycle-sort(); } }
                         }
-                        Text { x: parent.width - 460px; y: 0; width: 180px; height: parent.height; text: "Album"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
-                        Text { x: parent.width - 270px; y: 0; width: 120px; height: parent.height; text: "Date added"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
+                        Text { x: parent.width - 460px; y: 0; width: 180px; height: parent.height; visible: parent.width > 760px; text: "Album"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
+                        Text { x: parent.width - 270px; y: 0; width: 120px; height: parent.height; visible: parent.width > 760px; text: "Date added"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; }
                         Text { x: parent.width - 120px; y: 0; width: 24px; height: parent.height; text: "☆"; color: #b3b3b3; font-size: 13px; vertical-alignment: center; horizontal-alignment: center; }
                         Text { x: parent.width - 88px; y: 0; width: 52px; height: parent.height; text: "0:00"; color: #b3b3b3; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; visible: false; }
                     }
@@ -2498,6 +2510,7 @@ export component MainWindow inherits Window {
                     title: entry.title;
                     artist: entry.artist;
                     current: entry.current;
+                    art: root.artwork-for(entry.id);
                     picked => { root.play-queue-index(i); }
                     move-up => { root.move-queue(i, i - 1); }
                     move-down => { root.move-queue(i, i + 1); }
