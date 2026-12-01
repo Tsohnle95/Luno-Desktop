@@ -894,6 +894,7 @@ export component MainWindow inherits Window {
     in property <[HomeCard]> home-recent-cards: [];
     in property <[HomeCard]> home-favorite-cards: [];
     in property <[HomeCard]> home-popular-cards: [];
+    in property <[string]> hero-art-ids: [];
     in-out property <length> home-scroll: 0px;
     in property <QueueRow> queue-current;
     in property <[RecRow]> recommendations: [];
@@ -1449,10 +1450,10 @@ export component MainWindow inherits Window {
                             border-radius: 4px;
                             background: #00000033;
                             clip: true;
-                            Image { x: 0; y: 0; width: 78px; height: 78px; source: root.artwork-for(root.tracks.length > 0 ? root.tracks[0].id : ""); image-fit: cover; }
-                            Image { x: 78px; y: 0; width: 78px; height: 78px; source: root.artwork-for(root.tracks.length > 1 ? root.tracks[1].id : ""); image-fit: cover; }
-                            Image { x: 0; y: 78px; width: 78px; height: 78px; source: root.artwork-for(root.tracks.length > 2 ? root.tracks[2].id : ""); image-fit: cover; }
-                            Image { x: 78px; y: 78px; width: 78px; height: 78px; source: root.artwork-for(root.tracks.length > 3 ? root.tracks[3].id : ""); image-fit: cover; }
+                            Image { x: 0; y: 0; width: 78px; height: 78px; source: root.artwork-for(root.hero-art-ids.length > 0 ? root.hero-art-ids[0] : (root.tracks.length > 0 ? root.tracks[0].id : "")); image-fit: cover; }
+                            Image { x: 78px; y: 0; width: 78px; height: 78px; source: root.artwork-for(root.hero-art-ids.length > 1 ? root.hero-art-ids[1] : (root.tracks.length > 1 ? root.tracks[1].id : "")); image-fit: cover; }
+                            Image { x: 0; y: 78px; width: 78px; height: 78px; source: root.artwork-for(root.hero-art-ids.length > 2 ? root.hero-art-ids[2] : (root.tracks.length > 2 ? root.tracks[2].id : "")); image-fit: cover; }
+                            Image { x: 78px; y: 78px; width: 78px; height: 78px; source: root.artwork-for(root.hero-art-ids.length > 3 ? root.hero-art-ids[3] : (root.tracks.length > 3 ? root.tracks[3].id : "")); image-fit: cover; }
                         }
                         Text {
                             x: 223px;
@@ -2370,29 +2371,36 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        // Progress row (reference insets the bar: 232..1040).
-                        HorizontalLayout {
-                            padding-left: 168px;
-                            padding-right: 60px;
-                            spacing: 24px;
+                        // Progress row at the reference positions: elapsed ends at
+                        // 200, bar 232..1040, duration starts at 1049.
+                        Rectangle {
+                            height: 16px;
                             Text {
+                                x: 160px;
+                                y: 0;
+                                width: 40px;
+                                height: parent.height;
                                 text: root.position-label;
                                 color: #b3b3b3;
                                 font-size: 11px;
-                                width: 24px;
                                 horizontal-alignment: right;
                                 vertical-alignment: center;
                             }
                             PlayerSeek {
-                                horizontal-stretch: 1;
+                                x: 232px;
+                                y: 0;
+                                width: parent.width - 372px;
                                 value: root.progress;
                                 scrubbed(fraction) => { root.seek-to(fraction); }
                             }
                             Text {
+                                x: parent.width - 131px;
+                                y: 0;
+                                width: 40px;
+                                height: parent.height;
                                 text: root.duration-label;
                                 color: #b3b3b3;
                                 font-size: 11px;
-                                width: 40px;
                                 vertical-alignment: center;
                             }
                         }

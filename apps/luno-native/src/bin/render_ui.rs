@@ -470,6 +470,10 @@ fn main() {
                 added_label: app::format_added(row.added_ms).into(),
             })
             .collect();
+        // Hero mosaic uses the scope order (before the table sort), as the web does.
+        let hero_ids: Vec<slint::SharedString> =
+            rows.iter().take(4).map(|row| row.id.clone()).collect();
+        ui.set_hero_art_ids(ModelRc::from(Rc::new(VecModel::from(hero_ids))));
         // The reference capture is sorted by title; sort the live rows to match
         // so the paired comparison uses the same order.
         rows.sort_by(|left, right| {
