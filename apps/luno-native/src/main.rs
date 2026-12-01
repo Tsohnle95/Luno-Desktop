@@ -117,6 +117,19 @@ fn style_window_macos() {
         ];
         let appearance: *mut AnyObject = msg_send![class!(NSAppearance), appearanceNamed: appearance_name];
         let _: () = msg_send![app, setAppearance: appearance];
+        let windows: *mut AnyObject = msg_send![app, windows];
+        if windows.is_null() {
+            return;
+        }
+        let count: usize = msg_send![windows, count];
+        if count > 0 {
+            let window: *mut AnyObject = msg_send![windows, objectAtIndex: 0usize];
+            if !window.is_null() {
+                let black: *mut AnyObject = msg_send![class!(NSColor), blackColor];
+                let _: () = msg_send![window, setBackgroundColor: black];
+                let _: () = msg_send![window, setIsMovableByWindowBackground: true];
+            }
+        }
     }
 }
 
