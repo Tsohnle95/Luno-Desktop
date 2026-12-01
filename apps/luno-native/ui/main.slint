@@ -776,6 +776,43 @@ component AccentCheck inherits Rectangle {
     }
 }
 
+component AccentSlider inherits Rectangle {
+    in property <float> value: 0.5;
+    callback changed(float);
+    height: 20px;
+    Rectangle {
+        y: 8px;
+        height: 4px;
+        width: 100%;
+        border-radius: 2px;
+        background: #3e3e3e;
+    }
+    Rectangle {
+        y: 8px;
+        height: 4px;
+        width: parent.width * root.value;
+        border-radius: 2px;
+        background: AccentColors.base;
+    }
+    Rectangle {
+        x: max(0px, min(parent.width - 12px, parent.width * root.value - 6px));
+        y: 4px;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: #ffffff;
+    }
+    TouchArea {
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left
+                && (event.kind == PointerEventKind.down || event.kind == PointerEventKind.move)
+                && self.width > 0) {
+                root.changed(self.mouse-x / self.width);
+            }
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Luno";
     // Match the web shell's typography.
@@ -1641,6 +1678,14 @@ export component MainWindow inherits Window {
                                 text <=> root.url-input;
                                 font-size: 11px;
                             }
+                            Text {
+                                x: 10px;
+                                y: 8px;
+                                text: "Paste URLs, one per line";
+                                color: #535353;
+                                font-size: 12px;
+                                visible: root.url-input == "";
+                            }
                         }
                         Rectangle {
                             height: 76px;
@@ -1651,6 +1696,14 @@ export component MainWindow inherits Window {
                             TextEdit {
                                 text <=> root.csv-input;
                                 font-size: 11px;
+                            }
+                            Text {
+                                x: 10px;
+                                y: 8px;
+                                text: "Paste CSV rows (Exportify headers or title/artist)";
+                                color: #535353;
+                                font-size: 12px;
+                                visible: root.csv-input == "";
                             }
                         }
                         HorizontalLayout {
@@ -2022,10 +2075,10 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             spacing: 10px;
                             Text { text: "Volume"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
-                            Slider {
+                            AccentSlider {
                                 width: 240px;
                                 value: root.volume;
-                                changed => { root.volume = self.value; }
+                                changed(value) => { root.volume = value; }
                             }
                         }
                         HorizontalLayout {
