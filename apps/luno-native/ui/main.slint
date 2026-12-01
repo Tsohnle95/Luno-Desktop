@@ -752,6 +752,30 @@ component MediaCard inherits Rectangle {
     }
 }
 
+component AccentCheck inherits Rectangle {
+    in-out property <bool> checked;
+    callback toggled(bool);
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: root.checked ? AccentColors.base : #535353;
+    background: root.checked ? AccentColors.base : transparent;
+    Path {
+        visible: root.checked;
+        x: 4px;
+        y: 4px;
+        width: 12px;
+        height: 12px;
+        commands: "M 1 6 L 4 9 L 11 1";
+        stroke: #000000;
+        stroke-width: 1.8px;
+    }
+    TouchArea {
+        clicked => { root.checked = !root.checked; root.toggled(root.checked); }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Luno";
     // Match the web shell's typography.
@@ -2007,7 +2031,7 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             spacing: 10px;
                             Text { text: "Auto discovery"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
-                            CheckBox {
+                            AccentCheck {
                                 checked: root.auto-discovery;
                                 toggled => { root.auto-discovery = self.checked; }
                             }
@@ -2015,7 +2039,7 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             spacing: 10px;
                             Text { text: "Media keys"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
-                            CheckBox {
+                            AccentCheck {
                                 checked: root.global-keys;
                                 toggled => { root.global-keys = self.checked; }
                             }
@@ -2023,7 +2047,7 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             spacing: 10px;
                             Text { text: "Video mode"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
-                            CheckBox {
+                            AccentCheck {
                                 checked: root.video-mode;
                                 toggled => { root.video-mode = self.checked; }
                             }
