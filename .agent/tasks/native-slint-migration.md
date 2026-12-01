@@ -10,6 +10,15 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Native UI parity — round 116
+
+Correct side-by-side capture (both 1180x801 content) in
+dist-native/ui-parity/side-by-side.png. Typography measured: reference title
+202 px wide at 30 px cap; native 173 px at the same cap, so 3 px letter-spacing
+brings it to 196 px. Star/clock/date columns and the queue tab inset adjusted
+from the composite. Remaining: row text still renders slightly wider than the
+webview, and the native player's progress bar sits ~20 px right.
+
 ## Native UI parity — round 113
 
 Added the "Recently downloaded" sidebar scope (the 50 newest tracks by added
