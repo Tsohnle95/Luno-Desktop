@@ -510,18 +510,29 @@ fn main() {
         let favorites: Vec<TrackRow> = rows.iter().filter(|row| row.favorite).take(10).cloned().collect();
         ui.set_home_recent(ModelRc::from(Rc::new(VecModel::from(recent.clone()))));
         ui.set_home_favorites(ModelRc::from(Rc::new(VecModel::from(favorites.clone()))));
+        if let Some(first) = rows.first() {
+            ui.set_queue_current(QueueRow {
+                id: first.id.clone(),
+                title: first.title.clone(),
+                artist: first.artist.clone(),
+                current: true,
+            });
+        }
         let queue: Vec<QueueRow> = rows
             .iter()
+            .skip(1)
             .take(6)
-            .enumerate()
-            .map(|(index, row)| QueueRow {
+            .map(|row| QueueRow {
                 id: row.id.clone(),
                 title: row.title.clone(),
                 artist: row.artist.clone(),
-                current: index == 0,
+                current: false,
             })
             .collect();
         ui.set_queue_rows(ModelRc::from(Rc::new(VecModel::from(queue))));
+        if let Some(playlist) = snapshot.playlists.first() {
+            ui.set_queue_source(playlist.name.clone().into());
+        }
         // Mirror the reference state for layout comparison where possible.
         ui.set_volume(0.75);
         let reference_track = rows

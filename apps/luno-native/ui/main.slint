@@ -2850,7 +2850,7 @@ export component MainWindow inherits Window {
                 background: AccentColors.base;
                 x: 0px;
             }
-            Text { text: "Now playing"; color: #b3b3b3; font-size: 12px; font-weight: 700; visible: root.queue-rows.length > 0 || root.queue-current.id != ""; }
+            Text { text: "Now playing"; color: #ffffff; font-size: 14px; font-weight: 700; visible: root.queue-rows.length > 0 || root.queue-current.id != ""; }
             if root.queue-rows.length == 0 && root.queue-current.id == "" : Text {
                 text: "Queue is empty";
                 color: #ffffff;
@@ -2864,17 +2864,49 @@ export component MainWindow inherits Window {
                 font-weight: 400;
                 wrap: word-wrap;
             }
-            if root.queue-current.id != "" : QueueEntry {
-                title: root.queue-current.title;
-                artist: root.queue-current.artist;
-                current: true;
-                art: root.artwork-for(root.queue-current.id);
-                picked => { }
+            if root.queue-current.id != "" : Rectangle {
+                height: 80px;
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    spacing: 14px;
+                    alignment: start;
+                    Rectangle {
+                        width: 60px;
+                        height: 60px;
+                        border-radius: 4px;
+                        clip: true;
+                        background: #282828;
+                        Image {
+                            source: root.artwork-for(root.queue-current.id);
+                            width: 60px;
+                            height: 60px;
+                            image-fit: cover;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: root.queue-current.title;
+                            color: AccentColors.base;
+                            font-size: 15px;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.queue-current.artist;
+                            color: #b3b3b3;
+                            font-size: 12px;
+                            overflow: elide;
+                        }
+                    }
+                }
             }
             Text {
                 text: root.queue-source == "" ? "" : "Next from: " + root.queue-source;
                 color: #ffffff;
-                font-size: 13px;
+                font-size: 15px;
                 font-weight: 700;
                 visible: root.queue-source != "";
             }
