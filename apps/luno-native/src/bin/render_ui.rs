@@ -253,7 +253,7 @@ fn check_states(ui: &MainWindow, window: &MinimalSoftwareWindow) -> bool {
     let routes = [
         "library", "playing", "discover", "download", "settings", "queue", "artwork", "sync",
         "transfer", "home", "recent", "song", "collection", "dialog-delete", "dialog-edit",
-        "dialog-url", "dialog-candidates", "video",
+        "dialog-url", "dialog-candidates", "video", "video-wait",
     ];
     let mut ok = true;
     for route in routes {
@@ -281,7 +281,7 @@ fn check_states(ui: &MainWindow, window: &MinimalSoftwareWindow) -> bool {
             }
         }
         let ratio = painted as f64 / buffer.len() as f64;
-        let pass = ratio > 0.005 && colors.len() > 8;
+        let pass = ratio > 0.001 && colors.len() > 20;
         ok &= pass;
         println!(
             "state {route}: {} ({:.1}% painted, {} colors)",
