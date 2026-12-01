@@ -841,6 +841,8 @@ export component MainWindow inherits Window {
 
     // Reads the texture cache only; never writes UI state (pure by contract).
     pure callback artwork-for(string) -> image;
+    // Resolve a recommendation to its library artwork by artist + title.
+    pure callback artwork-for-rec(string, string) -> image;
     callback play-track(string);
     callback play-queue-index(int);
     callback move-queue(int, int);
@@ -1080,7 +1082,7 @@ export component MainWindow inherits Window {
                             spacing: 14px;
                             Text { text: root.home-greeting; color: #ffffff; font-size: 30px; font-weight: 800; }
                             Text { text: root.home-subtitle; color: #b3b3b3; font-size: 14px; }
-                            SectionHead { label: "Made for you"; action => { root.route = "discover"; root.refresh-discover(); } }
+                            if root.recommendations.length > 0 : SectionHead { label: "Made for you"; action => { root.route = "discover"; root.refresh-discover(); } }
                             if root.recommendations.length > 0 : Rectangle {
                                 height: 214px;
                                 clip: true;
@@ -1089,16 +1091,17 @@ export component MainWindow inherits Window {
                                     for rec in root.recommendations : MediaCard {
                                         title: rec.title;
                                         subtitle: rec.artist;
+                                        // Gradient shows through when no library copy matches.
                                         gradient: true;
+                                        art: root.artwork-for-rec(rec.artist, rec.title);
                                         picked => { root.play-recommendation(rec.key); }
                                     }
                                 }
                             }
-                            SectionHead { label: "Recently played"; action => { root.route = "recent"; root.refresh-recent(); } }
-                            Rectangle {
+                            if root.home-recent.length > 0 : SectionHead { label: "Recently played"; action => { root.route = "recent"; root.refresh-recent(); } }
+                            if root.home-recent.length > 0 : Rectangle {
                                 height: 214px;
                                 clip: true;
-                                visible: root.home-recent.length > 0;
                                 HorizontalLayout {
                                     spacing: 16px;
                                     for row in root.home-recent : MediaCard {
@@ -1109,11 +1112,10 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
-                            SectionHead { label: "Favorite songs"; action => { root.select-scope("favorites"); } }
-                            Rectangle {
+                            if root.home-favorites.length > 0 : SectionHead { label: "Favorite songs"; action => { root.select-scope("favorites"); } }
+                            if root.home-favorites.length > 0 : Rectangle {
                                 height: 214px;
                                 clip: true;
-                                visible: root.home-favorites.length > 0;
                                 HorizontalLayout {
                                     spacing: 16px;
                                     for row in root.home-favorites : MediaCard {

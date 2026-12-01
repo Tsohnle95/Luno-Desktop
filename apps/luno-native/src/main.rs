@@ -98,6 +98,16 @@ fn activate_window() {
 #[cfg(not(target_os = "macos"))]
 fn activate_window() {}
 
+thread_local! {
+    /// artist|title -> track id, for recommendation artwork.
+    static REC_LOOKUP: std::cell::RefCell<std::collections::HashMap<String, String>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn rec_key(artist: &str, title: &str) -> String {
+    format!("{}|{}", artist.trim().to_lowercase(), title.trim().to_lowercase())
+}
+
 /// Decode the first visible covers off the UI thread so a fresh scope scrolls
 /// without a synchronous artwork decode per newly visible row.
 fn prefetch_artwork(state: &std::sync::Arc<luno_core::state::AppState>, ids: &[TrackId]) {
@@ -501,6 +511,7 @@ fn main() -> Result<(), slint::PlatformError> {
             .map(|row| TrackId(row.id))
             .collect();
         if let Some(first) = ids.first().cloned() {
+            let discovery_id = first.clone();
             let _ = state.dispatch(CommandEnvelope {
                 version: CONTRACT_VERSION,
                 request_id: "native-autoplay".into(),
@@ -512,6 +523,36 @@ fn main() -> Result<(), slint::PlatformError> {
                 command: Command::PlayWithContext { track_id: first, context: ids },
             });
             ui.set_queue_source("All Music".into());
+            // Populate Made-for-you for hands-free captures (needs a Last.fm key).
+            if let Some(track) = library.tracks.iter().find(|track| track.id == discovery_id) {
+                let artist = track.artist.clone().unwrap_or_default();
+                let title = track.title.clone();
+                let state = state.clone();
+                let weak = ui.as_weak();
+                std::thread::spawn(move || {
+                    let result = state.dispatch(CommandEnvelope {
+                        version: CONTRACT_VERSION,
+                        request_id: "native-autoplay-discover".into(),
+                        command: Command::Discover { artist, title, limit: 20 },
+                    });
+                    let Ok(value) = result else { return };
+                    let Ok(items) = serde_json::from_value::<Vec<app::Recommendation>>(value) else { return };
+                    let rows: Vec<RecRow> = items
+                        .iter()
+                        .map(|item| RecRow {
+                            artist: item.artist.clone().into(),
+                            title: item.title.clone().into(),
+                            key: app::preview_key(&item.artist, &item.title).into(),
+                            score: format!("{:.0}%", item.match_score * 100.0).into(),
+                        })
+                        .collect();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.set_recommendations(Rc::new(slint::VecModel::from(rows)).into());
+                        }
+                    });
+                });
+            }
         }
     }
     app::apply_scope_gradient(&ui, &state.library(), "all");
@@ -1740,7 +1781,17 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let state = state.clone();
         let textures = Rc::new(RefCell::new(artwork::ArtworkTextures::new(artwork::TEXTURE_BUDGET_BYTES)));
+        let rec_state = state.clone();
+        let rec_textures = textures.clone();
         ui.on_artwork_for(move |id| textures.borrow_mut().for_track(&state, id.as_str()));
+        ui.on_artwork_for_rec(move |artist, title| {
+            let key = rec_key(artist.as_str(), title.as_str());
+            let id = REC_LOOKUP.with(|lookup| lookup.borrow().get(&key).cloned());
+            match id {
+                Some(id) => rec_textures.borrow_mut().for_track(&rec_state, &id),
+                None => slint::Image::default(),
+            }
+        });
     }
     // Settings: persist through the engine, then live-apply root/volume/video.
     {
@@ -1821,6 +1872,14 @@ fn main() -> Result<(), slint::PlatformError> {
     let video_enabled = Rc::new(Cell::new(false));
     let video_source: Rc<RefCell<Option<video::FrameSource>>> = Rc::new(RefCell::new(None));
     let video_path: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    REC_LOOKUP.with(|lookup| {
+        *lookup.borrow_mut() = state
+            .library()
+            .tracks
+            .iter()
+            .map(|track| (rec_key(track.artist.as_deref().unwrap_or(""), &track.title), track.id.0.clone()))
+            .collect();
+    });
     let video_staged_track: Rc<RefCell<Option<TrackId>>> = Rc::new(RefCell::new(None));
     let video_start_ms: Rc<Cell<u64>> = Rc::new(Cell::new(0));
     let video_started_at: Rc<RefCell<Option<std::time::Instant>>> = Rc::new(RefCell::new(None));
@@ -2622,6 +2681,13 @@ fn main() -> Result<(), slint::PlatformError> {
                         // sidebar, lookups and the visible scope.
                         *snapshot.borrow_mut() = library.clone();
                         *metadata.borrow_mut() = metadata_of(library);
+                        REC_LOOKUP.with(|lookup| {
+                            *lookup.borrow_mut() = library
+                                .tracks
+                                .iter()
+                                .map(|track| (rec_key(track.artist.as_deref().unwrap_or(""), &track.title), track.id.0.clone()))
+                                .collect();
+                        });
                         *lookup.borrow_mut() = lookup_of(library);
                         scope_model.set_vec(scope_rows(library));
                         playlist_model.set_vec(playlist_rows(library));
