@@ -426,7 +426,7 @@ fn main() {
         track("t8", "Neverland (ft. Ruth B) (Prod. Blulake)", "Abstract", "", false),
         track("t9", "Not Alone", "Abstract", "", false),
     ];
-    ui.set_tracks(ModelRc::from(Rc::new(VecModel::from(rows))));
+    ui.set_tracks(ModelRc::from(Rc::new(VecModel::from(rows.clone()))));
     let scopes = vec![
         ScopeRow { id: "all".into(), name: "All Music".into(), count: 4339, art1: "t1".into(), art2: "t2".into(), art3: "t3".into(), art4: "t4".into() },
         ScopeRow { id: "favorites".into(), name: "Favorites".into(), count: 16, art1: "t2".into(), art2: "t3".into(), art3: "".into(), art4: "".into() },
@@ -524,7 +524,7 @@ fn main() {
             ui.set_position_label("1:24".into());
             ui.set_duration_label(first.duration_label.clone());
         }
-        ui.set_tracks(ModelRc::from(Rc::new(VecModel::from(rows))));
+        ui.set_tracks(ModelRc::from(Rc::new(VecModel::from(rows.clone()))));
         // Real covers, like the running app: decode through the engine.
         let textures = Rc::new(std::cell::RefCell::new(artwork::ArtworkTextures::new(artwork::TEXTURE_BUDGET_BYTES)));
         let lookup: Rc<std::cell::RefCell<std::collections::HashMap<String, String>>> =
@@ -573,6 +573,10 @@ fn main() {
         };
         ui.set_home_recent_cards(ModelRc::from(Rc::new(VecModel::from(cards_from(&recent)))));
         ui.set_home_favorite_cards(ModelRc::from(Rc::new(VecModel::from(cards_from(&favorites)))));
+        // Most popular: the live renderer has no play statistics, so mirror the
+        // section with the first ranked rows to keep the layout comparable.
+        let popular: Vec<HomeCard> = cards_from(&rows.iter().take(4).cloned().collect::<Vec<_>>());
+        ui.set_home_popular_cards(ModelRc::from(Rc::new(VecModel::from(popular))));
     }
 
     ui.set_route("library".into());
