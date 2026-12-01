@@ -1443,6 +1443,19 @@ https://example.test/v,Second Song,\"Artist, Two\",LP\n";
     }
 
     #[test]
+    fn table_labels_format_durations_and_dates() {
+        assert_eq!(format_duration(Some(208_000)), "3:28");
+        assert_eq!(format_duration(Some(59_000)), "0:59");
+        assert_eq!(format_duration(None), "-");
+        assert_eq!(format_duration(Some(0)), "-");
+
+        assert_eq!(format_added(Some(0)), "Jan 1, 1970");
+        // 2026-01-01T00:00:00Z
+        assert_eq!(format_added(Some(1_767_225_600_000)), "Jan 1, 2026");
+        assert_eq!(format_added(None), "-");
+    }
+
+    #[test]
     fn media_snapshot_maps_metadata_and_republishes_on_change() {
         let meta = TrackMeta { title: "Song".into(), artist: "Artist".into(), album: "LP".into() };
         let snapshot = media_snapshot(Some(&meta), 208_000, 61_000, true);
