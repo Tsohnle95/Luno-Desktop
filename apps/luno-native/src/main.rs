@@ -127,8 +127,30 @@ fn rebuild_rec_lookups(library: &luno_core::contracts::types::LibrarySnapshot) {
     });
 }
 
+/// Normalize a track title for recommendation matching: drop bracketed
+/// qualifiers ("(feat. …)", "[Remastered]") and any " - " suffix.
+fn normalized_title(title: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0usize;
+    for character in title.chars() {
+        if matches!(character, '(' | '[' | '{') {
+            depth += 1;
+            continue;
+        }
+        if matches!(character, ')' | ']' | '}') {
+            depth = depth.saturating_sub(1);
+            continue;
+        }
+        if depth == 0 {
+            out.push(character);
+        }
+    }
+    let base = out.split(" - ").next().unwrap_or("");
+    base.trim().trim_end_matches('-').trim().to_lowercase()
+}
+
 fn rec_key(artist: &str, title: &str) -> String {
-    format!("{}|{}", artist.trim().to_lowercase(), title.trim().to_lowercase())
+    format!("{}|{}", artist.trim().to_lowercase(), normalized_title(title))
 }
 
 /// Decode the first visible covers off the UI thread so a fresh scope scrolls
@@ -2948,6 +2970,16 @@ mod tests {
     use super::*;
     use slint::Model;
     use std::cell::{Cell, RefCell};
+
+    #[test]
+    fn recommendation_titles_normalize_for_artwork_matching() {
+        assert_eq!(normalized_title("22 (feat. Delaney)"), "22");
+        assert_eq!(normalized_title("Scars [Remastered]"), "scars");
+        assert_eq!(normalized_title("Kong - Radio Edit"), "kong");
+        assert_eq!(normalized_title("  Kiara  "), "kiara");
+        assert_eq!(rec_key("Abstract", "22 (feat. Delaney)"), "abstract|22");
+        assert_eq!(rec_key(" Bonobo ", "Kong"), "bonobo|kong");
+    }
 
     fn row(id: &str, title: &str) -> TrackRow {
         TrackRow { id: id.into(), title: title.into(), artist: "A".into(), album: "LP".into(), favorite: false, duration_label: "3:00".into(), added_label: "Jan 1, 2026".into() }
