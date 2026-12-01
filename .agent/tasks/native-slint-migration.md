@@ -37,6 +37,19 @@ buttons, font metrics (documented), reference-session data.
 spacer with 17 px gaps, so moving it up needs a layout restructure rather than a
 guess. Left unchanged this round; recorded as open.
 
+## Round 176 — row-title measurement caveat
+
+Splitting the row into title (white) and artist (grey) bands gave an
+inconsistent reference box: threshold 200 in y 388..416 found only x 356..369
+(13 px wide) for a title that visibly spans ~120 px, while the artist band reads
+416..423 (native 420..429). The native title band (401..412) is self-consistent.
+Conclusion: the reference row's title pixels are dimmer than the threshold at
+that band (hover/selection shading or a different capture state), so the 8 px
+vertical delta is not trustworthy and the row was not moved vertically.
+
+Home section head "Made for you": reference 288..425/194..204, native
+290..428/194..204 - matches within 2 px.
+
 ## Round 172 — measured parity table (reference capture vs live render)
 
 Region diff (percent of pixels differing beyond 10% per channel):
