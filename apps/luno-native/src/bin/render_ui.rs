@@ -234,6 +234,11 @@ fn apply_route(ui: &MainWindow, route: &str) {
             ui.set_now_playing("—".into());
             ui.set_now_playing_artist("".into());
             ui.set_current_track_id("".into());
+            ui.set_playing(false);
+            ui.set_progress(0.0);
+            ui.set_position_label("0:00".into());
+            ui.set_duration_label("0:00".into());
+            ui.set_volume(0.75);
         }
         "recent" => {
             ui.set_route("recent".into());
