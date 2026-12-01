@@ -1070,40 +1070,50 @@ export component MainWindow inherits Window {
             Rectangle { width: 8px; }
             TopHome { clicked => { root.route = "home"; root.refresh-home(); } }
             Rectangle {
-                width: 356px;
+                width: 336px;
                 height: 36px;
                 border-radius: 18px;
                 background: rgba(24, 24, 24, 0.9);
-                HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 14px;
-                    spacing: 8px;
-                    alignment: center;
-                    SearchMark { }
-                    Text {
-                        text: "Search a song";
-                        color: #b3b3b3;
-                        font-size: 13px;
-                        vertical-alignment: center;
-                        visible: root.search-input == "";
-                    }
-                    TextInput {
-                        text <=> root.search-input;
-                        color: #ffffff;
-                        font-size: 13px;
-                        single-line: true;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        edited => { root.search(self.text); }
-                    }
-                    Text {
-                        text: "×";
-                        color: #b3b3b3;
-                        font-size: 15px;
-                        vertical-alignment: center;
-                        visible: root.search-input != "";
-                        TouchArea { clicked => { root.search-input = ""; root.search(""); } }
-                    }
+                // Absolute placement: icon 14 px in, vertically centred, text after it.
+                SearchMark {
+                    x: 14px;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    x: 37px;
+                    y: 0;
+                    width: parent.width - 78px;
+                    height: parent.height;
+                    text: "Search a song";
+                    color: #b3b3b3;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    visible: root.search-input == "";
+                }
+                TextInput {
+                    x: 37px;
+                    y: 0;
+                    width: parent.width - 78px;
+                    height: parent.height;
+                    text <=> root.search-input;
+                    color: #ffffff;
+                    font-size: 13px;
+                    single-line: true;
+                    vertical-alignment: center;
+                    edited => { root.search(self.text); }
+                }
+                Text {
+                    x: parent.width - 30px;
+                    y: 0;
+                    width: 20px;
+                    height: parent.height;
+                    text: "×";
+                    color: #b3b3b3;
+                    font-size: 15px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    visible: root.search-input != "";
+                    TouchArea { clicked => { root.search-input = ""; root.search(""); } }
                 }
             }
             Rectangle { horizontal-stretch: 1; }
