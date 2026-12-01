@@ -98,6 +98,18 @@ fn activate_window() {
 #[cfg(not(target_os = "macos"))]
 fn activate_window() {}
 
+/// Decode the first visible covers off the UI thread so a fresh scope scrolls
+/// without a synchronous artwork decode per newly visible row.
+fn prefetch_artwork(state: &std::sync::Arc<luno_core::state::AppState>, ids: &[TrackId]) {
+    let state = state.clone();
+    let ids: Vec<TrackId> = ids.iter().take(150).cloned().collect();
+    std::thread::spawn(move || {
+        for id in ids {
+            let _ = state.track_artwork_image(&id.0, luno_core::library::artwork::ROW_ARTWORK_DIM);
+        }
+    });
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     let startup = std::time::Instant::now();
     let requested_root = music_root_from_args();
@@ -781,10 +793,12 @@ fn main() -> Result<(), slint::PlatformError> {
         let current_scope = current_scope.clone();
         let search = search.clone();
         let sort = sort.clone();
+        let state = state.clone();
         ui.on_select_scope(move |scope| {
             let Some(ui) = ui_weak.upgrade() else { return };
             *current_scope.borrow_mut() = scope.to_string();
             *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), scope.as_str(), &search.borrow(), sort.get(), &model_handle);
+            prefetch_artwork(&state, &context.borrow());
         });
     }
     // Search + sort.
@@ -796,11 +810,13 @@ fn main() -> Result<(), slint::PlatformError> {
         let sort = sort.clone();
         let model_handle = model_handle.clone();
         let context = context.clone();
+        let state = state.clone();
         ui.on_search(move |query| {
             let Some(ui) = ui_weak.upgrade() else { return };
             *search.borrow_mut() = query.to_string();
             let scope = current_scope.borrow().clone();
             *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), &scope, &search.borrow(), sort.get(), &model_handle);
+            prefetch_artwork(&state, &context.borrow());
         });
     }
     {
@@ -2533,14 +2549,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         // Warm the bounded artwork byte cache off the UI thread so
                         // the first scroll through a fresh library does not decode
                         // covers synchronously per row.
-                        let warm_state = state.clone();
-                        let warm_ids: Vec<TrackId> = context.borrow().iter().take(150).cloned().collect();
-                        std::thread::spawn(move || {
-                            for id in warm_ids {
-                                let _ = warm_state
-                                    .track_artwork_image(&id.0, luno_core::library::artwork::ROW_ARTWORK_DIM);
-                            }
-                        });
+                        prefetch_artwork(&state, &context.borrow());
                     }
                     _ => {}
                 }
