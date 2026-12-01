@@ -10,6 +10,13 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Round 145 — live capture still unavailable
+
+Retried after waking the display: the app logs window shown/visible, but the
+window server lists no main window (only menu-bar items), so screencapture
+returns a 1920x30 menu-bar strip. The headless real-artwork pairs remain the
+evidence. No code changes this round.
+
 ## Gate receipt — round 144
 
 - Engine 320 tests: **5 consecutive full runs green** after the isolated-temp
