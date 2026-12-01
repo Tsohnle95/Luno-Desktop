@@ -1500,27 +1500,25 @@ export component MainWindow inherits Window {
                             }
                         }
                         Rectangle {
-                            x: 91px;
-                            y: 222px;
-                            width: 34px;
-                            height: 34px;
-                            border-radius: 17px;
+                            x: 110px;
+                            y: 238px;
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 18px;
                             background: shuffle-touch.has-hover ? #00000033 : transparent;
                             shuffle-touch := TouchArea { clicked => { root.toggle-shuffle(); } }
-                            Path {
-                                x: 9px;
-                                y: 9px;
-                                width: 16px;
-                                height: 16px;
-                                commands: "M 1 4 L 10 4 M 8 1.5 L 10 4 L 8 6.5 M 1 12 L 10 12 M 8 9.5 L 10 12 L 8 14.5";
-                                stroke: #ffffff;
-                                stroke-width: 1.4px;
+                            WebIcon {
+                                kind: "shuffle";
+                                size: 16px;
+                                tint: #ffffff;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
                             }
                         }
                         Rectangle {
-                            x: 154px;
-                            y: 217px;
-                            width: 128px;
+                            x: 149px;
+                            y: 289px;
+                            width: 100px;
                             height: 32px;
                             border-radius: 16px;
                             border-width: 1px;
@@ -1529,8 +1527,8 @@ export component MainWindow inherits Window {
                             fav-touch := TouchArea { clicked => { root.select-scope("favorites"); } }
                             Text {
                                 text: "☆  Favorites";
-                                color: #ffffff;
-                                font-size: 13px;
+                                color: #b3b3b3;
+                                font-size: 12px;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
