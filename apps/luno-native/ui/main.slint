@@ -2625,14 +2625,21 @@ export component MainWindow inherits Window {
                             text <=> root.edit-title;
                             placeholder: "Title";
                         }
-                        if root.dialog == "edit-track" : PillButton {
-                            label: "Save";
-                            accent: true;
-                            clicked => { root.submit-edit-track(); }
-                        }
-                        if root.dialog == "delete-track" : PillButton {
-                            label: "Delete anyway";
-                            clicked => { root.confirm-delete-track(); }
+                        if root.dialog == "edit-track" || root.dialog == "delete-track" : HorizontalLayout {
+                            spacing: 8px;
+                            if root.dialog == "edit-track" : PillButton {
+                                label: "Save";
+                                accent: true;
+                                clicked => { root.submit-edit-track(); }
+                            }
+                            if root.dialog == "delete-track" : PillButton {
+                                label: "Delete anyway";
+                                clicked => { root.confirm-delete-track(); }
+                            }
+                            PillButton {
+                                label: "Cancel";
+                                clicked => { root.dialog = ""; }
+                            }
                         }
                         if root.dialog == "delete" : PillButton {
                             text: "Delete playlist";
@@ -2667,7 +2674,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        PillButton {
+                        if root.dialog != "edit-track" && root.dialog != "delete-track" : PillButton {
                             label: "Cancel";
                             clicked => { root.dialog = ""; }
                         }
