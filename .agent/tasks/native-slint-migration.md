@@ -10,6 +10,17 @@ the smallest *practical* memory footprint and full feature parity. Keep the
 Tauri app buildable until the native app proves parity and budgets.
 
 
+## Native UI parity — state at round 111
+
+Additions since round 100: accessibility roles/labels on every control, queue
+artwork thumbnails, responsive table columns when the queue opens, the video
+pane explaining staging instead of a black rectangle, video-wait snapshot state
+(19 total), tested duration/date formatters (native 36). CI has been queued for
+seven consecutive pushes since 23:53Z — all jobs, no starts — which points at
+the repository's Actions minutes/spending limit, not the code. Local gates:
+engine 320, native 36, 19 snapshots, docs check. Awaiting the owner's live pass
+(visual parity, scroll feel, video).
+
 ## Native UI parity — state at round 100
 
 Done: top bar (history/home/search/avatar), Your Library sidebar with artwork
