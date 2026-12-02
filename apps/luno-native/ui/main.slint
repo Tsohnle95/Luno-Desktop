@@ -636,8 +636,8 @@ component PlaylistCard inherits Rectangle {
         double-clicked => { root.picked(); }
     }
     Rectangle {
-        x: 5px;
-        y: 1px;
+        x: 15px;
+        y: 9px;
         width: 48px;
         height: 48px;
         border-radius: 4px;
@@ -1170,66 +1170,70 @@ export component MainWindow inherits Window {
             background: #121212;
             border-radius: 8px;
             clip: true;
-            VerticalLayout {
-                padding-top: 20px;
-                padding-bottom: 10px;
-                padding-left: 4px;
-                padding-right: 16px;
-                spacing: 17px;
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 0px;
-                    spacing: 8px;
-                    Text {
-                        text: "Your Library";
-                        color: #ffffff;
-                        font-size: 15px;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-                    Text {
-                        text: "+";
-                        color: #b3b3b3;
-                        font-size: 20px;
-                        vertical-alignment: center;
-                        TouchArea {
-                            clicked => {
-                                root.dialog = "create";
-                                root.dialog-title = "New playlist";
-                                root.name-input = "";
-                            }
+
+            HorizontalLayout {
+                x: 14px;
+                y: 20px;
+                width: parent.width - 20px;
+                height: 24px;
+                spacing: 8px;
+                Text {
+                    text: "Your Library";
+                    color: #ffffff;
+                    font-size: 15px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: "+";
+                    color: #b3b3b3;
+                    font-size: 20px;
+                    vertical-alignment: center;
+                    TouchArea {
+                        clicked => {
+                            root.dialog = "create";
+                            root.dialog-title = "New playlist";
+                            root.name-input = "";
                         }
                     }
                 }
-                HorizontalLayout {
-                    padding-left: 10px;
-                    spacing: 10px;
-                    Chip { label: "Playlists"; pressed: true; }
-                    Chip { label: "Albums"; }
-                    Rectangle { horizontal-stretch: 1; }
-                    SearchMark { }
+            }
+
+            HorizontalLayout {
+                x: 10px;
+                y: 72px;
+                width: parent.width - 20px;
+                height: 24px;
+                spacing: 10px;
+                Chip { label: "Playlists"; pressed: true; }
+                Chip { label: "Albums"; }
+                Rectangle { horizontal-stretch: 1; }
+                SearchMark { }
+            }
+
+            ListView {
+                x: 4px;
+                y: 117px;
+                width: parent.width - 8px;
+                height: parent.height - 117px;
+                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                                for scope in root.scopes : PlaylistCard {
+                title: scope.name;
+                count: scope.count;
+                selected: scope.id == root.scope-id;
+                art1: root.artwork-for(scope.art1);
+                art2: root.artwork-for(scope.art2);
+                art3: root.artwork-for(scope.art3);
+                art4: root.artwork-for(scope.art4);
+                picked => { root.select-scope(scope.id); }
+                menu-picked => {
+                if (scope.id != "all" && scope.id != "favorites") {
+                root.dialog = "delete";
+                root.dialog-target = scope.id;
+                root.dialog-title = scope.name;
                 }
-                Rectangle { height: 0px; }
-                ListView {
-                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
-                    for scope in root.scopes : PlaylistCard {
-                        title: scope.name;
-                        count: scope.count;
-                        selected: scope.id == root.scope-id;
-                        art1: root.artwork-for(scope.art1);
-                        art2: root.artwork-for(scope.art2);
-                        art3: root.artwork-for(scope.art3);
-                        art4: root.artwork-for(scope.art4);
-                        picked => { root.select-scope(scope.id); }
-                        menu-picked => {
-                            if (scope.id != "all" && scope.id != "favorites") {
-                                root.dialog = "delete";
-                                root.dialog-target = scope.id;
-                                root.dialog-title = scope.name;
-                            }
-                        }
-                    }
+                }
                 }
             }
         }
