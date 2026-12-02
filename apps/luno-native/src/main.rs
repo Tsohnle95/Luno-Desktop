@@ -144,6 +144,7 @@ fn style_window_macos() {
             }
             let _: () = msg_send![window, invalidateShadow];
         }
+                move_window_to_retina(window);
             }
         }
     }
@@ -151,6 +152,38 @@ fn style_window_macos() {
 
 #[cfg(not(target_os = "macos"))]
 fn style_window_macos() {}
+
+/// A window created over a 1x monitor renders 1x glyphs no matter the renderer.
+/// If the machine has a Retina screen, place the shell there: same logical size,
+/// 2x pixels, crisp type (the reference captures are 2x for this reason).
+#[cfg(target_os = "macos")]
+fn move_window_to_retina(window: *mut objc2::runtime::AnyObject) {
+    use objc2_app_kit::{NSScreen, NSWindow};
+    use objc2_foundation::{MainThreadMarker, NSPoint};
+    // SAFETY: main thread, after winit created the NSWindow.
+    unsafe {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let ns_window = &*(window as *const NSWindow);
+        let current_scale = ns_window.screen().map(|s| s.backingScaleFactor()).unwrap_or(1.0);
+        if current_scale > 1.5 {
+            return;
+        }
+        for screen in NSScreen::screens(mtm).iter() {
+            if screen.backingScaleFactor() > 1.5 {
+                let frame = screen.visibleFrame();
+                let origin = NSPoint {
+                    x: frame.origin.x + 80.0,
+                    y: frame.origin.y + frame.size.height - 820.0,
+                };
+                ns_window.setFrameOrigin(origin);
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn move_window_to_retina(_window: *mut objc2::runtime::AnyObject) {}
 
 /// Drag the window from the current mouse-down event (borderless chrome).
 #[cfg(target_os = "macos")]
