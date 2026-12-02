@@ -37,3 +37,8 @@ objc2 = "0.5"
 [features]
 # Compiles the Linux-only publish hook on a macOS host for local checking.
 luno-linux-preview = []
+
+# Local patch: enable true type hinting in the software renderer so 1x text is
+# pixel-snapped (the upstream software rasteriser is unhinted).
+[patch.crates-io]
+i-slint-renderer-software = { path = "../../vendor/i-slint-renderer-software" }
