@@ -754,7 +754,12 @@ fn main() -> Result<(), slint::PlatformError> {
     #[cfg(not(target_os = "macos"))]
     let low_dpi = false;
     if low_dpi && std::env::var_os("SLINT_SCALE_FACTOR").is_none() {
-        std::env::set_var("SLINT_SCALE_FACTOR", "1.5");
+        // 1.5x gives the smoothest glyphs but a near-fullscreen window on a
+        // 1080p panel; 1.25 keeps the design's physical size closer while still
+        // giving the rasteriser more pixels per glyph. Override with
+        // LUNO_UI_SCALE (or SLINT_SCALE_FACTOR).
+        let scale = std::env::var("LUNO_UI_SCALE").unwrap_or_else(|_| "1.5".into());
+        std::env::set_var("SLINT_SCALE_FACTOR", scale);
     }
     let mut logical_w = env_size("LUNO_WINDOW_W", 1180);
     let mut logical_h = env_size("LUNO_WINDOW_H", 720);
