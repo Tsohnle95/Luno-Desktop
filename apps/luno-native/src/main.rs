@@ -127,7 +127,7 @@ fn style_window_macos() {
             if !window.is_null() {
                 let black: *mut AnyObject = msg_send![class!(NSColor), blackColor];
                 let _: () = msg_send![window, setBackgroundColor: black];
-                let _: () = msg_send![window, setIsMovableByWindowBackground: true];
+                let _: () = msg_send![window, setMovableByWindowBackground: true];
         // Borderless windows are square by default; clip the content view so the
         // shell keeps the reference's rounded corners.
         let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
