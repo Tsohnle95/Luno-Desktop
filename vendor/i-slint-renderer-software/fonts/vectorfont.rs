@@ -28,7 +28,9 @@ type FontScaleFactor = euclid::Scale<f32, FontUnit, PhysicalPx>;
 /// (instead of snapping the pen to a whole pixel) keeps inter-glyph spacing
 /// even. 4 bins (quarter-pixel) is enough to remove the visible unevenness at
 /// UI text sizes while keeping the glyph cache small.
-pub(crate) const SUBPIXEL_BIN_COUNT: i32 = 4;
+// Integer glyph positions: with hinting enabled, fractional subpixel offsets
+// blur the snapped stems. 1 = no horizontal subpixel bins.
+pub(crate) const SUBPIXEL_BIN_COUNT: i32 = 1;
 
 /// Steps per physical pixel that a glyph stroke width is quantized to.
 /// Quantizing keeps an animated `stroke-width` from filling the glyph cache with
