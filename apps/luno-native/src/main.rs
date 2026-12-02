@@ -730,9 +730,11 @@ fn main() -> Result<(), slint::PlatformError> {
     let env_size = |key: &str, default: u32| {
         std::env::var(key).ok().and_then(|value| value.parse().ok()).unwrap_or(default)
     };
-    let window_size = slint::PhysicalSize::new(
-        env_size("LUNO_WINDOW_W", 1180),
-        env_size("LUNO_WINDOW_H", 720),
+    // Logical size: on Retina displays this becomes 2x physical pixels, so text
+    // rasterises at native resolution instead of being upscaled (crisp type).
+    let window_size = slint::LogicalSize::new(
+        env_size("LUNO_WINDOW_W", 1180) as f32,
+        env_size("LUNO_WINDOW_H", 720) as f32,
     );
     ui.window().set_size(window_size);
     ui.show()?;
