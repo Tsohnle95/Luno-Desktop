@@ -737,10 +737,32 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     // Logical size: on Retina displays this becomes 2x physical pixels, so text
     // rasterises at native resolution instead of being upscaled (crisp type).
-    let window_size = slint::LogicalSize::new(
-        env_size("LUNO_WINDOW_W", 1180) as f32,
-        env_size("LUNO_WINDOW_H", 720) as f32,
-    );
+    // On a 1x display the glyphs have too few pixels; render the shell at 1.5x
+    // and cap the window so it still fits the screen.
+    #[cfg(target_os = "macos")]
+    let low_dpi = unsafe {
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        let screen: *mut AnyObject = msg_send![class!(NSScreen), mainScreen];
+        if screen.is_null() {
+            false
+        } else {
+            let scale: f64 = msg_send![screen, backingScaleFactor];
+            scale <= 1.0
+        }
+    };
+    #[cfg(not(target_os = "macos"))]
+    let low_dpi = false;
+    if low_dpi && std::env::var_os("SLINT_SCALE_FACTOR").is_none() {
+        std::env::set_var("SLINT_SCALE_FACTOR", "1.5");
+    }
+    let mut logical_w = env_size("LUNO_WINDOW_W", 1180);
+    let mut logical_h = env_size("LUNO_WINDOW_H", 720);
+    if low_dpi {
+        logical_w = logical_w.min(1180);
+        logical_h = logical_h.min(700);
+    }
+    let window_size = slint::LogicalSize::new(logical_w as f32, logical_h as f32);
     ui.window().set_size(window_size);
     ui.show()?;
     // The Home layout's ScrollView can collapse the first layout pass to the
@@ -790,6 +812,7 @@ fn main() -> Result<(), slint::PlatformError> {
         startup.elapsed(),
         ui.window().is_visible()
     );
+
     let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
     let playlist_model = Rc::new(slint::VecModel::<ScopeRow>::from(playlist_rows(&snapshot.borrow())));
     ui.set_scopes(scope_model.clone().into());
