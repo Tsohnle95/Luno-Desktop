@@ -663,6 +663,11 @@ fn main() -> Result<(), slint::PlatformError> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let preferences = home.as_deref().map(app::load_preferences).unwrap_or_default();
 
+    // The shell depends on femtovg's text anti-aliasing; do not let a stale
+    // SLINT_BACKEND or a software default silently degrade the UI.
+    if std::env::var_os("SLINT_BACKEND").is_none() {
+        std::env::set_var("SLINT_BACKEND", "winit-femtovg");
+    }
     let ui = MainWindow::new()?;
     ui.on_begin_window_drag(begin_window_drag);
     // Style as early as the platform window exists; the post-show call is a
