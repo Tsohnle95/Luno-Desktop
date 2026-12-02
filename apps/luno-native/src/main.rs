@@ -735,39 +735,17 @@ fn main() -> Result<(), slint::PlatformError> {
     let env_size = |key: &str, default: u32| {
         std::env::var(key).ok().and_then(|value| value.parse().ok()).unwrap_or(default)
     };
-    // Logical size: on Retina displays this becomes 2x physical pixels, so text
-    // rasterises at native resolution instead of being upscaled (crisp type).
-    // On a 1x display the glyphs have too few pixels; render the shell at 1.5x
-    // and cap the window so it still fits the screen.
-    #[cfg(target_os = "macos")]
-    let low_dpi = unsafe {
-        use objc2::runtime::AnyObject;
-        use objc2::{class, msg_send};
-        let screen: *mut AnyObject = msg_send![class!(NSScreen), mainScreen];
-        if screen.is_null() {
-            false
-        } else {
-            let scale: f64 = msg_send![screen, backingScaleFactor];
-            scale <= 1.0
+    // Logical window size (physical = logical x display scale). Text quality at
+    // 1x is a rasteriser property, not a size one; scaling is opt-in only.
+    if let Ok(scale) = std::env::var("LUNO_UI_SCALE") {
+        if std::env::var_os("SLINT_SCALE_FACTOR").is_none() {
+            std::env::set_var("SLINT_SCALE_FACTOR", scale);
         }
-    };
-    #[cfg(not(target_os = "macos"))]
-    let low_dpi = false;
-    if low_dpi && std::env::var_os("SLINT_SCALE_FACTOR").is_none() {
-        // 1.5x gives the smoothest glyphs but a near-fullscreen window on a
-        // 1080p panel; 1.25 keeps the design's physical size closer while still
-        // giving the rasteriser more pixels per glyph. Override with
-        // LUNO_UI_SCALE (or SLINT_SCALE_FACTOR).
-        let scale = std::env::var("LUNO_UI_SCALE").unwrap_or_else(|_| "1.5".into());
-        std::env::set_var("SLINT_SCALE_FACTOR", scale);
     }
-    let mut logical_w = env_size("LUNO_WINDOW_W", 1180);
-    let mut logical_h = env_size("LUNO_WINDOW_H", 720);
-    if low_dpi {
-        logical_w = logical_w.min(1180);
-        logical_h = logical_h.min(700);
-    }
-    let window_size = slint::LogicalSize::new(logical_w as f32, logical_h as f32);
+    let window_size = slint::LogicalSize::new(
+        env_size("LUNO_WINDOW_W", 1180) as f32,
+        env_size("LUNO_WINDOW_H", 720) as f32,
+    );
     ui.window().set_size(window_size);
     ui.show()?;
     // The Home layout's ScrollView can collapse the first layout pass to the
