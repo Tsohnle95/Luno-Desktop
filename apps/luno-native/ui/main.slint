@@ -649,21 +649,21 @@ component PlaylistCard inherits Rectangle {
         Image { x: 24px; y: 24px; width: 24px; height: 24px; source: root.art4; image-fit: cover; }
     }
     VerticalLayout {
-        x: 62px;
-        width: parent.width - 70px;
+        x: 75px;
+        width: parent.width - 89px;
         alignment: center;
         spacing: 2px;
         Text {
             text: root.title;
             color: root.selected ? #ffffff : #f2f2f2;
-            font-size: 15px;
+            font-size: 14px;
             font-weight: 600;
             overflow: elide;
         }
         Text {
             text: "\{root.count} songs";
             color: #b3b3b3;
-            font-size: 13px;
+            font-size: 12px;
             overflow: elide;
         }
     }

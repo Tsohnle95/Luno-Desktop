@@ -130,14 +130,19 @@ fn style_window_macos() {
                 let _: () = msg_send![window, setIsMovableByWindowBackground: true];
         // Borderless windows are square by default; clip the content view so the
         // shell keeps the reference's rounded corners.
+        let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
+        let _: () = msg_send![window, setOpaque: false];
+        let _: () = msg_send![window, setBackgroundColor: clear];
+        let _: () = msg_send![window, setHasShadow: true];
         let content: *mut AnyObject = msg_send![window, contentView];
         if !content.is_null() {
             let _: () = msg_send![content, setWantsLayer: true];
             let layer: *mut AnyObject = msg_send![content, layer];
             if !layer.is_null() {
-                let _: () = msg_send![layer, setCornerRadius: 10.0f64];
+                let _: () = msg_send![layer, setCornerRadius: 12.0f64];
                 let _: () = msg_send![layer, setMasksToBounds: true];
             }
+            let _: () = msg_send![window, invalidateShadow];
         }
             }
         }
@@ -753,6 +758,13 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     activate_window();
     style_window_macos();
+    {
+        let later = slint::Timer::default();
+        later.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(250), move || {
+            style_window_macos();
+        });
+        std::mem::forget(later);
+    }
     // The style-mask change can make winit re-apply its own sizing; re-assert the
     // requested size once the window server has processed the change.
     {
