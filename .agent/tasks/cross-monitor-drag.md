@@ -1,0 +1,43 @@
+# Cross-monitor drag: attempt log (do not repeat failures)
+
+Reference: the Tauri shell slides between the BenQ (1920x1080 @1x) and the
+built-in Retina (1512x982 @2x) as one continuous window. The native Slint shell
+must do the same: same size, no pop, no clipped fragment, no snap.
+
+## Attempts
+
+1. Borderless window (`no-frame`) + custom traffic lights + custom drag loop.
+   FAILED: during a straddle the window server drew a clipped fragment on the
+   destination screen and macOS re-fit the window (video 19:03).
+2. Programmatic size guard (setFrame + visibleFrame clamp on scale change).
+   FAILED: ran before NSWindow reported the new screen, pulled the window back to
+   x=0 (bounce) and could move it off-screen.
+3. Titlebar-overlay window (titled + titlebarAppearsTransparent +
+   fullSizeContentView, native lights).
+   STILL POPPED: reason turned out to be the backend resize, not the chrome.
+4. Vendored i-slint-backend-winit: keep LOGICAL size on ScaleFactorChanged
+   (logical = old physical / old scale; request logical x new scale).
+   CORRECT in principle (trace: 1180x720 -> 2360x1440, frame constant) but the
+   build tested afterwards was broken by (5).
+5. Removing the size guard also deleted the post-show size re-assert -> packaged
+   shell settled at 500x500 / 64x64. REGRESSION (fixed: re-assert at 120/400/1200 ms).
+6. Synthetic CGEvent drags. UNRELIABLE: AppKit's title-overlay drag path ignores
+   synthetic events, so they cannot reproduce the user's gesture. Do not use them
+   as evidence for drag behaviour.
+7. Suspend the renderer's scale adoption while a native drag is in progress
+   (scale_freeze): backend stores pending scale, applies it on the next draw after
+   the drag ends. CURRENT attempt.
+
+## Rules learned
+- Never delete a block without re-reading it for unrelated timers/hooks.
+- Verify the packaged bundle's window size (1180x720) before claiming anything.
+- The frame trace (LUNO_FRAME_LOG) is the only trustworthy measurement; synthetic
+  drags are not.
+8. Scale-freeze during drags (suspend ScaleFactorChanged, apply on first frame
+   after movement stops; movement detected by polling the window position).
+   FAILED: the programmatic move produced a double application
+   (phys 4720x1898 scale=2 frame=2360x949) - the window grew to twice its
+   logical size. Reverted.
+   Next candidate: let Core Animation scale the existing layer for the duration of
+   the drag (set contentView.layer.contentsScale immediately, redraw at the new
+   scale only after the drag) instead of suppressing the event in winit.
