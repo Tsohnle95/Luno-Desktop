@@ -74,6 +74,8 @@ impl DisplayLinkTarget {
 struct CADisplayLinkFrameThrottle {
     // The display link retains its target per Apple docs, so storing both here
     // without a back-reference from target to display link avoids a retain cycle.
+    #[cfg(target_os = "macos")]
+    _backing_observer: BackingObserver,
     _target: Retained<DisplayLinkTarget>,
     display_link: Retained<CADisplayLink>,
 }
@@ -133,6 +135,7 @@ fn request_screen_frame_rate(display_link: &CADisplayLink, winit_window: &winit:
 fn into_throttle(
     target: Retained<DisplayLinkTarget>,
     display_link: Retained<CADisplayLink>,
+    #[cfg(target_os = "macos")] window: &objc2_app_kit::NSWindow,
 ) -> Box<dyn super::FrameThrottle> {
     // Use NSRunLoopCommonModes so the callback fires during modal tracking loops
     // (context menus, window resize, scrolling, etc.)
@@ -142,7 +145,49 @@ fn into_throttle(
 
     display_link.setPaused(true);
 
-    Box::new(CADisplayLinkFrameThrottle { _target: target, display_link })
+    Box::new(CADisplayLinkFrameThrottle {
+        #[cfg(target_os = "macos")]
+        _backing_observer: BackingObserver::new(window, target.clone(), display_link.clone()),
+        _target: target,
+        display_link,
+    })
+}
+
+#[cfg(target_os = "macos")]
+struct BackingObserver(Retained<objc2::runtime::ProtocolObject<dyn NSObjectProtocol>>);
+
+#[cfg(target_os = "macos")]
+impl BackingObserver {
+    fn new(
+        window: &objc2_app_kit::NSWindow,
+        target: Retained<DisplayLinkTarget>,
+        link: Retained<CADisplayLink>,
+    ) -> Self {
+        use objc2_foundation::{NSNotification, NSNotificationCenter};
+        // winit queues backing changes in the default run-loop mode. Wake the
+        // display link even for an idle window in AppKit's mouse-tracking mode.
+        let wake = block2::RcBlock::new(move |_: std::ptr::NonNull<NSNotification>| {
+            target.ivars().idle.set(false);
+            link.setPaused(false);
+        });
+        // AppKit sends this window notification on the main thread. The callback
+        // only schedules a tick, so changing backing cannot re-enter rendering.
+        Self(unsafe {
+            NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+                Some(objc2_app_kit::NSWindowDidChangeBackingPropertiesNotification),
+                Some(window),
+                None,
+                &wake,
+            )
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for BackingObserver {
+    fn drop(&mut self) {
+        unsafe { objc2_foundation::NSNotificationCenter::defaultCenter().removeObserver(self.0.as_ref()) };
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -167,7 +212,7 @@ pub(super) fn try_create(
     let target = DisplayLinkTarget::new(mtm, window_adapter);
     let display_link = unsafe { ns_view.displayLinkWithTarget_selector(&target, sel!(tick:)) };
 
-    Some(into_throttle(target, display_link))
+    Some(into_throttle(target, display_link, ns_view.window()?.as_ref()))
 }
 
 #[cfg(ios_and_friends)]

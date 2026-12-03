@@ -348,3 +348,23 @@ without new evidence.
     What is left is inherent: one re-rasterisation at the boundary, because the UI is
     rasterised in this process. The reference does not pay it because its content is
     rendered out of process (WKWebView).
+
+45. Reproduced the previous build with its window moving in AppKit's tracking
+    mode. Holding the replacement frame across a backing-scale change exposed
+    the compositing error in both directions. The view stayed 1180 × 720 points.
+    At 2×, the previous 1180 × 720 drawable covered a quarter of the window.
+    At 1×, the previous 2360 × 1440 drawable was cropped. Replaying the captured
+    frames offscreen with Core Animation's top-left gravity matched the two
+    broken captures to within 2 intensity levels per RGB channel on average.
+
+    The macOS backend now samples the view bounds and the window backing scale
+    together before drawing and when receiving scale or resize events. A backing
+    change wakes the display link during tracking. The Metal layer fits the
+    last frame to its bounds while the new drawable is pending. The app no
+    longer polls and rewrites the view layer's scale or retries after release.
+
+    In the same offscreen replay, fitting the previous frame preserved the full
+    layout at both densities. On the 1× to 2× transition, opaque coverage rose
+    from 24.9% to 99.9%. The native and canonical tests and the packaged app's
+    headless self-check passed. A held title-bar drag on the corrected bundle
+    across the physical displays remains unverified.

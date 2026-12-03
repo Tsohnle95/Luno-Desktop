@@ -120,6 +120,11 @@ download policy: it renders snapshots and dispatches commands. Heavy work
 worker threads and publishes back with `slint::invoke_from_event_loop`; models
 are swapped whole rather than mutated per row.
 
+On macOS, the native renderer takes the view's point bounds and the window's
+backing scale together before drawing. A backing change wakes the display link
+during window tracking. The Metal layer fits the last presented frame to the
+view until a drawable at the new density is ready.
+
 Memory is bounded by construction: raw artwork bytes are decoded into a byte
 budget (`ArtworkTextures`, 32 MiB) instead of base64/data URLs, the artwork
 cache in the engine is a 24 MiB LRU, and video is decoded by the bundled FFmpeg

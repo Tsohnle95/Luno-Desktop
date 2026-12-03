@@ -511,57 +511,6 @@ fn pump_window_drag() {
 #[cfg(not(target_os = "macos"))]
 fn pump_window_drag() {}
 
-/// Keep the content view layer's `contentsScale` equal to the window's backing scale.
-///
-/// macOS updates the window to the new pixel size first and the layer's scale later,
-/// so for a while the layer allocates a drawable at the old density while the window
-/// is already at the new one. Skia then draws a new-density frame into the small
-/// drawable and only the top-left quarter is visible - the artifact the owner sees
-/// after dropping the window on the Retina display. This runs on the app's own timer,
-/// which is enough because the mismatch only persists once the drag has ended.
-#[cfg(target_os = "macos")]
-fn start_layer_scale_watch() {
-    let timer = slint::Timer::default();
-    timer.start(
-        slint::TimerMode::Repeated,
-        std::time::Duration::from_millis(200),
-        move || {
-            use objc2::runtime::AnyObject;
-            use objc2::msg_send;
-            let window = shell_window();
-            if window.is_null() {
-                return;
-            }
-            // SAFETY: main thread; read-only window queries plus one layer property.
-            unsafe {
-                let screen: *mut AnyObject = msg_send![window, screen];
-                let scale: f64 = if screen.is_null() {
-                    1.0
-                } else {
-                    msg_send![screen, backingScaleFactor]
-                };
-                let content: *mut AnyObject = msg_send![window, contentView];
-                if content.is_null() {
-                    return;
-                }
-                let layer: *mut AnyObject = msg_send![content, layer];
-                if layer.is_null() {
-                    return;
-                }
-                let current: f64 = msg_send![layer, contentsScale];
-                if (current - scale).abs() > 0.01 {
-                    let _: () = msg_send![layer, setContentsScale: scale];
-                    eprintln!("[layer] contentsScale {current} -> {scale}");
-                }
-            }
-        },
-    );
-    std::mem::forget(timer);
-}
-
-#[cfg(not(target_os = "macos"))]
-fn start_layer_scale_watch() {}
-
 /// Move the window across the display boundary by itself.
 ///
 /// Test hook (`LUNO_AUTODRAG=<ms per pass>`): the shell walks its own window
@@ -636,16 +585,7 @@ fn start_window_sweep(start: *mut objc2::runtime::AnyObject, pass_ms: u64) {
 #[cfg(not(target_os = "macos"))]
 fn start_window_sweep(_window: *mut (), _pass_ms: u64) {}
 
-/// Drag the window from the pointer-down on the shell's top bar.
-///
-/// Deliberately not `performWindowDragWithEvent:`: that enters AppKit's modal
-/// drag loop, which stops servicing the main queue, so the shell cannot repaint
-/// while the window moves. The drag only becomes visible when the window
-/// crosses onto a display with a different backing scale, because that is the
-/// one moment the content must be re-rasterised mid-drag; until the drag ends
-/// the window server keeps compositing the stale surface (the translucent
-/// half). Pumping the pointer from a timer keeps the run loop live, so the
-/// repaint at the new scale happens during the drag.
+/// Let AppKit track a drag that starts on the shell's top bar.
 #[cfg(target_os = "macos")]
 fn begin_window_drag() {
     use objc2::runtime::AnyObject;
@@ -675,27 +615,7 @@ fn begin_window_drag() {
         if event.is_null() || window.is_null() {
             return;
         }
-        // Hold the backing scale for the duration of the drag: adopting it changes
-        // the content's density underneath the drag image macOS is presenting, and
-        // that is what shows up as a resize at the display boundary. The backend
-        // applies the held-back geometry on the first frame after the drag.
-        std::env::set_var("LUNO_DRAGGING", "1");
         let _: () = msg_send![window, performWindowDragWithEvent: event];
-        std::env::set_var("LUNO_DRAGGING", "0");
-        let redraw = || {
-            SHELL_WINDOW.with(|slot| {
-                if let Some(ui) = slot.borrow().as_ref().and_then(|weak| weak.upgrade()) {
-                    ui.window().request_redraw();
-                }
-            })
-        };
-        // The held-back geometry is applied on the first frame after the drag; nudge
-        // once more in case that frame is drawn before the window settles on the
-        // display it was dropped on.
-        redraw();
-        let later = slint::Timer::default();
-        later.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(80), redraw);
-        std::mem::forget(later);
     }
 }
 
@@ -1324,10 +1244,6 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     activate_window();
     style_window_macos();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(1200));
-        let _ = slint::invoke_from_event_loop(start_layer_scale_watch);
-    });
     if let Some(ms) = std::env::var("LUNO_AUTODRAG").ok().and_then(|v| v.parse::<u64>().ok()) {
         // Slint timers only tick once the event loop is running, and NSApp has no
         // window registered until then either; hop onto the loop from a thread.

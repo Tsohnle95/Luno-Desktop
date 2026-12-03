@@ -108,6 +108,11 @@ pub fn set_layer_contents_gravity(surface: &wgpu::Surface<'_>) {
     unsafe {
         if let Some(hal_surface) = surface.as_hal::<wgpu::wgc::api::Metal>() {
             let layer = hal_surface.render_layer().lock();
+            // A drawable from the previous display can remain visible until the
+            // next present. Keep it covering the window's point bounds at either density.
+            #[cfg(target_os = "macos")]
+            let gravity = objc2_quartz_core::kCAGravityResize;
+            #[cfg(not(target_os = "macos"))]
             let gravity = if !layer.contentsAreFlipped() {
                 objc2_quartz_core::kCAGravityTopLeft
             } else {

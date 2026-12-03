@@ -31,6 +31,7 @@ use crate::drag_resize_window::{handle_cursor_move_for_resize, handle_resize};
 #[cfg(muda)]
 use crate::muda::MudaType;
 use crate::renderer::WinitCompatibleRenderer;
+#[cfg(not(target_os = "macos"))]
 use crate::winit_compat::WindowSurfaceSizeExt;
 
 use corelib::SharedString;
@@ -533,20 +534,6 @@ pub struct WinitWindowAdapter {
     /// Indicate whether we've ever received a resize event from winit after showing the window.
     pending_resize_event_after_show: Cell<bool>,
 
-    /// Backing scale that the last accepted resize was measured with.
-    last_resize_scale: Cell<f32>,
-
-    /// Consecutive frames skipped because the surface had not caught up yet. Guards
-    /// against skipping forever if the window server never resizes.
-    skipped_frames: Cell<u32>,
-
-    /// The window's size in POINTS, as last accepted. macOS keeps the point size
-    /// when the backing scale changes but reports the old pixel size for a frame;
-    /// deriving the logical size from that stale pixel size lays the window out at
-    /// half (or double) size - the UI in the top-left corner with black around it.
-    /// The point size is the stable quantity, so it is the one kept.
-    believed_logical: std::cell::Cell<corelib::api::LogicalSize>,
-
     has_presentable_frame: Cell<bool>,
 
     #[cfg(target_arch = "wasm32")]
@@ -598,23 +585,6 @@ pub struct WinitWindowAdapter {
     touch_finger_ids: RefCell<crate::touch_finger_id::TouchFingerIdAllocator>,
 }
 
-
-/// Diagnostic: append one line per geometry/scale event to /tmp/luno-scale.log.
-/// Cross-display dragging is diagnosed from this file, because the events that
-/// decide the window's layout while the drag loop runs cannot be sampled from a
-/// timer (AppKit's drag loop does not run the app's timers).
-fn trace_geometry(line: String) {
-    use std::io::Write;
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open("/tmp/luno-scale.log")
-    {
-        let _ = writeln!(file, "{line}");
-        let _ = file.flush();
-    }
-}
-
 impl WinitWindowAdapter {
     /// Creates a new reference-counted instance.
     pub(crate) fn new(
@@ -644,9 +614,6 @@ impl WinitWindowAdapter {
             physical_size_before_scale_factor: Cell::new(None),
             has_explicit_size: Default::default(),
             pending_resize_event_after_show: Default::default(),
-            last_resize_scale: Cell::new(0.0),
-            skipped_frames: Cell::new(0),
-            believed_logical: std::cell::Cell::new(corelib::api::LogicalSize::new(0., 0.)),
             has_presentable_frame: Default::default(),
             renderer,
             #[cfg(target_arch = "wasm32")]
@@ -1035,44 +1002,12 @@ impl WinitWindowAdapter {
         self.mark_windows_update_region_dirty();
 
         if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
-            // on macOS we sometimes don't get a resize event after calling
-            // request_inner_size(), it returning None (promising a resize event), and then delivering RedrawRequested. To work around this,
-            // catch up here to ensure the renderer can resize the surface correctly.
-            // Note: On displays with a scale factor != 1, we get a scale factor change
-            // event and a resize event, so all is good.
+            #[cfg(target_os = "macos")]
+            self.sync_backing_geometry(&winit_window)?;
+
+            #[cfg(not(target_os = "macos"))]
             if self.pending_resize_event_after_show.take() {
                 self.resize_event(winit_window.surface_size())?;
-            }
-            // The same catch-up is needed after a backing-scale change, not only
-            // after the first show: a draw can arrive before the resize that belongs
-            // to the new scale, and the frame is then rasterised for a surface that
-            // no longer matches the window - the UI comes out at the wrong scale
-            // (content in the top-left corner, black elsewhere). Comparing against
-            // the window's real surface size every frame makes that impossible.
-            // When the window's pixel size and the scale disagree, the SCALE is the
-            // stale one - macOS changes the window's size before it announces the new
-            // backing scale (and announces it before the size, depending on the
-            // order). Deriving the scale from the window keeps the point size intact:
-            // without this the layout is computed as pixels/scale and comes out at
-            // half or double size, with the UI in the top-left corner.
-            let actual = physical_size_to_slint(&winit_window.inner_size());
-            let believed = self.believed_logical.get();
-            let scale_now = WindowInner::from_pub(self.window()).scale_factor();
-            if actual.width > 0 && believed.width > 1.0 {
-                let expected_width = (believed.width * scale_now) as u32;
-                if actual.width != expected_width {
-                    let derived = actual.width as f32 / believed.width;
-                    if derived > 0.4 && (derived - scale_now).abs() > 0.01 {
-                        trace_geometry(format!(
-                            "scale derived from window: {scale_now} -> {derived} (points {}x{})",
-                            believed.width, believed.height
-                        ));
-                        self.window().dispatch_event_with_result(
-                            WindowEvent::ScaleFactorChanged { scale_factor: derived },
-                        )?;
-                        self.resize_event(winit_window.inner_size())?;
-                    }
-                }
             }
         }
 
@@ -1084,7 +1019,6 @@ impl WinitWindowAdapter {
             self.reveal_on_first_frame.take();
         }
         if matches!(outcome?, DrawOutcome::Success) {
-            self.skipped_frames.set(0);
             self.has_presentable_frame.set(true);
         } else {
             // Frame was skipped (e.g. surface occluded). pending_redraw was already
@@ -1221,6 +1155,34 @@ impl WinitWindowAdapter {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn sync_backing_geometry(&self, window: &winit::window::Window) -> Result<(), PlatformError> {
+        let Some(view) = crate::macos::ns_view(window) else { return Ok(()) };
+        let Some(host) = view.window() else { return Ok(()) };
+        // Both values belong to the live NSView on the main thread. A queued winit
+        // event may describe an earlier display, or a real user resize may have
+        // changed the point width since the previous frame.
+        let points = view.bounds().size;
+        let backing = host.backingScaleFactor();
+        let pixels = winit::dpi::LogicalSize::new(points.width, points.height).to_physical(backing);
+        if pixels.width == 0 || pixels.height == 0 {
+            return Ok(());
+        }
+        let scale = overriding_scale_factor().unwrap_or(backing as f32);
+        let changed = self.window().scale_factor() != scale;
+        if changed {
+            self.window().dispatch_event_with_result(WindowEvent::ScaleFactorChanged {
+                scale_factor: scale,
+            })?;
+        }
+        if changed || self.size.get() != physical_size_to_slint(&pixels)
+            || self.pending_resize_event_after_show.get() || self.pending_requested_size.get().is_some()
+        {
+            self.resize_event(pixels)?;
+        }
+        Ok(())
+    }
+
     pub fn resize_event(&self, size: winit::dpi::PhysicalSize<u32>) -> Result<(), PlatformError> {
         self.pending_resize_event_after_show.set(false);
         if self.physical_size_before_scale_factor.get().is_some_and(|requested| requested != size) {
@@ -1230,35 +1192,12 @@ impl WinitWindowAdapter {
         // and a resize even with a zero size. Don't forward that, especially not to the renderer,
         // which might panic when trying to create a zero-sized surface.
         if size.width > 0 && size.height > 0 {
-            let scale_factor = WindowInner::from_pub(self.window()).scale_factor();
-            let previous_scale = self.last_resize_scale.get();
-            let mut logical = physical_size_to_slint(&size).to_logical(scale_factor);
-            let believed = self.believed_logical.get();
-            // A resize measured before the scale changed arrives after it. The point
-            // size is what actually stayed the same, so keep it and re-derive the
-            // pixel size instead of trusting the stale one.
-            if previous_scale > 0.0
-                && (scale_factor - previous_scale).abs() > 0.01
-                && believed.width > 1.0
-                && believed.height > 1.0
-            {
-                trace_geometry(format!(
-                    "scale-change resize {}x{} at scale {previous_scale}->{scale_factor}: using point size {}x{}",
-                    logical.width, logical.height, believed.width, believed.height
-                ));
-                logical = believed;
-            }
-            let physical_size = logical.to_physical(scale_factor);
-            self.believed_logical.set(logical);
-            self.last_resize_scale.set(scale_factor);
+            let physical_size = physical_size_to_slint(&size);
             self.size.set(physical_size);
             self.pending_requested_size.set(None);
+            let scale_factor = WindowInner::from_pub(self.window()).scale_factor();
 
             let size = physical_size.to_logical(scale_factor);
-            trace_geometry(format!(
-                "resize phys={}x{} scale={} logical={}x{}",
-                physical_size.width, physical_size.height, scale_factor, size.width, size.height
-            ));
             self.window().dispatch_event_with_result(WindowEvent::Resized { size })?;
 
             WindowInner::from_pub(self.window())
@@ -1590,18 +1529,12 @@ impl WinitWindowAdapter {
         match event {
             WinitWindowEvent::RedrawRequested => self.draw()?,
             WinitWindowEvent::Resized(size) => {
-                // winit has a bug where it defers a Resize event if it is raised at the same time
-                // as an event handler, which might happen if something's size is responsively
-                // changing while the user is also dragging to resize the window. Then that event
-                // comes back around when the user finishes dragging, but it still has the old size
-                // from the time it was raised.
-                //
-                // TODO: remove this when we have a version of winit featuring the following change:
-                // <https://github.com/rust-windowing/winit/pull/4625>
-                let size =
-                    if cfg!(target_os = "macos") { winit_window.surface_size() } else { *size };
-
-                let resized = self.resize_event(size);
+                #[cfg(target_os = "macos")]
+                let _ = size;
+                #[cfg(target_os = "macos")]
+                let resized = self.sync_backing_geometry(winit_window);
+                #[cfg(not(target_os = "macos"))]
+                let resized = self.resize_event(*size);
 
                 // Entering fullscreen, maximizing or minimizing the window will
                 // trigger a resize event. We need to update the internal window
@@ -1874,19 +1807,20 @@ impl WinitWindowAdapter {
                     });
                 }
             }
+            #[cfg(target_os = "macos")]
+            WinitWindowEvent::ScaleFactorChanged { .. } => self.sync_backing_geometry(winit_window)?,
+            #[cfg(not(target_os = "macos"))]
             WinitWindowEvent::ScaleFactorChanged { scale_factor, inner_size_writer } => {
-                trace_geometry(format!("scale new={scale_factor}"));
                 if std::env::var("SLINT_SCALE_FACTOR").is_err() {
-                    // Only tell Slint the new scale. Do NOT request an inner size:
-                    // on macOS the window frame is in points and stays put, so
-                    // physical = logical x scale keeps the logical size constant by
-                    // itself. Requesting a size here makes AppKit perform a resize
-                    // mid-drag, which shows up as the flash when crossing displays.
                     self.window().dispatch_event_with_result(
                         corelib::platform::WindowEvent::ScaleFactorChanged {
                             scale_factor: *scale_factor as f32,
                         },
                     )?;
+                    if let Some(physical) = self.physical_size_before_scale_factor.take() {
+                        inner_size_writer.clone().request_inner_size(physical).ok();
+                    }
+                    // TODO: otherwise send a resize event or try to keep the logical size the same.
                 }
             }
             WinitWindowEvent::ThemeChanged(theme) => {
