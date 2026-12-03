@@ -901,6 +901,42 @@ fn main() -> Result<(), slint::PlatformError> {
         });
         std::mem::forget(guard);
     }
+    // Frame-size trace for diagnosing cross-monitor drags: written to a file so
+    // a manual reproduction can be inspected afterwards.
+    {
+        use std::io::Write;
+        let path = std::env::var("LUNO_FRAME_LOG").unwrap_or_else(|_| "/tmp/luno-frame.log".into());
+        let mut file = std::fs::File::create(&path).ok();
+        let weak = ui.as_weak();
+        let trace = slint::Timer::default();
+        trace.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(20), move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let sz = ui.window().size();
+            #[cfg(target_os = "macos")]
+            let frame = unsafe {
+                use objc2_app_kit::NSWindow;
+                use objc2::runtime::AnyObject;
+                use objc2::{class, msg_send};
+                let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+                let windows: *mut AnyObject = msg_send![app, windows];
+                let count: usize = if windows.is_null() { 0 } else { msg_send![windows, count] };
+                if count > 0 {
+                    let w: *mut AnyObject = msg_send![windows, objectAtIndex: 0usize];
+                    if w.is_null() { String::new() } else {
+                        let ns = &*(w as *const NSWindow);
+                        let f = ns.frame();
+                        format!(" frame={}x{}@{},{}", f.size.width, f.size.height, f.origin.x, f.origin.y)
+                    }
+                } else { String::new() }
+            };
+            #[cfg(not(target_os = "macos"))]
+            let frame = String::new();
+            if let Some(file) = file.as_mut() {
+                let _ = writeln!(file, "phys={}x{} scale={}{}", sz.width, sz.height, ui.window().scale_factor(), frame);
+            }
+        });
+        std::mem::forget(trace);
+    }
     let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
     let playlist_model = Rc::new(slint::VecModel::<ScopeRow>::from(playlist_rows(&snapshot.borrow())));
     ui.set_scopes(scope_model.clone().into());
