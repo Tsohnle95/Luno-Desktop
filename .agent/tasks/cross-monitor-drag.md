@@ -48,3 +48,7 @@ must do the same: same size, no pop, no clipped fragment, no snap.
     FIXED with a flock single-instance guard (second copy exits with a message).
 13. External CGWindowList sampling during a drag: only one 1180x720 window, no
     duplicate surface; the apparent duplicate was (12).
+14. Single-instance guard verified: one shell window (1180x720) + a hidden 64x64
+    Slint utility window; no second Luno process. Any further evaluation needs a
+    real mouse drag: synthetic CGEvent input does not enter AppKit's window-drag
+    path, so automation cannot reproduce the gesture.
