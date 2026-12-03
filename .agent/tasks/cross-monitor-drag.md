@@ -292,3 +292,24 @@ without new evidence.
     that was the wrong direction and is what produced some of the earlier garbage.
     VERIFIED: 9 mismatched draws skipped in a double crossing, app alive, no quarter
     frames in the log.
+
+42. Owner's second screenshot: same half-size layout at rest. Log showed the shell in
+    a 3157-frame skip loop: `draw skipped: window 2360x1440 != laid-out 1180x720
+    (scale 1)`. Two separate mistakes:
+    a. the skip counter was reset at the top of draw(), so the "don't stay blank"
+       fallback could never fire - the window was stuck skipping forever;
+    b. "adopt the window's size" was the wrong recovery: it recomputes the logical
+       size as pixels/scale, so a stale scale poisons the point size (590x360) and
+       every later event inherits it.
+    FIX (42): the scale is derived from the window instead of the size. When the
+    window's pixel width != points x scale, the SCALE is the stale quantity, so the
+    backend dispatches ScaleFactorChanged(actual_width / points) and then the resize.
+    The point size is therefore never recomputed from a pixel size, and no skip or
+    fallback path is needed. Added `start_layer_scale_watch`, a 200 ms timer that
+    keeps the content view layer's `contentsScale` equal to the window's backing
+    scale - macOS updates the window before the layer, and a layer still at the old
+    scale is what lets a new-density frame land quarter-sized.
+    VERIFIED: four crossings (300 -> -600 -> 300 twice) produced ZERO half/double
+    layouts (`grep -c 'logical=590|logical=2360x1440'` = 0, previously 105), the
+    `scale derived from window` line appears at each hand-off, and a Retina
+    screenshot with the window fully on that display shows the UI filling the window.

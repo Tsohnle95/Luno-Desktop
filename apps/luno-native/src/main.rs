@@ -561,6 +561,57 @@ fn start_drag_watch() {
 #[cfg(not(target_os = "macos"))]
 fn start_drag_watch() {}
 
+/// Keep the content view layer's `contentsScale` equal to the window's backing scale.
+///
+/// macOS updates the window to the new pixel size first and the layer's scale later,
+/// so for a while the layer allocates a drawable at the old density while the window
+/// is already at the new one. Skia then draws a new-density frame into the small
+/// drawable and only the top-left quarter is visible - the artifact the owner sees
+/// after dropping the window on the Retina display. This runs on the app's own timer,
+/// which is enough because the mismatch only persists once the drag has ended.
+#[cfg(target_os = "macos")]
+fn start_layer_scale_watch() {
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(200),
+        move || {
+            use objc2::runtime::AnyObject;
+            use objc2::msg_send;
+            let window = shell_window();
+            if window.is_null() {
+                return;
+            }
+            // SAFETY: main thread; read-only window queries plus one layer property.
+            unsafe {
+                let screen: *mut AnyObject = msg_send![window, screen];
+                let scale: f64 = if screen.is_null() {
+                    1.0
+                } else {
+                    msg_send![screen, backingScaleFactor]
+                };
+                let content: *mut AnyObject = msg_send![window, contentView];
+                if content.is_null() {
+                    return;
+                }
+                let layer: *mut AnyObject = msg_send![content, layer];
+                if layer.is_null() {
+                    return;
+                }
+                let current: f64 = msg_send![layer, contentsScale];
+                if (current - scale).abs() > 0.01 {
+                    let _: () = msg_send![layer, setContentsScale: scale];
+                    eprintln!("[layer] contentsScale {current} -> {scale}");
+                }
+            }
+        },
+    );
+    std::mem::forget(timer);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn start_layer_scale_watch() {}
+
 /// Move the window across the display boundary by itself.
 ///
 /// Test hook (`LUNO_AUTODRAG=<ms per pass>`): the shell walks its own window
@@ -1325,7 +1376,10 @@ fn main() -> Result<(), slint::PlatformError> {
     style_window_macos();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(1200));
-        let _ = slint::invoke_from_event_loop(start_drag_watch);
+        let _ = slint::invoke_from_event_loop(|| {
+            start_drag_watch();
+            start_layer_scale_watch();
+        });
     });
     if let Some(ms) = std::env::var("LUNO_AUTODRAG").ok().and_then(|v| v.parse::<u64>().ok()) {
         // Slint timers only tick once the event loop is running, and NSApp has no

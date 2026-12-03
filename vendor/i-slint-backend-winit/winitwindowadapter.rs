@@ -1055,7 +1055,6 @@ impl WinitWindowAdapter {
         }
 
         self.pending_redraw.set(false);
-        self.skipped_frames.set(0);
 
         // `Occluded(false)` requests the skipped frame.
         #[cfg(target_os = "ios")]
@@ -1081,32 +1080,29 @@ impl WinitWindowAdapter {
             // no longer matches the window - the UI comes out at the wrong scale
             // (content in the top-left corner, black elsewhere). Comparing against
             // the window's real surface size every frame makes that impossible.
-            // Never render into a surface that does not match what the UI was laid
-            // out for. Right after a backing-scale change the window server reports
-            // the previous pixel size for a frame or two; drawing a new-scale frame
-            // into it puts the whole UI in the top-left quarter with black around it
-            // (this is what the owner saw). Skipping the frame is invisible - the
-            // surface catches up within a frame and the next draw is correct.
+            // When the window's pixel size and the scale disagree, the SCALE is the
+            // stale one - macOS changes the window's size before it announces the new
+            // backing scale (and announces it before the size, depending on the
+            // order). Deriving the scale from the window keeps the point size intact:
+            // without this the layout is computed as pixels/scale and comes out at
+            // half or double size, with the UI in the top-left corner.
             let actual = physical_size_to_slint(&winit_window.inner_size());
-            if actual.width > 0 && actual.height > 0 && actual != self.size.get() {
-                trace_geometry(format!(
-                    "draw skipped: window {}x{} != laid-out {}x{} (scale {})",
-                    actual.width,
-                    actual.height,
-                    self.size.get().width,
-                    self.size.get().height,
-                    WindowInner::from_pub(self.window()).scale_factor()
-                ));
-                let skipped = self.skipped_frames.get() + 1;
-                self.skipped_frames.set(skipped);
-                if skipped > 8 {
-                    // The surface is not catching up; adopt it rather than stay blank.
-                    trace_geometry(format!("draw forced onto {}x{}", actual.width, actual.height));
-                    self.skipped_frames.set(0);
-                    self.resize_event(winit_window.inner_size())?;
-                } else {
-                    self.request_redraw();
-                    return Ok(());
+            let believed = self.believed_logical.get();
+            let scale_now = WindowInner::from_pub(self.window()).scale_factor();
+            if actual.width > 0 && believed.width > 1.0 {
+                let expected_width = (believed.width * scale_now) as u32;
+                if actual.width != expected_width {
+                    let derived = actual.width as f32 / believed.width;
+                    if derived > 0.4 && (derived - scale_now).abs() > 0.01 {
+                        trace_geometry(format!(
+                            "scale derived from window: {scale_now} -> {derived} (points {}x{})",
+                            believed.width, believed.height
+                        ));
+                        self.window().dispatch_event_with_result(
+                            WindowEvent::ScaleFactorChanged { scale_factor: derived },
+                        )?;
+                        self.resize_event(winit_window.inner_size())?;
+                    }
                 }
             }
         }
@@ -1119,6 +1115,7 @@ impl WinitWindowAdapter {
             self.reveal_on_first_frame.take();
         }
         if matches!(outcome?, DrawOutcome::Success) {
+            self.skipped_frames.set(0);
             self.has_presentable_frame.set(true);
         } else {
             // Frame was skipped (e.g. surface occluded). pending_redraw was already
