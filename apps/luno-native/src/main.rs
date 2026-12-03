@@ -157,6 +157,29 @@ fn style_window_macos() {
 #[cfg(not(target_os = "macos"))]
 fn style_window_macos() {}
 
+/// Test hook: move the window to the first Retina screen after launch so the
+/// scale-transition path can be exercised without a manual drag.
+#[cfg(target_os = "macos")]
+fn move_to_retina_now() {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let windows: *mut AnyObject = msg_send![app, windows];
+        let count: usize = if windows.is_null() { 0 } else { msg_send![windows, count] };
+        for i in 0..count {
+            let w: *mut AnyObject = msg_send![windows, objectAtIndex: i];
+            if w.is_null() { continue; }
+            std::env::set_var("LUNO_SCREEN", "retina");
+            move_window_to_retina(w);
+            break;
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn move_to_retina_now() {}
+
 /// A window created over a 1x monitor renders 1x glyphs no matter the renderer.
 /// If the machine has a Retina screen, place the shell there: same logical size,
 /// 2x pixels, crisp type (the reference captures are 2x for this reason).
@@ -901,11 +924,9 @@ fn main() -> Result<(), slint::PlatformError> {
         });
         std::mem::forget(guard);
     }
-    // Frame-size trace for diagnosing cross-monitor drags: written to a file so
-    // a manual reproduction can be inspected afterwards.
-    {
+    // Optional frame-size trace (LUNO_FRAME_LOG=path) for diagnosing drags.
+    if let Ok(path) = std::env::var("LUNO_FRAME_LOG") {
         use std::io::Write;
-        let path = std::env::var("LUNO_FRAME_LOG").unwrap_or_else(|_| "/tmp/luno-frame.log".into());
         let mut file = std::fs::File::create(&path).ok();
         let weak = ui.as_weak();
         let trace = slint::Timer::default();
@@ -936,6 +957,15 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
         std::mem::forget(trace);
+    }
+    if let Ok(ms) = std::env::var("LUNO_MOVE_TEST_MS").map(|v| v.parse::<u64>()) {
+        if let Ok(ms) = ms {
+            let t = slint::Timer::default();
+            t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(ms), move || {
+                move_to_retina_now();
+            });
+            std::mem::forget(t);
+        }
     }
     let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
     let playlist_model = Rc::new(slint::VecModel::<ScopeRow>::from(playlist_rows(&snapshot.borrow())));
