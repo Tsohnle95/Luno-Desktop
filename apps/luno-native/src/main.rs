@@ -834,9 +834,9 @@ fn main() -> Result<(), slint::PlatformError> {
         startup.elapsed(),
         ui.window().is_visible()
     );
-    // Keep the window's logical size across monitor transitions: macOS may
-    // shrink a window to fit the target screen, which read as a resize when
-    // dragging between displays with different sizes.
+    // Keep the window's logical size across monitor transitions. The stored
+    // size is only refreshed once the scale has been stable for a few ticks, so
+    // a mid-transition scale flicker cannot capture a wrong size.
     {
         let weak = ui.as_weak();
         let mut last_logical = slint::LogicalSize::new(
@@ -844,13 +844,14 @@ fn main() -> Result<(), slint::PlatformError> {
             env_size("LUNO_WINDOW_H", 720) as f32,
         );
         let mut last_scale = ui.window().scale_factor();
+        let mut stable = 0;
         let guard = slint::Timer::default();
-        guard.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(100), move || {
+        guard.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(50), move || {
             let Some(ui) = weak.upgrade() else { return };
             let scale = ui.window().scale_factor();
-            let physical = ui.window().size();
             if (scale - last_scale).abs() > f32::EPSILON {
                 last_scale = scale;
+                stable = 0;
                 ui.window().set_size(slint::LogicalSize::new(last_logical.width, last_logical.height));
                 #[cfg(target_os = "macos")]
                 unsafe {
@@ -872,15 +873,18 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                 }
             } else if scale > 0.0 {
-                last_logical = slint::LogicalSize::new(
-                    physical.width as f32 / scale,
-                    physical.height as f32 / scale,
-                );
+                stable += 1;
+                if stable >= 3 {
+                    let physical = ui.window().size();
+                    last_logical = slint::LogicalSize::new(
+                        physical.width as f32 / scale,
+                        physical.height as f32 / scale,
+                    );
+                }
             }
         });
         std::mem::forget(guard);
     }
-
     let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
     let playlist_model = Rc::new(slint::VecModel::<ScopeRow>::from(playlist_rows(&snapshot.borrow())));
     ui.set_scopes(scope_model.clone().into());
