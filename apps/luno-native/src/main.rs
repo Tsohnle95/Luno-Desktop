@@ -953,6 +953,45 @@ fn main() -> Result<(), slint::PlatformError> {
         });
         std::mem::forget(t);
     }
+    {
+        let weak = ui.as_weak();
+        let mut last_pos = ui.window().position();
+        let mut moving = false;
+        let mut still = 0u32;
+        let t = slint::Timer::default();
+        t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(12), move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let pos = ui.window().position();
+            if pos != last_pos {
+                last_pos = pos; still = 0;
+                if !moving { moving = true; i_slint_backend_winit::scale_freeze::set(true); }
+            } else if moving {
+                still += 1;
+                if still >= 16 { moving = false; i_slint_backend_winit::scale_freeze::set(false); ui.window().request_redraw(); }
+            }
+        });
+        std::mem::forget(t);
+    }
+    if let Ok(ms) = std::env::var("LUNO_MOVE_TEST_MS").map(|v| v.parse::<u64>()) {
+        if let Ok(ms) = ms {
+            let t = slint::Timer::default();
+            t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(ms), move || {
+                #[cfg(target_os = "macos")]
+                unsafe {
+                    use objc2::runtime::AnyObject;
+                    use objc2::{class, msg_send};
+                    let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+                    let windows: *mut AnyObject = msg_send![app, windows];
+                    let count: usize = if windows.is_null() { 0 } else { msg_send![windows, count] };
+                    if count > 0 {
+                        let w: *mut AnyObject = msg_send![windows, objectAtIndex: 0usize];
+                        if !w.is_null() { std::env::set_var("LUNO_SCREEN", "retina"); move_window_to_retina(w); }
+                    }
+                }
+            });
+            std::mem::forget(t);
+        }
+    }
     let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
     let playlist_model = Rc::new(slint::VecModel::<ScopeRow>::from(playlist_rows(&snapshot.borrow())));
     ui.set_scopes(scope_model.clone().into());

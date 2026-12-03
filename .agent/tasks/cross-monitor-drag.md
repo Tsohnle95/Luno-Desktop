@@ -58,3 +58,7 @@ must do the same: same size, no pop, no clipped fragment, no snap.
     2x render surface before the cross so Slint never rebuilds it mid-drag.
 16. Packaging bug: the single-instance lock blocked --self-check; fixed with
     LUNO_SKIP_SINGLE_INSTANCE=1 in package-native-app.sh.
+17. Freeze v2: store the pre-drag LOGICAL size, swallow ScaleFactorChanged while the
+    window is moving, and flush with frozen_logical x new_scale (never from the
+    possibly-resized physical size). Verified via programmatic move: window stays
+    1180x720 points on the Retina (no doubling). Real-drag judgement pending.

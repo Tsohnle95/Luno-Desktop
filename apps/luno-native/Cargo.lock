@@ -3066,6 +3066,7 @@ name = "luno-native"
 version = "0.0.0"
 dependencies = [
  "i-slint-backend-testing",
+ "i-slint-backend-winit",
  "image",
  "libc",
  "luno-core",

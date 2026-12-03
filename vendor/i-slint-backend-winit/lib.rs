@@ -1510,3 +1510,10 @@ fn test_window_accessor_and_rwh() {
 
     slint::run_event_loop().unwrap();
 }
+
+pub mod scale_freeze {
+    use core::sync::atomic::{AtomicBool, Ordering};
+    static SUSPENDED: AtomicBool = AtomicBool::new(false);
+    pub fn set(v: bool){SUSPENDED.store(v, Ordering::Relaxed)}
+    pub fn get()->bool{SUSPENDED.load(Ordering::Relaxed)}
+}

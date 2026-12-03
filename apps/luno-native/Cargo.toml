@@ -19,6 +19,7 @@ slint = { version = "1.19.1", features = ["accessibility", "renderer-software", 
 # Spike: prove the engine links and runs without a Tauri runtime.
 # P1 replaces this with `luno-core` (Tauri-free crate).
 luno-core = { path = "../../crates/luno-core" }
+i-slint-backend-winit = "1.19.1"
 # JPEG/PNG decode for the 256 px artwork textures.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 unicode-normalization = "0.1"

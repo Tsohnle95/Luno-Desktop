@@ -525,6 +525,8 @@ pub struct WinitWindowAdapter {
     /// against a scale factor of 1 until the window is mapped, so the size is applied again
     /// when the scale factor changes. A newer request or a resize to another size drops it.
     physical_size_before_scale_factor: Cell<Option<winit::dpi::PhysicalSize<u32>>>,
+    pending_scale: Cell<Option<f32>>,
+    frozen_logical: Cell<Option<(f32, f32)>>,
 
     /// Whether the size has been set explicitly via `set_size`.
     /// If that's the case, we should't resize to the preferred size in set_visible
@@ -611,6 +613,8 @@ impl WinitWindowAdapter {
             size: Cell::default(),
             pending_requested_size: Cell::new(None),
             physical_size_before_scale_factor: Cell::new(None),
+            pending_scale: Cell::new(None),
+            frozen_logical: Cell::new(None),
             has_explicit_size: Default::default(),
             pending_resize_event_after_show: Default::default(),
             has_presentable_frame: Default::default(),
@@ -990,6 +994,21 @@ impl WinitWindowAdapter {
         }
 
         self.pending_redraw.set(false);
+
+        if !crate::scale_freeze::get() {
+            if let (Some(new_scale), Some((lw, lh))) = (self.pending_scale.take(), self.frozen_logical.take()) {
+                self.window().dispatch_event_with_result(
+                    corelib::platform::WindowEvent::ScaleFactorChanged { scale_factor: new_scale },
+                )?;
+                let target = winit::dpi::PhysicalSize::new(
+                    (lw * new_scale).round() as u32,
+                    (lh * new_scale).round() as u32,
+                );
+                if let Some(w) = self.winit_window_or_none.borrow().as_window() {
+                    let _ = w.request_inner_size(target);
+                }
+            }
+        }
 
         // `Occluded(false)` requests the skipped frame.
         #[cfg(target_os = "ios")]
@@ -1786,6 +1805,17 @@ impl WinitWindowAdapter {
                 }
             }
             WinitWindowEvent::ScaleFactorChanged { scale_factor, inner_size_writer } => {
+                if crate::scale_freeze::get() {
+                    if self.frozen_logical.get().is_none() {
+                        let old = self.window().scale_factor();
+                        let p = self.size.get();
+                        if old > 0.0 {
+                            self.frozen_logical.set(Some((p.width as f32 / old, p.height as f32 / old)));
+                        }
+                    }
+                    self.pending_scale.set(Some(*scale_factor as f32));
+                    return Ok(());
+                }
                 if std::env::var("SLINT_SCALE_FACTOR").is_err() {
                     // Keep the LOGICAL size when the backing scale changes: a
                     // window dragged between displays must not resize or relayout,
