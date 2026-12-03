@@ -126,32 +126,36 @@ fn style_window_macos() {
             let window: *mut AnyObject = msg_send![windows, objectAtIndex: 0usize];
             if !window.is_null() {
                 let black: *mut AnyObject = msg_send![class!(NSColor), blackColor];
-                let _: () = msg_send![window, setBackgroundColor: black];
                 let _: () = msg_send![window, setMovableByWindowBackground: false];
-        // Restore the overlay chrome (content under the titlebar).
-        let _: () = msg_send![window, setTitlebarAppearsTransparent: true];
-        let _: () = msg_send![window, setTitleVisibility: 1usize];
-        let mask: usize = msg_send![window, styleMask];
-        let _: () = msg_send![window, setStyleMask: mask | (1usize << 15)];
-        // Borderless windows are square by default; clip the content view so the
-        // shell keeps the reference's rounded corners.
-        let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
-        let _: () = msg_send![window, setOpaque: false];
-        let _: () = msg_send![window, setBackgroundColor: clear];
-        let _: () = msg_send![window, setHasShadow: true];
-        let content: *mut AnyObject = msg_send![window, contentView];
-        if !content.is_null() {
-            let _: () = msg_send![content, setWantsLayer: true];
-            // NOTE: no corner mask while testing the cross-display ghost: a layer
-            // with alpha (rounded mask) is snapshotted with that alpha when the
-            // window straddles displays, which can render the far half translucent.
-            let layer: *mut AnyObject = msg_send![content, layer];
-            if !layer.is_null() {
-                let _: () = msg_send![layer, setCornerRadius: 0.0f64];
-                let _: () = msg_send![layer, setMasksToBounds: false];
-            }
-            let _: () = msg_send![window, invalidateShadow];
-        }
+                // Overlay chrome: content runs under a transparent titlebar, so the
+                // traffic lights sit on the shell's own top bar.
+                let _: () = msg_send![window, setTitlebarAppearsTransparent: true];
+                let _: () = msg_send![window, setTitleVisibility: 1usize];
+                let mask: usize = msg_send![window, styleMask];
+                let _: () = msg_send![window, setStyleMask: mask | (1usize << 15)];
+                // Opaque window on purpose. A window with an alpha channel is
+                // composited as a ghost for the half that hangs over the other
+                // display during a cross-display drag: the window server has no
+                // opaque surface to reuse there and shows the desktop through it.
+                // The shell draws a solid rectangle, so it can declare itself
+                // opaque; the rounded corners come from the layer mask below.
+                let _: () = msg_send![window, setOpaque: true];
+                let _: () = msg_send![window, setBackgroundColor: black];
+                let _: () = msg_send![window, setHasShadow: true];
+                let content: *mut AnyObject = msg_send![window, contentView];
+                if !content.is_null() {
+                    let _: () = msg_send![content, setWantsLayer: true];
+                    let layer: *mut AnyObject = msg_send![content, layer];
+                    if !layer.is_null() {
+                        // The layer must be opaque too: masking an opaque layer
+                        // still clips the corners, but a transparent layer turns
+                        // the whole surface back into an alpha surface.
+                        let _: () = msg_send![layer, setOpaque: true];
+                        let _: () = msg_send![layer, setCornerRadius: 12.0f64];
+                        let _: () = msg_send![layer, setMasksToBounds: true];
+                    }
+                    let _: () = msg_send![window, invalidateShadow];
+                }
         if std::env::var_os("LUNO_VIEW_DUMP").is_some() {
             dump_view_tree(content, 0);
         }

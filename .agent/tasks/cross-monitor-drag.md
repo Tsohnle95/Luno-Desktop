@@ -153,3 +153,27 @@ trace records it:
 
 Trace: /tmp/luno-drag.log (append-only, one line per 4 ms pump tick, `LUNO_DRAG_LOG=0`
 disables). Remove the pump/trace once the owner confirms on real hardware.
+
+29. Frame-accurate reading of the ghost (recording 21:38:28, 120 fps, OBS canvas of
+    both displays). At t=10.55 s the window straddles the seam: the half on the
+    display it is ENTERING is drawn as a semi-transparent copy of the same
+    content at a smaller scale (the hero text "All Music" shows as a washed-out
+    "usic" continuing past the seam), while the half on the display it is leaving
+    is fully opaque. That is the "inversion" the owner describes, and it is a
+    compositor ghost, not a layout change.
+    Shell-side trace during the owner's own drags (4 ms sampling, real mouse):
+    window size constant (1180x720), window position tracks the pointer with no
+    hop, backing scale and layer contentsScale hand over within 8-12 ms. So the
+    shell's numbers are clean - the ghost is in how the window is composited.
+30. Cause candidate that has NEVER been tested on a fresh binary: the window is
+    declared non-opaque (`setOpaque:false` + clear background). Attempt 18 changed
+    this, but that test ran while a stale single instance was still answering the
+    launch (discovered in attempt 19), so the result was invalid. A window with an
+    alpha channel is exactly what produces a translucent far half, and the
+    reference (Tauri) window is opaque by default.
+    CHANGE: window opaque + black background, content layer opaque, corner mask
+    restored (cornerRadius 12, masksToBounds) so the rounding is unchanged.
+    Known risk to watch: with an opaque window the clipped corners can render as
+    dark wedges instead of showing the desktop.
+    COULD NOT VERIFY LIVE: both displays went to sleep during the test window
+    (BenQ capture came back fully black), so this one is judged by the owner.
