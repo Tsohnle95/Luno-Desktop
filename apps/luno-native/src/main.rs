@@ -917,6 +917,42 @@ fn main() -> Result<(), slint::PlatformError> {
         });
         std::mem::forget(t);
     }
+    // Hand the current frame to Core Animation at the new density when the
+    // backing scale changes, so the window server scales the existing layer
+    // instead of stretching a stale surface while Slint re-rasterises.
+    {
+        let weak = ui.as_weak();
+        let mut last = ui.window().scale_factor();
+        let t = slint::Timer::default();
+        t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let scale = ui.window().scale_factor();
+            if (scale - last).abs() > f32::EPSILON {
+                last = scale;
+                #[cfg(target_os = "macos")]
+                unsafe {
+                    use objc2::runtime::AnyObject;
+                    use objc2::{class, msg_send};
+                    let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+                    let windows: *mut AnyObject = msg_send![app, windows];
+                    let count: usize = if windows.is_null() { 0 } else { msg_send![windows, count] };
+                    if count > 0 {
+                        let w: *mut AnyObject = msg_send![windows, objectAtIndex: 0usize];
+                        if !w.is_null() {
+                            let content: *mut AnyObject = msg_send![w, contentView];
+                            if !content.is_null() {
+                                let layer: *mut AnyObject = msg_send![content, layer];
+                                if !layer.is_null() {
+                                    let _: () = msg_send![layer, setContentsScale: scale as f64];
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        std::mem::forget(t);
+    }
     let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
     let playlist_model = Rc::new(slint::VecModel::<ScopeRow>::from(playlist_rows(&snapshot.borrow())));
     ui.set_scopes(scope_model.clone().into());
