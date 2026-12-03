@@ -141,18 +141,52 @@ fn style_window_macos() {
         let content: *mut AnyObject = msg_send![window, contentView];
         if !content.is_null() {
             let _: () = msg_send![content, setWantsLayer: true];
+            // NOTE: no corner mask while testing the cross-display ghost: a layer
+            // with alpha (rounded mask) is snapshotted with that alpha when the
+            // window straddles displays, which can render the far half translucent.
             let layer: *mut AnyObject = msg_send![content, layer];
             if !layer.is_null() {
-                let _: () = msg_send![layer, setCornerRadius: 12.0f64];
-                let _: () = msg_send![layer, setMasksToBounds: true];
+                let _: () = msg_send![layer, setCornerRadius: 0.0f64];
+                let _: () = msg_send![layer, setMasksToBounds: false];
             }
             let _: () = msg_send![window, invalidateShadow];
+        }
+        if std::env::var_os("LUNO_VIEW_DUMP").is_some() {
+            dump_view_tree(content, 0);
         }
         move_window_to_retina(window);
             }
         }
     }
 }
+
+
+#[cfg(target_os = "macos")]
+fn dump_view_tree(view: *mut objc2::runtime::AnyObject, depth: usize) {
+    use objc2::runtime::AnyObject;
+    use objc2::msg_send;
+    extern "C" { fn object_getClassName(obj: *mut AnyObject) -> *const std::ffi::c_char; }
+    unsafe {
+        if view.is_null() || depth > 3 { return; }
+        let pad = "  ".repeat(depth);
+        let cname = object_getClassName(view);
+        let name = if cname.is_null() { "?".to_string() } else { std::ffi::CStr::from_ptr(cname).to_string_lossy().into_owned() };
+        let frame: objc2_foundation::NSRect = msg_send![view, frame];
+        let scale: f64 = {
+            let layer: *mut AnyObject = msg_send![view, layer];
+            if layer.is_null() { -1.0 } else { msg_send![layer, contentsScale] }
+        };
+        eprintln!("[view] {pad}{name} frame={}x{} layer_scale={scale}", frame.size.width, frame.size.height);
+        let subviews: *mut AnyObject = msg_send![view, subviews];
+        let count: usize = if subviews.is_null() { 0 } else { msg_send![subviews, count] };
+        for i in 0..count {
+            let v: *mut AnyObject = msg_send![subviews, objectAtIndex: i];
+            dump_view_tree(v, depth + 1);
+        }
+    }
+}
+#[cfg(not(target_os = "macos"))]
+fn dump_view_tree(_window: *mut objc2::runtime::AnyObject, _depth: usize) {}
 
 #[cfg(not(target_os = "macos"))]
 fn style_window_macos() {}
