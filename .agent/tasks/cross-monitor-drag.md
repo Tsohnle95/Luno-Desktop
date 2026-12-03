@@ -258,3 +258,20 @@ without new evidence.
     half-size or double-size layouts (previously 11 in one run).
     The drag-time scale hold (37/38) stays: it keeps the density from changing
     under the drag image. The two fixes are independent.
+
+40. Why the hold still never engaged (again): it was driven by a Slint timer, and
+    AppKit's window-drag loop does not run the app's timers - the flag could only
+    ever be set *before* the drag started or *after* it ended. The 01:33 log shows
+    the scale adopted five times inside the owner's drags with no hold in effect.
+    FIX: the button state is now polled on a plain thread (4 ms) through
+    `CGEventSourceButtonState`, which is a C query that works while the drag loop
+    owns the run loop, and it flags the backend through a new
+    `i_slint_backend_winit::set_drag_active` (the backend is now a direct
+    dependency, exported from its crate root). Releasing the button also asks for
+    the frame that adopts the held-back geometry.
+    VERIFIED: with no button held, crossings still adopt the scale normally
+    (`scale-change resize ... using point size ...` then `resize phys=2360x1440`),
+    so the flag is not stuck; the drag-active transition is traced to
+    /tmp/luno-scale.log as `drag active=true/false`.
+    Also confirmed in the same log: the stale-size repair from 39 holds - every
+    resize now carries logical=1180x720, none halved or doubled.

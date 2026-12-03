@@ -523,28 +523,39 @@ fn pump_window_drag() {}
 /// held-back geometry.
 #[cfg(target_os = "macos")]
 fn start_drag_watch() {
-    let last = Cell::new(false);
-    let timer = slint::Timer::default();
-    timer.start(
-        slint::TimerMode::Repeated,
-        std::time::Duration::from_millis(8),
-        move || {
-            let pressed = pressed_mouse_buttons() > 0;
-            if pressed == last.get() {
-                return;
+    // Its own thread on purpose: AppKit's window-drag loop does not run the app's
+    // timers, and the drag is exactly when the flag matters.
+    std::thread::spawn(|| {
+        // CGEventSourceButtonState is a plain C query of the session-wide button
+        // state and is safe to call off the main thread.
+        extern "C" {
+            fn CGEventSourceButtonState(state: u32, button: u32) -> bool;
+        }
+        const COMBINED_SESSION_STATE: u32 = 0;
+        const LEFT_BUTTON: u32 = 0;
+        let mut last = false;
+        loop {
+            // SAFETY: no pointers involved; a documented CoreGraphics query.
+            let pressed = unsafe { CGEventSourceButtonState(COMBINED_SESSION_STATE, LEFT_BUTTON) };
+            if pressed != last {
+                last = pressed;
+                i_slint_backend_winit::set_drag_active(pressed);
+                if !pressed {
+                    // Ask for the frame that adopts the geometry held during the drag.
+                    let _ = slint::invoke_from_event_loop(|| {
+                        SHELL_WINDOW.with(|slot| {
+                            if let Some(ui) =
+                                slot.borrow().as_ref().and_then(|weak| weak.upgrade())
+                            {
+                                ui.window().request_redraw();
+                            }
+                        })
+                    });
+                }
             }
-            last.set(pressed);
-            std::env::set_var("LUNO_DRAGGING", if pressed { "1" } else { "0" });
-            if !pressed {
-                SHELL_WINDOW.with(|slot| {
-                    if let Some(ui) = slot.borrow().as_ref().and_then(|weak| weak.upgrade()) {
-                        ui.window().request_redraw();
-                    }
-                });
-            }
-        },
-    );
-    std::mem::forget(timer);
+            std::thread::sleep(std::time::Duration::from_millis(4));
+        }
+    });
 }
 
 #[cfg(not(target_os = "macos"))]

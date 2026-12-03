@@ -47,6 +47,9 @@ mod windows_settings;
 /// Re-export of the winit crate.
 pub use winit;
 
+/// Flag a window drag so the backend can hold the backing scale (see main.rs).
+pub use winitwindowadapter::set_drag_active;
+
 /// Internal type used by the winit backend for thread communication and window system updates.
 ///
 /// See also [`EventLoopBuilder`]

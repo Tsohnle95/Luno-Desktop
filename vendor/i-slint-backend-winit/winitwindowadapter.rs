@@ -603,7 +603,22 @@ pub struct WinitWindowAdapter {
 /// macOS is presenting, which the user sees as the window resizing at the display
 /// boundary. The change is applied on the first frame after the drag instead.
 fn drag_in_progress() -> bool {
-    std::env::var("LUNO_DRAGGING").map(|v| v == "1").unwrap_or(false)
+    DRAG_ACTIVE.load(std::sync::atomic::Ordering::Relaxed)
+        || std::env::var("LUNO_DRAGGING").map(|v| v == "1").unwrap_or(false)
+}
+
+/// Set by the shell from a polling thread while a mouse button is held.
+///
+/// It has to come from a thread rather than the app's timer: AppKit's window-drag
+/// loop does not run the app's timers, which is precisely when the flag matters.
+static DRAG_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tell the backend whether a window drag is in progress.
+pub fn set_drag_active(active: bool) {
+    let previous = DRAG_ACTIVE.swap(active, std::sync::atomic::Ordering::Relaxed);
+    if previous != active {
+        trace_geometry(format!("drag active={active}"));
+    }
 }
 
 thread_local! {
