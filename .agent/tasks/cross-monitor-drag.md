@@ -1,201 +1,157 @@
-# Cross-monitor drag: attempt log (do not repeat failures)
+# Cross-monitor drag: complete attempt log (do not repeat failures)
 
-Reference: the Tauri shell slides between the BenQ (1920x1080 @1x) and the
-built-in Retina (1512x982 @2x) as one continuous window. The native Slint shell
-must do the same: same size, no pop, no clipped fragment, no snap.
+Goal: the native Slint shell slides between the BenQ (1920x1080 @1x) and the
+built-in Retina (1512x982 @2x) as one continuous, solid window - same size, no
+pop, no ghost, no gap, no flip-flop at the threshold, crisp text on both.
 
-## Attempts
+Numerals are stable IDs. Anything marked FAILED or INVALID must not be retried
+without new evidence.
+
+## A. Window style / chrome
 
 1. Borderless window (`no-frame`) + custom traffic lights + custom drag loop.
-   FAILED: during a straddle the window server drew a clipped fragment on the
-   destination screen and macOS re-fit the window (video 19:03).
+   FAILED: clipped fragment on the destination screen; macOS re-fit the window.
 2. Programmatic size guard (setFrame + visibleFrame clamp on scale change).
    FAILED: ran before NSWindow reported the new screen, pulled the window back to
-   x=0 (bounce) and could move it off-screen.
-3. Titlebar-overlay window (titled + titlebarAppearsTransparent +
-   fullSizeContentView, native lights).
-   STILL POPPED: reason turned out to be the backend resize, not the chrome.
-4. Vendored i-slint-backend-winit: keep LOGICAL size on ScaleFactorChanged
-   (logical = old physical / old scale; request logical x new scale).
-   CORRECT in principle (trace: 1180x720 -> 2360x1440, frame constant) but the
-   build tested afterwards was broken by (5).
-5. Removing the size guard also deleted the post-show size re-assert -> packaged
-   shell settled at 500x500 / 64x64. REGRESSION (fixed: re-assert at 120/400/1200 ms).
-6. Synthetic CGEvent drags. UNRELIABLE: AppKit's title-overlay drag path ignores
-   synthetic events, so they cannot reproduce the user's gesture. Do not use them
-   as evidence for drag behaviour.
-7. Suspend the renderer's scale adoption while a native drag is in progress
-   (scale_freeze): backend stores pending scale, applies it on the next draw after
-   the drag ends. CURRENT attempt.
+   x=0 (snap-back) and could push it off-screen.
+3. Titlebar-overlay window: titled + `titlebarAppearsTransparent` +
+   `fullSizeContentView` (style bit 15) + native traffic lights. KEPT: this is the
+   shape the reference has. It still popped, but the cause was the backend resize
+   (4), not the chrome.
+4. Conventional titlebar (drop fullSizeContentView, ordinary chrome). FAILED: the
+   owner rejected the look immediately and it did not fix the pop. Reverted.
+5. Window shadow off (`setHasShadow:false`). FAILED: the translucent far half was
+   still there in the 21:39 recording. The shadow is not the alpha source.
+   Reverted.
+6. Corner mask removed (cornerRadius 0, masksToBounds false). FAILED: did not
+   remove the translucent half, so layer alpha is not that cause. Reverted.
+7. Window declared non-opaque (`setOpaque:false` + clear background) - the long
+   standing state. This IS the translucency cause; see 18.
 
-## Rules learned
-- Never delete a block without re-reading it for unrelated timers/hooks.
-- Verify the packaged bundle's window size (1180x720) before claiming anything.
-- The frame trace (LUNO_FRAME_LOG) is the only trustworthy measurement; synthetic
-  drags are not.
-8. Scale-freeze during drags (suspend ScaleFactorChanged, apply on first frame
-   after movement stops; movement detected by polling the window position).
-   FAILED: the programmatic move produced a double application
-   (phys 4720x1898 scale=2 frame=2360x949) - the window grew to twice its
-   logical size. Reverted.
-   Next candidate: let Core Animation scale the existing layer for the duration of
-   the drag (set contentView.layer.contentsScale immediately, redraw at the new
-   scale only after the drag) instead of suppressing the event in winit.
-12. Duplicate UI on both screens in the 18:55 recording: traced to a SECOND
-    running instance of the same app (CGWindowList owner PID 21593 while the
-    tested instance was 22398). Our pkill patterns never matched the bundle
-    process name ("Luno Native" with a space), so stale instances accumulated.
-    FIXED with a flock single-instance guard (second copy exits with a message).
-13. External CGWindowList sampling during a drag: only one 1180x720 window, no
-    duplicate surface; the apparent duplicate was (12).
-14. Single-instance guard verified: one shell window (1180x720) + a hidden 64x64
-    Slint utility window; no second Luno process. Any further evaluation needs a
-    real mouse drag: synthetic CGEvent input does not enter AppKit's window-drag
-    path, so automation cannot reproduce the gesture.
-15. Hand the current frame to Core Animation at the new density (set
-    contentView.layer.contentsScale on scale change). CURRENT attempt; needs a
-    real-drag recording to judge. Next candidate if it still hitches: pre-warm the
-    2x render surface before the cross so Slint never rebuilds it mid-drag.
-16. Packaging bug: the single-instance lock blocked --self-check; fixed with
-    LUNO_SKIP_SINGLE_INSTANCE=1 in package-native-app.sh.
-17. Freeze v2: store the pre-drag LOGICAL size, swallow ScaleFactorChanged while the
-    window is moving, and flush with frozen_logical x new_scale (never from the
-    possibly-resized physical size). Verified via programmatic move: window stays
-    1180x720 points on the Retina (no doubling). Real-drag judgement pending.
-18. Opaque window (setOpaque true, black background, corner mask kept). FAILED:
-    the translucent half on the Retina still appears (owner confirmed, fresh build).
-    Transparency of the NSWindow is therefore NOT the cause. Recorded so it is not
-    retried.
-19. Discovered that the single-instance guard can mask new builds: opening the new
-    bundle while an old instance runs just activates the old one. Launches must
-    replace a running instance (or kill stale copies) before testing a fix.
-NEXT (not yet tried): compare CGWindowList attributes (alpha, layer, sharing
-state, bounds, store type) of the reference Tauri window and ours while both are
-visible, and match the differing attribute instead of guessing at window styles.
-20. CGWindow attribute comparison (reference Tauri vs ours): IDENTICAL - alpha 1.0,
-    layer 0, sharing 1, store 1. Those attributes are NOT the difference.
-21. Freeze v2 + layer contentsScale made the window launch at 2360x949 (double),
-    i.e. a regression. Reverted main.rs/Cargo.toml/backend to the 0ef03d8d state
-    (verified 1180x752 = 1180x720 content + titlebar). Do not re-apply freeze v2.
-23. Cause candidate found: on ScaleFactorChanged the backend requested an inner size
-    (upstream classic, and our earlier logical patch too). On macOS the window frame
-    is in POINTS and already stays put; physical = logical x scale follows by itself.
-    Requesting a size makes AppKit perform a real resize mid-drag -> the "resize /
-    minimize" flash. The branch now dispatches ONLY the scale factor and never
-    requests a size. Test build a3?? -> this one.
-24. Corner-mask removal FAILED to remove the translucent half (so layer alpha is not
-    the cause). Recorded.
-25. Conventional titlebar (drop fullSizeContentView, normal chrome) FAILED visually
-    and functionally (owner rejected the look); reverted.
-26. Window shadow off (`setHasShadow:false`) FAILED: the 21:39 recording still
-    shows the translucent half. The shadow is not an alpha source. Reverted.
+## B. Backing-scale handling in the vendored winit backend
 
-## 120 fps recording analysis (recording 21:39, OBS canvas of both displays)
+8. Request logical x new scale on `ScaleFactorChanged`. Correct in principle
+   (trace: 1180x720 -> 2360x1440 physical, frame constant in points) but the build
+   tested afterwards was broken by 9.
+9. Deleting the size guard also deleted the post-show size re-assert -> packaged
+   shell settled at 500x500 / 64x64. REGRESSION, fixed by re-asserting the size.
+   NOTE: those re-assert timers are Slint timers created before `ui.run()` and
+   they never fire (see 27), so this "fix" is inert.
+10. Scale-freeze v1: suspend scale adoption during a drag. FAILED: programmatic
+    move produced a double application (physical 4720x1898 at scale 2, frame
+    2360x949) - the window grew to twice its logical size. Reverted.
+11. Freeze v2: store the pre-drag LOGICAL size, swallow ScaleFactorChanged while
+    the window moves, flush with frozen_logical x new_scale. Verified for the size
+    (1180x720 points on the Retina), but combined with 12 it made the window
+    launch at 2360x949. REVERTED to 0ef03d8d. Do not re-apply freeze v2.
+12. Hand the frame to Core Animation on scale change
+    (`contentView.layer.contentsScale`). INVALID as a fix: it was the other half
+    of the 2360x949 regression. Do not repeat.
+13. `ScaleFactorChanged` now dispatches ONLY the scale factor and never requests an
+    inner size. KEPT. On macOS the frame is in points and already stays put;
+    requesting a size makes AppKit perform a real resize mid-drag. Confirmed by
+    trace: window frame constant at 1180x720 through every crossing.
 
-Evidence, not inference: `ffmpeg` decoded all 1750 frames (1920x1080, 120 fps,
-14.58 s). OBS fitted both displays into one canvas; the seam between the two
-sources is x~927, left source = Retina (2x), right source = BenQ (1x).
+## C. Suspected window-server / compositing causes
 
-27. What the frames actually show at a crossing:
-    - Frame n=596: the window straddles the seam. Left (Retina) half: the app is
-      drawn translucent - the wallpaper gradient is visible *through* the sidebar
-      rows and the table. Right (BenQ) half: opaque, full colour.
-    - Frame n=600: the far half suddenly shows the whole window re-rendered at a
-      smaller scale, offset, and washed out - a stale, scaled copy of the window
-      laid over the live one.
-    - Frame n=608: the far half is crisp and opaque again; the two halves line up.
-    Frame-diff ranking over the whole clip puts three clusters at t=4.99-5.09,
-    7.74-7.84 and 10.99-11.12 - each ~12 frames (100 ms) - one per crossing.
-    So the glitch is not a persistent render mode: it is a ~100 ms window where
-    the app has *not repainted at the new backing scale*, and the window server
-    composites the stale surface. The "inversion" the owner describes is which
-    half is stale at that instant.
+14. Two windows on both screens (18:55 recording). Cause: a SECOND running
+    instance (two owner PIDs), because `pkill -f luno-native` never matches the
+    bundle process name "Luno Native". FIXED with a flock single-instance guard.
+    Consequence: any build judged while a stale instance runs is INVALID - the old
+    binary answers the launch. Kill by bundle name before every test.
+15. CGWindowList attribute comparison against the reference Tauri window while both
+    visible: IDENTICAL (alpha 1.0, layer 0, sharing 1, store 1). Those attributes
+    are not the difference.
+16. Duplicate surface check during a drag: only one 1180x720 window. Nothing wrong
+    there.
 
-28. Root cause this points at (new, and consistent with every prior failure):
-    we drag with `performWindowDragWithEvent:`, which enters AppKit's modal drag
-    loop. That loop stops servicing the main queue, so an IN-PROCESS renderer
-    cannot rasterise while the window moves. Nothing needs a repaint while the
-    window slides inside one display, so the stall is invisible there; the one
-    moment a repaint is mandatory is the backing-scale change at the display
-    boundary. The reference (Tauri) does not show this because its web content is
-    rendered out of process and keeps painting while the drag loop runs.
-    FIX ATTEMPT: replace the native drag loop with a 4 ms pointer pump
-    (`NSEvent.mouseLocation` + `setFrameOrigin:`), which keeps the run loop live
-    so the shell can repaint during the drag; the pump also writes
-    /tmp/luno-drag.log (one line per tick: pointer, window frame, screen,
-    backingScaleFactor, layer contentsScale) so the next crossing can be matched
-    against a recording instead of inferred from video.
+## D. 120 fps recordings (frame-level evidence)
 
-## Do not repeat
+17. Recording 21:39 (1750 frames, 120 fps, OBS canvas of both displays):
+    - n=596: window straddles the seam. Retina half drawn TRANSLUCENT (wallpaper
+      visible through sidebar and table). BenQ half opaque.
+    - n=600: far half shows the whole window re-rendered smaller, offset, washed
+      out - a stale scaled copy.
+    - n=608: both halves crisp and opaque again.
+    Three bursts of ~12 frames (100 ms) at t=4.99-5.09, 7.74-7.84, 10.99-11.12.
+    Conclusion: at the crossing the shell has not repainted at the new backing
+    scale, and the window server composites the stale surface.
+18. Recording 21:38:28, t=10.55: the far half is a semi-transparent copy of the
+    SAME content at a smaller scale (hero "All Music" continues as a washed-out
+    "usic"), while the half being left is solid. This is the owner's "inversion".
+    Shell-side trace during the owner's REAL drags (4 ms sampling): size constant
+    1180x720, position tracks the pointer exactly, backing scale and layer
+    contentsScale hand over within 8-12 ms. The shell's numbers are clean; the
+    artifact is in compositing.
 
-- `setHasShadow:false`, corner-mask removal, CA layer contentsScale hand-off,
-  freeze-v2 pre-drag size, conventional titlebar, borderless+no-frame.
-- Judging a build while a stale instance is running: the single-instance guard
-  makes the old binary answer the launch.
+## E. Opacity (the translucency fix, finally valid)
 
-### Result of attempt 28 (verified, not inferred)
+19. Opaque window, FIRST attempt: judged FAILED at the time, but that test ran
+    while a stale instance was answering the launch (14), so the result was
+    INVALID - not evidence.
+20. Opaque window, second attempt on a clean binary: window `setOpaque:true` +
+    black background, content layer `setOpaque:true`, corner mask restored
+    (cornerRadius 12, masksToBounds). RESULT: the translucent half is GONE
+    (owner confirmed). KEPT.
 
-The pointer pump works and can be driven from this session (synthetic CGEvents do
-reach Slint's own pointer handlers; only AppKit's drag loop ignored them). A
-scripted crossing now reproduces the gesture end to end, and the shell's own
-trace records it:
+## F. Dragging mechanism
 
-- `size=1180.0x720.0` on every sample before, during and after the crossing: the
-  window still never resizes.
-- `w` advances by exactly the pointer delta each tick: the window tracks the
-  cursor with no hop at the hand-off.
-- `scale` flips 1 -> 2 at the crossing and `layer` (contentView.layer.contentsScale)
-  follows within one sample; 4 of 557 samples read the pre-flip value, no flapping.
-- Pixel proof that the shell now paints during the drag: a `screencapture -D 2`
-  taken mid-motion with the window straddling shows the Retina half at full 2x -
-  crisp glyphs and artwork, fully opaque, correct layout (before, an unpainted
-  surface at the old scale is what looked translucent/scaled).
+21. `performWindowDragWithEvent:` (AppKit's own drag loop). Original state. Its
+    modal loop stops servicing the main queue, so an in-process renderer cannot
+    rasterise during the drag - which matters exactly once, at the backing-scale
+    change. This is the state at 17/18.
+22. 4 ms pointer pump (`NSEvent.mouseLocation` -> `setFrameOrigin:`) replacing
+    `performWindowDragWithEvent:`, so the run loop stays live. VERIFIED working:
+    the shell repaints at 2x mid-drag (a mid-motion Retina capture is crisp), size
+    constant, position exact, scale/layer hand-off in 8-12 ms. BUT it loses the
+    AppKit window DRAG IMAGE - see 24 - and the owner then reported the window not
+    appearing on the second display and violent flip-flopping at the threshold.
+23. Repaint on display change (`request_redraw` when the window's screen or
+    backing scale changes, plus a follow-up 60 ms later). Added while chasing 22's
+    symptom; kept, harmless, and required by any programmatic move.
+24. Measured the real cause of "doesn't appear on the second display": a window is
+    composited only on the display that OWNS it. With the shell's own mouseless
+    sweep, at x=-382 the log reports `screen=Built-in Retina Display` while a
+    screencapture of that display at the same instant is pure wallpaper - zero
+    window pixels. A programmatic move (pump or Accessibility) never produces the
+    AppKit drag image, so the non-owning display has nothing to draw. The earlier
+    translucent "ghost" WAS that drag image, translucent only because the window
+    was non-opaque (7/19).
+25. Restore `performWindowDragWithEvent:` while keeping the opaque window (20).
+    Rationale: real AppKit drag = drag image exists; opaque window = drag image is
+    opaque. This is the combination the reference has. The pump survives behind
+    `LUNO_DRAG_PUMP=1` as a diagnostic. CURRENT BUILD. Owner reports: "a weird
+    resizing thing at the threshold" - see 21's residue.
 
-Trace: /tmp/luno-drag.log (append-only, one line per 4 ms pump tick, `LUNO_DRAG_LOG=0`
-disables). Remove the pump/trace once the owner confirms on real hardware.
+## G. Facts about the platform that cost time
 
-29. Frame-accurate reading of the ghost (recording 21:38:28, 120 fps, OBS canvas of
-    both displays). At t=10.55 s the window straddles the seam: the half on the
-    display it is ENTERING is drawn as a semi-transparent copy of the same
-    content at a smaller scale (the hero text "All Music" shows as a washed-out
-    "usic" continuing past the seam), while the half on the display it is leaving
-    is fully opaque. That is the "inversion" the owner describes, and it is a
-    compositor ghost, not a layout change.
-    Shell-side trace during the owner's own drags (4 ms sampling, real mouse):
-    window size constant (1180x720), window position tracks the pointer with no
-    hop, backing scale and layer contentsScale hand over within 8-12 ms. So the
-    shell's numbers are clean - the ghost is in how the window is composited.
-30. Cause candidate that has NEVER been tested on a fresh binary: the window is
-    declared non-opaque (`setOpaque:false` + clear background). Attempt 18 changed
-    this, but that test ran while a stale single instance was still answering the
-    launch (discovered in attempt 19), so the result was invalid. A window with an
-    alpha channel is exactly what produces a translucent far half, and the
-    reference (Tauri) window is opaque by default.
-    CHANGE: window opaque + black background, content layer opaque, corner mask
-    restored (cornerRadius 12, masksToBounds) so the rounding is unchanged.
-    Known risk to watch: with an opaque window the clipped corners can render as
-    dark wedges instead of showing the desktop.
-    COULD NOT VERIFY LIVE: both displays went to sleep during the test window
-    (BenQ capture came back fully black), so this one is judged by the owner.
+26. Synthetic CGEvents do not drive AppKit's window-drag path, so they cannot
+    reproduce the gesture for 21/25. They DO reach Slint's own pointer handlers,
+    which is why 22 could be driven from a script.
+27. Slint timers created BEFORE `ui.run()` never fire in this app, and
+    `invoke_from_event_loop` queued from a std::thread before the loop is running
+    is delivered to nobody. Any deferred work must be started from inside a
+    callback that runs on the live loop.
+28. Automation hazards: other apps sit at the same coordinates, so a synthetic
+    click can hit and drag the wrong window (happened: a "drag" moved a terminal's
+    window and produced a meaningless recording). Always target an owner name,
+    verify the drag actually moved OUR window (the trace says so), and prefer the
+    mouseless tools below.
 
-31. Opacity result: the translucent half is GONE (owner confirmed). New symptom:
-    while dragging, the window does not appear on the second display until the
-    pointer crosses onto it, and at the threshold it flips back and forth
-    violently.
-32. Cause, measured: a window is only composited on the display that owns it.
-    Measured with the shell's own mouseless sweep (LUNO_AUTODRAG): at x=-382 the
-    log reports `screen=Built-in Retina Display`, and a screencapture of that
-    display taken at the same instant is pure wallpaper - no window pixels at
-    all. Programmatic moves (setFrameOrigin from the pump, or an Accessibility
-    sweep) never produce the AppKit window DRAG IMAGE, so the non-owning display
-    has nothing to show. The earlier translucent "ghost" was that drag image, and
-    it was translucent because the window was non-opaque.
-33. Therefore: real AppKit drag + opaque window is the combination the reference
-    has. `performWindowDragWithEvent:` is restored (the pump now sits behind
-    LUNO_DRAG_PUMP=1), keeping the opaque window from attempt 30. The pointer pump
-    is demoted to a diagnostic, not the default path.
+## H. Do not repeat (short list)
 
-Tools now available for future rounds (all mouseless, no cursor contention):
-    /tmp/axsweep.swift  /tmp/axlist.swift   Accessibility move of a window
-    /tmp/dd.swift <owner> <x> <steps>       synthetic drag aimed at one owner
-    LUNO_AUTODRAG=<ms>                      in-app window sweep with trace
+- 1 borderless/no-frame, 2 size guard, 4 conventional titlebar, 5 shadow off,
+  6 corner-mask removal, 10 freeze v1, 11 freeze v2, 12 CA contentsScale hand-off.
+- 14 judging a build with a stale instance running.
+- 22 using a programmatic move as the production drag path (no drag image).
+- 26 treating synthetic events as evidence for AppKit drag behaviour.
+
+## I. Mouseless tools (no cursor contention)
+
+    /tmp/axsweep.swift <owner> <fromX> <toX> <steps> <delayMs>  move via Accessibility
+    /tmp/axlist.swift <owner>                                   list AX windows
+    /tmp/dd.swift <owner> <x> <steps>                           synthetic drag at one owner
+    /tmp/scr.swift, /tmp/bounds2.swift, /tmp/winfo.swift        displays / window bounds
+    LUNO_AUTODRAG=<ms per pass>                                 in-app self sweep + trace
+    LUNO_DRAG_PUMP=1                                            pointer pump instead of AppKit drag
+    /tmp/luno-drag.log                                          drag trace (4 ms per line)
