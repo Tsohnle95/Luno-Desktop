@@ -52,3 +52,9 @@ must do the same: same size, no pop, no clipped fragment, no snap.
     Slint utility window; no second Luno process. Any further evaluation needs a
     real mouse drag: synthetic CGEvent input does not enter AppKit's window-drag
     path, so automation cannot reproduce the gesture.
+15. Hand the current frame to Core Animation at the new density (set
+    contentView.layer.contentsScale on scale change). CURRENT attempt; needs a
+    real-drag recording to judge. Next candidate if it still hitches: pre-warm the
+    2x render surface before the cross so Slint never rebuilds it mid-drag.
+16. Packaging bug: the single-instance lock blocked --self-check; fixed with
+    LUNO_SKIP_SINGLE_INSTANCE=1 in package-native-app.sh.
