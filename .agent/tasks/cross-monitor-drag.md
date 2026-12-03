@@ -313,3 +313,15 @@ without new evidence.
     layouts (`grep -c 'logical=590|logical=2360x1440'` = 0, previously 105), the
     `scale derived from window` line appears at each hand-off, and a Retina
     screenshot with the window fully on that display shows the UI filling the window.
+
+43. Owner: "back to the standard transparent resizing issue". The log showed why the
+    hold still did nothing: the draw-time scale adoption added in 42 runs before every
+    frame and did not consult the drag flag, so `scale derived from window: 1 -> 2`
+    fired in the middle of the drag even though the events had been parked.
+    FIX: the draw-time adoption is skipped while a drag is in progress; the parked
+    geometry is applied by the first frame after the drag.
+    VERIFIED: launching with a simulated active drag and sweeping across the boundary
+    now logs only `scale new=2` / `scale new=1` (parked) with NO `scale derived` and
+    NO `resize phys=2360x1440`, i.e. the content is never re-rasterised during a drag.
+    Expected on release: one adoption (scale derived/deferred apply) and the window
+    becomes crisp on the display it was dropped on.

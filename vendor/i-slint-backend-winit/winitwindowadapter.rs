@@ -1089,7 +1089,11 @@ impl WinitWindowAdapter {
             let actual = physical_size_to_slint(&winit_window.inner_size());
             let believed = self.believed_logical.get();
             let scale_now = WindowInner::from_pub(self.window()).scale_factor();
-            if actual.width > 0 && believed.width > 1.0 {
+            // Never adopt a new density during a drag: the content would be
+            // re-rasterised underneath the drag image macOS is presenting, which is
+            // the resize the owner sees at the display boundary. The parked geometry
+            // is applied by the first frame after the drag.
+            if !drag_in_progress() && actual.width > 0 && believed.width > 1.0 {
                 let expected_width = (believed.width * scale_now) as u32;
                 if actual.width != expected_width {
                     let derived = actual.width as f32 / believed.width;
