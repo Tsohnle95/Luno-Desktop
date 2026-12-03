@@ -178,3 +178,23 @@ without new evidence.
     NEXT (not yet tried): defer the density change while the window straddles two
     displays and apply it once the window is (mostly) on one of them, so the
     re-rasterisation happens away from the seam instead of in front of the owner.
+
+35. Cross-checked the REFERENCE app with the same instruments (mouseless, so the
+    comparison is fair): the Tauri window was placed at the same straddling
+    position via Accessibility. Result: it is composited on the Retina only - the
+    BenQ shows another app where its other half should be. So "the display that
+    does not own the window shows nothing" is macOS behaviour, not our bug; what
+    fills that display during a REAL drag is the AppKit drag image (see 24/25).
+36. The remaining visible defect on the 00:40 recording is a single-frame step at
+    the flip: frames 312/313 vs 314/315 (8 ms apart) show the whole UI changing
+    apparent size at once, while the window frame is constant. Candidate this
+    implicates: the shell adopts the new backing scale *during* the drag, so its
+    content changes density while macOS is still presenting the drag image taken
+    at the old density. Not yet confirmed - needs the geometry log from a real
+    drag (see below).
+    INSTRUMENTED (current build): every ScaleFactorChanged/Resized appends
+    physical size, scale and logical size to /tmp/luno-scale.log, so one real
+    drag answers whether the shell re-rasterises mid-drag.
+    NEXT (designed, not implemented): suppress the scale adoption while AppKit's
+    drag loop is running and apply it on the first frame after the drag, so the
+    content never changes density underneath the drag image.
