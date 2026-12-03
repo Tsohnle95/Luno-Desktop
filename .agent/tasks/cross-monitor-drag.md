@@ -62,3 +62,13 @@ must do the same: same size, no pop, no clipped fragment, no snap.
     window is moving, and flush with frozen_logical x new_scale (never from the
     possibly-resized physical size). Verified via programmatic move: window stays
     1180x720 points on the Retina (no doubling). Real-drag judgement pending.
+18. Opaque window (setOpaque true, black background, corner mask kept). FAILED:
+    the translucent half on the Retina still appears (owner confirmed, fresh build).
+    Transparency of the NSWindow is therefore NOT the cause. Recorded so it is not
+    retried.
+19. Discovered that the single-instance guard can mask new builds: opening the new
+    bundle while an old instance runs just activates the old one. Launches must
+    replace a running instance (or kill stale copies) before testing a fix.
+NEXT (not yet tried): compare CGWindowList attributes (alpha, layer, sharing
+state, bounds, store type) of the reference Tauri window and ours while both are
+visible, and match the differing attribute instead of guessing at window styles.
