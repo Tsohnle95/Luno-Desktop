@@ -85,3 +85,71 @@ visible, and match the differing attribute instead of guessing at window styles.
     requests a size. Test build a3?? -> this one.
 24. Corner-mask removal FAILED to remove the translucent half (so layer alpha is not
     the cause). Recorded.
+25. Conventional titlebar (drop fullSizeContentView, normal chrome) FAILED visually
+    and functionally (owner rejected the look); reverted.
+26. Window shadow off (`setHasShadow:false`) FAILED: the 21:39 recording still
+    shows the translucent half. The shadow is not an alpha source. Reverted.
+
+## 120 fps recording analysis (recording 21:39, OBS canvas of both displays)
+
+Evidence, not inference: `ffmpeg` decoded all 1750 frames (1920x1080, 120 fps,
+14.58 s). OBS fitted both displays into one canvas; the seam between the two
+sources is x~927, left source = Retina (2x), right source = BenQ (1x).
+
+27. What the frames actually show at a crossing:
+    - Frame n=596: the window straddles the seam. Left (Retina) half: the app is
+      drawn translucent - the wallpaper gradient is visible *through* the sidebar
+      rows and the table. Right (BenQ) half: opaque, full colour.
+    - Frame n=600: the far half suddenly shows the whole window re-rendered at a
+      smaller scale, offset, and washed out - a stale, scaled copy of the window
+      laid over the live one.
+    - Frame n=608: the far half is crisp and opaque again; the two halves line up.
+    Frame-diff ranking over the whole clip puts three clusters at t=4.99-5.09,
+    7.74-7.84 and 10.99-11.12 - each ~12 frames (100 ms) - one per crossing.
+    So the glitch is not a persistent render mode: it is a ~100 ms window where
+    the app has *not repainted at the new backing scale*, and the window server
+    composites the stale surface. The "inversion" the owner describes is which
+    half is stale at that instant.
+
+28. Root cause this points at (new, and consistent with every prior failure):
+    we drag with `performWindowDragWithEvent:`, which enters AppKit's modal drag
+    loop. That loop stops servicing the main queue, so an IN-PROCESS renderer
+    cannot rasterise while the window moves. Nothing needs a repaint while the
+    window slides inside one display, so the stall is invisible there; the one
+    moment a repaint is mandatory is the backing-scale change at the display
+    boundary. The reference (Tauri) does not show this because its web content is
+    rendered out of process and keeps painting while the drag loop runs.
+    FIX ATTEMPT: replace the native drag loop with a 4 ms pointer pump
+    (`NSEvent.mouseLocation` + `setFrameOrigin:`), which keeps the run loop live
+    so the shell can repaint during the drag; the pump also writes
+    /tmp/luno-drag.log (one line per tick: pointer, window frame, screen,
+    backingScaleFactor, layer contentsScale) so the next crossing can be matched
+    against a recording instead of inferred from video.
+
+## Do not repeat
+
+- `setHasShadow:false`, corner-mask removal, CA layer contentsScale hand-off,
+  freeze-v2 pre-drag size, conventional titlebar, borderless+no-frame.
+- Judging a build while a stale instance is running: the single-instance guard
+  makes the old binary answer the launch.
+
+### Result of attempt 28 (verified, not inferred)
+
+The pointer pump works and can be driven from this session (synthetic CGEvents do
+reach Slint's own pointer handlers; only AppKit's drag loop ignored them). A
+scripted crossing now reproduces the gesture end to end, and the shell's own
+trace records it:
+
+- `size=1180.0x720.0` on every sample before, during and after the crossing: the
+  window still never resizes.
+- `w` advances by exactly the pointer delta each tick: the window tracks the
+  cursor with no hop at the hand-off.
+- `scale` flips 1 -> 2 at the crossing and `layer` (contentView.layer.contentsScale)
+  follows within one sample; 4 of 557 samples read the pre-flip value, no flapping.
+- Pixel proof that the shell now paints during the drag: a `screencapture -D 2`
+  taken mid-motion with the window straddling shows the Retina half at full 2x -
+  crisp glyphs and artwork, fully opaque, correct layout (before, an unpainted
+  surface at the old scale is what looked translucent/scaled).
+
+Trace: /tmp/luno-drag.log (append-only, one line per 4 ms pump tick, `LUNO_DRAG_LOG=0`
+disables). Remove the pump/trace once the owner confirms on real hardware.

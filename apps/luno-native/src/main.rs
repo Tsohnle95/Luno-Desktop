@@ -128,6 +128,7 @@ fn style_window_macos() {
                 let black: *mut AnyObject = msg_send![class!(NSColor), blackColor];
                 let _: () = msg_send![window, setBackgroundColor: black];
                 let _: () = msg_send![window, setMovableByWindowBackground: false];
+        // Restore the overlay chrome (content under the titlebar).
         let _: () = msg_send![window, setTitlebarAppearsTransparent: true];
         let _: () = msg_send![window, setTitleVisibility: 1usize];
         let mask: usize = msg_send![window, styleMask];
@@ -252,39 +253,253 @@ fn move_window_to_retina(window: *mut objc2::runtime::AnyObject) {
 fn move_window_to_retina(_window: *mut objc2::runtime::AnyObject) {}
 
 
-/// Drag the window from the current mouse-down event (borderless chrome).
+/// Screen-space pointer location in Cocoa points (origin at the lower-left).
 #[cfg(target_os = "macos")]
-fn begin_window_drag() {
+fn mouse_location() -> (f64, f64) {
+    use objc2::{class, msg_send};
+    use objc2_foundation::NSPoint;
+    // SAFETY: NSEvent's class-level mouseLocation is a pure query, callable from
+    // the main thread at any time.
+    unsafe {
+        let point: NSPoint = msg_send![class!(NSEvent), mouseLocation];
+        (point.x, point.y)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn pressed_mouse_buttons() -> usize {
+    use objc2::{class, msg_send};
+    // SAFETY: class-level query, main thread.
+    unsafe { msg_send![class!(NSEvent), pressedMouseButtons] }
+}
+
+/// The shell's NSWindow: the key window during a click, else the largest normal
+/// window (the backend also owns a hidden utility window).
+#[cfg(target_os = "macos")]
+fn shell_window() -> *mut objc2::runtime::AnyObject {
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
-    // SAFETY: called from the Slint event handler for the pointer-down event, so
-    // NSApp's currentEvent is that event and performWindowDragWithEvent: runs the
-    // standard window-drag loop until mouse up.
+    use objc2_foundation::NSRect;
+    // SAFETY: main thread; all messages are read-only NSApplication queries.
     unsafe {
         let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
         if app.is_null() {
-            return;
+            return std::ptr::null_mut();
         }
-        let event: *mut AnyObject = msg_send![app, currentEvent];
-        if event.is_null() {
-            return;
+        for selector in ["keyWindow", "mainWindow"] {
+            let window: *mut AnyObject = match selector {
+                "keyWindow" => msg_send![app, keyWindow],
+                _ => msg_send![app, mainWindow],
+            };
+            if !window.is_null() {
+                return window;
+            }
         }
         let windows: *mut AnyObject = msg_send![app, windows];
         if windows.is_null() {
-            return;
+            return std::ptr::null_mut();
         }
         let count: usize = msg_send![windows, count];
-        if count == 0 {
-            return;
-        }
+        let mut best: *mut AnyObject = std::ptr::null_mut();
+        let mut best_width = 200.0f64;
         for index in 0..count {
             let window: *mut AnyObject = msg_send![windows, objectAtIndex: index];
-            if !window.is_null() {
-                let _: () = msg_send![window, performWindowDragWithEvent: event];
-                break;
+            if window.is_null() {
+                continue;
+            }
+            let frame: NSRect = msg_send![window, frame];
+            if frame.size.width > best_width {
+                best_width = frame.size.width;
+                best = window;
             }
         }
+        best
     }
+}
+
+thread_local! {
+    /// (pointer x, pointer y, window x, window y, drag start) while dragging.
+    static DRAG_ORIGIN: Cell<Option<(f64, f64, f64, f64, std::time::Instant)>> = const { Cell::new(None) };
+    /// Repaint-free drag pump; only alive between pointer-down and pointer-up.
+    static DRAG_TIMER: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+    /// Trace sink: one line per pump tick, so a recording can be correlated with
+    /// the window's own view of the drag. Always on; `LUNO_DRAG_LOG=0` disables.
+    static DRAG_LOG: RefCell<Option<std::fs::File>> = const { RefCell::new(None) };
+}
+
+#[cfg(target_os = "macos")]
+fn drag_log_enabled() -> bool {
+    std::env::var("LUNO_DRAG_LOG").map(|value| value != "0").unwrap_or(true)
+}
+
+#[cfg(target_os = "macos")]
+fn drag_log(line: &str) {
+    if !drag_log_enabled() {
+        return;
+    }
+    DRAG_LOG.with(|sink| {
+        let mut sink = sink.borrow_mut();
+        if sink.is_none() {
+            *sink = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("/tmp/luno-drag.log")
+                .ok();
+        }
+        if let Some(file) = sink.as_mut() {
+            use std::io::Write;
+            let _ = writeln!(file, "{line}");
+            let _ = file.flush();
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn drag_log(_line: &str) {}
+
+#[cfg(not(target_os = "macos"))]
+fn drag_log_enabled() -> bool {
+    false
+}
+
+/// One drag pump tick: move the window by the pointer delta and record what the
+/// window and its layer look like at this instant.
+#[cfg(target_os = "macos")]
+fn pump_window_drag() {
+    use objc2::runtime::AnyObject;
+    use objc2::msg_send;
+    use objc2_foundation::{NSPoint, NSRect};
+    let Some((mouse_x0, mouse_y0, window_x0, window_y0, started)) =
+        DRAG_ORIGIN.with(|origin| origin.get())
+    else {
+        return;
+    };
+    if pressed_mouse_buttons() == 0 {
+        DRAG_ORIGIN.with(|origin| origin.set(None));
+        DRAG_TIMER.with(|timer| {
+            if let Some(timer) = timer.borrow().as_ref() {
+                timer.stop();
+            }
+        });
+        drag_log(&format!("ms={} end", started.elapsed().as_millis()));
+        return;
+    }
+    let window = shell_window();
+    if window.is_null() {
+        return;
+    }
+    let (mouse_x, mouse_y) = mouse_location();
+    let origin = NSPoint {
+        x: window_x0 + (mouse_x - mouse_x0),
+        y: window_y0 + (mouse_y - mouse_y0),
+    };
+    // SAFETY: main thread; setFrameOrigin: is the standard window placement call.
+    unsafe {
+        let _: () = msg_send![window, setFrameOrigin: origin];
+    }
+    if drag_log_enabled() {
+        // SAFETY: main thread, read-only window/layer queries.
+        let (frame, scale, layer_scale, screen) = unsafe {
+            let frame: NSRect = msg_send![window, frame];
+            let screen: *mut AnyObject = msg_send![window, screen];
+            let scale: f64 = if screen.is_null() {
+                -1.0
+            } else {
+                msg_send![screen, backingScaleFactor]
+            };
+            let name: *mut AnyObject = if screen.is_null() {
+                std::ptr::null_mut()
+            } else {
+                msg_send![screen, localizedName]
+            };
+            let name = if name.is_null() {
+                "?".to_string()
+            } else {
+                let bytes: *const std::ffi::c_char = msg_send![name, UTF8String];
+                if bytes.is_null() {
+                    "?".to_string()
+                } else {
+                    std::ffi::CStr::from_ptr(bytes).to_string_lossy().into_owned()
+                }
+            };
+            let content: *mut AnyObject = msg_send![window, contentView];
+            let layer: *mut AnyObject = if content.is_null() {
+                std::ptr::null_mut()
+            } else {
+                msg_send![content, layer]
+            };
+            let layer_scale: f64 = if layer.is_null() {
+                -1.0
+            } else {
+                msg_send![layer, contentsScale]
+            };
+            (frame, scale, layer_scale, name)
+        };
+        drag_log(&format!(
+            "ms={} m={:.1},{:.1} w={:.1},{:.1} size={:.1}x{:.1} scale={scale} layer={layer_scale} screen={screen}",
+            started.elapsed().as_millis(),
+            mouse_x,
+            mouse_y,
+            frame.origin.x,
+            frame.origin.y,
+            frame.size.width,
+            frame.size.height
+        ));
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn pump_window_drag() {}
+
+/// Drag the window from the pointer-down on the shell's top bar.
+///
+/// Deliberately not `performWindowDragWithEvent:`: that enters AppKit's modal
+/// drag loop, which stops servicing the main queue, so the shell cannot repaint
+/// while the window moves. The drag only becomes visible when the window
+/// crosses onto a display with a different backing scale, because that is the
+/// one moment the content must be re-rasterised mid-drag; until the drag ends
+/// the window server keeps compositing the stale surface (the translucent
+/// half). Pumping the pointer from a timer keeps the run loop live, so the
+/// repaint at the new scale happens during the drag.
+#[cfg(target_os = "macos")]
+fn begin_window_drag() {
+    use objc2::msg_send;
+    use objc2_foundation::NSRect;
+    let window = shell_window();
+    if window.is_null() {
+        return;
+    }
+    // SAFETY: main thread, read-only window query.
+    let frame: NSRect = unsafe { msg_send![window, frame] };
+    let (mouse_x, mouse_y) = mouse_location();
+    DRAG_ORIGIN.with(|origin| {
+        origin.set(Some((
+            mouse_x,
+            mouse_y,
+            frame.origin.x,
+            frame.origin.y,
+            std::time::Instant::now(),
+        )))
+    });
+    drag_log(&format!(
+        "ms=0 start w={:.1},{:.1} size={:.1}x{:.1}",
+        frame.origin.x, frame.origin.y, frame.size.width, frame.size.height
+    ));
+    DRAG_TIMER.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_none() {
+            let timer = slint::Timer::default();
+            timer.start(
+                slint::TimerMode::Repeated,
+                std::time::Duration::from_millis(4),
+                pump_window_drag,
+            );
+            *slot = Some(timer);
+        } else if let Some(timer) = slot.as_ref() {
+            // Restart so the first tick after a new grab is immediate.
+            timer.restart();
+        }
+    });
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -770,8 +985,6 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     let ui = MainWindow::new()?;
     ui.on_begin_window_drag(begin_window_drag);
-    // Style as early as the platform window exists; the post-show call is a
-    // fallback for backends that create the window lazily.
     style_window_macos();
     eprintln!("[luno-native] window built after {:?}", startup.elapsed());
     // Optional hands-free playback for automated captures: start the first
