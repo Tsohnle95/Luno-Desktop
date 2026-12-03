@@ -134,9 +134,10 @@ fn style_window_macos() {
         let _: () = msg_send![window, setStyleMask: mask | (1usize << 15)];
         // Borderless windows are square by default; clip the content view so the
         // shell keeps the reference's rounded corners.
-        let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
-        let _: () = msg_send![window, setOpaque: false];
-        let _: () = msg_send![window, setBackgroundColor: clear];
+        // Opaque window: a transparent, layer-masked window is composited as a
+        // translucent ghost while a cross-display drag straddles two screens.
+        let _: () = msg_send![window, setOpaque: true];
+        let _: () = msg_send![window, setBackgroundColor: black];
         let _: () = msg_send![window, setHasShadow: true];
         let content: *mut AnyObject = msg_send![window, contentView];
         if !content.is_null() {
