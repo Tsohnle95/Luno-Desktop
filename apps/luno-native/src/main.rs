@@ -235,20 +235,22 @@ fn begin_window_drag() {
         if event.is_null() {
             return;
         }
-        let windows: *mut AnyObject = msg_send![app, windows];
-        if windows.is_null() {
-            return;
+        // Drag the KEY window: NSApp can own additional windows (utility/hidden),
+        // and dragging windows[0] may move the wrong one.
+        let mut window: *mut AnyObject = msg_send![app, keyWindow];
+        if window.is_null() {
+            window = msg_send![app, mainWindow];
         }
-        let count: usize = msg_send![windows, count];
-        if count == 0 {
-            return;
-        }
-        for index in 0..count {
-            let window: *mut AnyObject = msg_send![windows, objectAtIndex: index];
-            if !window.is_null() {
-                let _: () = msg_send![window, performWindowDragWithEvent: event];
-                break;
+        if window.is_null() {
+            let windows: *mut AnyObject = msg_send![app, windows];
+            let count: usize = if windows.is_null() { 0 } else { msg_send![windows, count] };
+            if count == 0 {
+                return;
             }
+            window = msg_send![windows, objectAtIndex: 0usize];
+        }
+        if !window.is_null() {
+            let _: () = msg_send![window, performWindowDragWithEvent: event];
         }
     }
 }
