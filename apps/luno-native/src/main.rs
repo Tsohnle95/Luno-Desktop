@@ -861,6 +861,19 @@ fn main() -> Result<(), slint::PlatformError> {
         startup.elapsed(),
         ui.window().is_visible()
     );
+    // The first layout can clamp the window (e.g. to 500x500) before the route
+    // and style changes settle; re-assert the requested logical size twice.
+    for delay in [120u64, 400u64, 1200u64] {
+        let weak = ui.as_weak();
+        let size = window_size;
+        let t = slint::Timer::default();
+        t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(delay), move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.window().set_size(size);
+            }
+        });
+        std::mem::forget(t);
+    }
     let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
     let playlist_model = Rc::new(slint::VecModel::<ScopeRow>::from(playlist_rows(&snapshot.borrow())));
     ui.set_scopes(scope_model.clone().into());
