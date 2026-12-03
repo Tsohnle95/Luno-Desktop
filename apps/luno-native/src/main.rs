@@ -868,6 +868,18 @@ fn main() -> Result<(), slint::PlatformError> {
                             let mut frame = ns.frame();
                             frame.size.width = last_logical.width as f64;
                             frame.size.height = last_logical.height as f64;
+                            // Keep the window fully on the target screen: a frame
+                            // hanging off the edge gets clipped and then fitted by
+                            // macOS, which looks like a resize while dragging.
+                            if let Some(screen) = ns.screen() {
+                                let vf = screen.visibleFrame();
+                                let max_x = vf.origin.x + vf.size.width - frame.size.width;
+                                let max_y = vf.origin.y + vf.size.height - frame.size.height;
+                                if frame.origin.x > max_x { frame.origin.x = max_x; }
+                                if frame.origin.y > max_y { frame.origin.y = max_y; }
+                                if frame.origin.x < vf.origin.x { frame.origin.x = vf.origin.x; }
+                                if frame.origin.y < vf.origin.y { frame.origin.y = vf.origin.y; }
+                            }
                             ns.setFrame_display(frame, true);
                         }
                     }
