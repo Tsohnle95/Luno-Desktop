@@ -155,3 +155,26 @@ without new evidence.
     LUNO_AUTODRAG=<ms per pass>                                 in-app self sweep + trace
     LUNO_DRAG_PUMP=1                                            pointer pump instead of AppKit drag
     /tmp/luno-drag.log                                          drag trace (4 ms per line)
+
+## J. Round of 00:40 recording (native drag + opaque window)
+
+34. Owner reports a "weird resizing thing" at the threshold, visible when the
+    frames are slowed. Measured on the recording (120 fps, OBS canvas):
+    - window on-canvas width: 555 px while the flip has not happened, then
+      562 -> 646 px in ONE frame (frame 313 -> 314, 8 ms), settling at ~670 px.
+      That single-frame step is the content being re-rasterised at 2x at the
+      instant the window's own screen changes.
+    - the window FRAME never changes: polled CGWindowList at 120 Hz across a full
+      crossing, `w=1180 h=720` on every sample.
+    - backend event log is clean and ordered: `scale new=2` followed immediately by
+      `resize phys=2360x1440 scale=2 logical=1180x720` (and the mirror on the way
+      back). Slint is never handed a physical size with a stale scale, so the
+      layout is not being computed at the wrong scale.
+    CONCLUSION: no resize and no mis-scaled layout; the step is the density change
+    itself landing in a single frame while the window straddles the seam.
+    Instrumentation added: the vendored backend appends every
+    ScaleFactorChanged/Resized with physical size, scale and logical size to
+    /tmp/luno-scale.log.
+    NEXT (not yet tried): defer the density change while the window straddles two
+    displays and apply it once the window is (mostly) on one of them, so the
+    re-rasterisation happens away from the seam instead of in front of the owner.

@@ -584,6 +584,23 @@ pub struct WinitWindowAdapter {
     touch_finger_ids: RefCell<crate::touch_finger_id::TouchFingerIdAllocator>,
 }
 
+
+/// Diagnostic: append one line per geometry/scale event to /tmp/luno-scale.log.
+/// Cross-display dragging is diagnosed from this file, because the events that
+/// decide the window's layout while the drag loop runs cannot be sampled from a
+/// timer (AppKit's drag loop does not run the app's timers).
+fn trace_geometry(line: String) {
+    use std::io::Write;
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("/tmp/luno-scale.log")
+    {
+        let _ = writeln!(file, "{line}");
+        let _ = file.flush();
+    }
+}
+
 impl WinitWindowAdapter {
     /// Creates a new reference-counted instance.
     pub(crate) fn new(
@@ -1170,6 +1187,10 @@ impl WinitWindowAdapter {
             let scale_factor = WindowInner::from_pub(self.window()).scale_factor();
 
             let size = physical_size.to_logical(scale_factor);
+            trace_geometry(format!(
+                "resize phys={}x{} scale={} logical={}x{}",
+                physical_size.width, physical_size.height, scale_factor, size.width, size.height
+            ));
             self.window().dispatch_event_with_result(WindowEvent::Resized { size })?;
 
             WindowInner::from_pub(self.window())
@@ -1786,6 +1807,7 @@ impl WinitWindowAdapter {
                 }
             }
             WinitWindowEvent::ScaleFactorChanged { scale_factor, inner_size_writer } => {
+                trace_geometry(format!("scale new={scale_factor}"));
                 if std::env::var("SLINT_SCALE_FACTOR").is_err() {
                     // Only tell Slint the new scale. Do NOT request an inner size:
                     // on macOS the window frame is in points and stays put, so
