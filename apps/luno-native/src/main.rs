@@ -511,6 +511,45 @@ fn pump_window_drag() {
 #[cfg(not(target_os = "macos"))]
 fn pump_window_drag() {}
 
+/// Watch the physical mouse button and mark every drag as "in progress".
+///
+/// The scale of the window must not change while a drag is running, or the content
+/// is re-rasterised at a new density underneath the drag image macOS is presenting
+/// - which reads as the window resizing at the display boundary. Our own drag path
+/// can set the flag itself, but a drag started on the native titlebar never reaches
+/// Slint, so the button state is watched instead. While AppKit's drag loop owns the
+/// run loop this timer stops firing and the flag simply stays set; it is cleared on
+/// the first tick after the drag ends, which also asks for the frame that adopts the
+/// held-back geometry.
+#[cfg(target_os = "macos")]
+fn start_drag_watch() {
+    let last = Cell::new(false);
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(8),
+        move || {
+            let pressed = pressed_mouse_buttons() > 0;
+            if pressed == last.get() {
+                return;
+            }
+            last.set(pressed);
+            std::env::set_var("LUNO_DRAGGING", if pressed { "1" } else { "0" });
+            if !pressed {
+                SHELL_WINDOW.with(|slot| {
+                    if let Some(ui) = slot.borrow().as_ref().and_then(|weak| weak.upgrade()) {
+                        ui.window().request_redraw();
+                    }
+                });
+            }
+        },
+    );
+    std::mem::forget(timer);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn start_drag_watch() {}
+
 /// Move the window across the display boundary by itself.
 ///
 /// Test hook (`LUNO_AUTODRAG=<ms per pass>`): the shell walks its own window
@@ -1273,6 +1312,10 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     activate_window();
     style_window_macos();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        let _ = slint::invoke_from_event_loop(start_drag_watch);
+    });
     if let Some(ms) = std::env::var("LUNO_AUTODRAG").ok().and_then(|v| v.parse::<u64>().ok()) {
         // Slint timers only tick once the event loop is running, and NSApp has no
         // window registered until then either; hop onto the loop from a thread.

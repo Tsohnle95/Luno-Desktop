@@ -214,3 +214,21 @@ without new evidence.
     normal path still adopts the scale (`resize phys=2360x1440 scale=2
     logical=1180x720`), so ordinary window moves are unaffected.
     NOT YET VERIFIED: the apply-on-release path, which needs a real drag gesture.
+
+38. WHY the hold in 37 never engaged: the owner drags the window by its native
+    titlebar strip, which AppKit handles itself - `begin_window_drag` (our Slint
+    handler) is never called, so LUNO_DRAGGING was never set. The 01:12 log proves
+    it: during the owner's drags the shell adopted seven scale changes with
+    resizes, and there is not a single "deferred apply" line.
+    FIX: the app now watches the physical mouse button on an 8 ms timer and sets
+    LUNO_DRAGGING while any button is held. That covers every drag path (native
+    titlebar, our own handler, any future one) without depending on where the
+    press landed. While AppKit's drag loop owns the run loop the timer stops
+    firing and the flag simply stays set; the first tick after the drag clears it
+    and requests the frame that adopts the held-back geometry.
+    VERIFIED: launched with a deliberately stale LUNO_DRAGGING=1, the watcher
+    cleared it and a subsequent crossing adopted the scale normally
+    (`resize phys=2360x1440 scale=2 logical=1180x720`), so the watcher is live and
+    owns the flag.
+    STILL UNVERIFIED: the held-during-drag + apply-on-release behaviour, which
+    needs one real gesture.
