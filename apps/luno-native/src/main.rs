@@ -128,6 +128,10 @@ fn style_window_macos() {
                 let black: *mut AnyObject = msg_send![class!(NSColor), blackColor];
                 let _: () = msg_send![window, setBackgroundColor: black];
                 let _: () = msg_send![window, setMovableByWindowBackground: true];
+        // Fixed-size shell: dragging near an edge must move, never resize (a
+        // resize during a cross-monitor drag changed the window's point size).
+        let mask: usize = msg_send![window, styleMask];
+        let _: () = msg_send![window, setStyleMask: mask & !(1usize << 3)];
         // Borderless windows are square by default; clip the content view so the
         // shell keeps the reference's rounded corners.
         let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
@@ -189,6 +193,7 @@ fn move_window_to_retina(window: *mut objc2::runtime::AnyObject) {
 
 #[cfg(not(target_os = "macos"))]
 fn move_window_to_retina(_window: *mut objc2::runtime::AnyObject) {}
+
 
 /// Drag the window from the current mouse-down event (borderless chrome).
 #[cfg(target_os = "macos")]
