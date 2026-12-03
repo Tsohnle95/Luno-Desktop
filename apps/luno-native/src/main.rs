@@ -328,7 +328,7 @@ fn prefetch_artwork(state: &std::sync::Arc<luno_core::state::AppState>, ids: &[T
 fn main() -> Result<(), slint::PlatformError> {
     // Single instance: a second copy would show a duplicate window and confuse
     // window-server behaviour (two shells, one being dragged).
-    {
+    if std::env::var_os("LUNO_SKIP_SINGLE_INSTANCE").is_none() {
         let lock_path = std::env::temp_dir().join("luno-native.lock");
         if let Ok(file) = std::fs::File::create(lock_path) {
             use std::os::unix::io::AsRawFd;

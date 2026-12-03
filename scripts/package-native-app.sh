@@ -92,6 +92,6 @@ echo "Smoke check (headless):"
 SMOKE_LOG="$REPO/dist-native/smoke.log"
 LUNO_PREVIEW_DIR="${LUNO_PREVIEW_DIR:-$REPO/dist-native/previews}" \
 LUNO_VIDEO_DIR="${LUNO_VIDEO_DIR:-$REPO/dist-native/videos}" \
-  "$APP/Contents/MacOS/Luno Native" --self-check >"$SMOKE_LOG" 2>&1
+  LUNO_SKIP_SINGLE_INSTANCE=1 "$APP/Contents/MacOS/Luno Native" --self-check >"$SMOKE_LOG" 2>&1
 head -3 "$SMOKE_LOG"
 grep -q "self-check ok" "$SMOKE_LOG"
