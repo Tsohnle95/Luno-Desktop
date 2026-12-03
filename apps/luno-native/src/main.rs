@@ -128,10 +128,6 @@ fn style_window_macos() {
                 let black: *mut AnyObject = msg_send![class!(NSColor), blackColor];
                 let _: () = msg_send![window, setBackgroundColor: black];
                 let _: () = msg_send![window, setMovableByWindowBackground: true];
-        // Fixed-size shell: dragging near an edge must move, never resize (a
-        // resize during a cross-monitor drag changed the window's point size).
-        let mask: usize = msg_send![window, styleMask];
-        let _: () = msg_send![window, setStyleMask: mask & !(1usize << 3)];
         // Borderless windows are square by default; clip the content view so the
         // shell keeps the reference's rounded corners.
         let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
@@ -838,6 +834,52 @@ fn main() -> Result<(), slint::PlatformError> {
         startup.elapsed(),
         ui.window().is_visible()
     );
+    // Keep the window's logical size across monitor transitions: macOS may
+    // shrink a window to fit the target screen, which read as a resize when
+    // dragging between displays with different sizes.
+    {
+        let weak = ui.as_weak();
+        let mut last_logical = slint::LogicalSize::new(
+            env_size("LUNO_WINDOW_W", 1180) as f32,
+            env_size("LUNO_WINDOW_H", 720) as f32,
+        );
+        let mut last_scale = ui.window().scale_factor();
+        let guard = slint::Timer::default();
+        guard.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(100), move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let scale = ui.window().scale_factor();
+            let physical = ui.window().size();
+            if (scale - last_scale).abs() > f32::EPSILON {
+                last_scale = scale;
+                ui.window().set_size(slint::LogicalSize::new(last_logical.width, last_logical.height));
+                #[cfg(target_os = "macos")]
+                unsafe {
+                    use objc2_app_kit::NSWindow;
+                    use objc2::runtime::AnyObject;
+                    use objc2::{class, msg_send};
+                    let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+                    let windows: *mut AnyObject = msg_send![app, windows];
+                    let count: usize = if windows.is_null() { 0 } else { msg_send![windows, count] };
+                    if count > 0 {
+                        let w: *mut AnyObject = msg_send![windows, objectAtIndex: 0usize];
+                        if !w.is_null() {
+                            let ns = &*(w as *const NSWindow);
+                            let mut frame = ns.frame();
+                            frame.size.width = last_logical.width as f64;
+                            frame.size.height = last_logical.height as f64;
+                            ns.setFrame_display(frame, true);
+                        }
+                    }
+                }
+            } else if scale > 0.0 {
+                last_logical = slint::LogicalSize::new(
+                    physical.width as f32 / scale,
+                    physical.height as f32 / scale,
+                );
+            }
+        });
+        std::mem::forget(guard);
+    }
 
     let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
     let playlist_model = Rc::new(slint::VecModel::<ScopeRow>::from(playlist_rows(&snapshot.borrow())));
