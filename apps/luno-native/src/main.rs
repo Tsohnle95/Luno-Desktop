@@ -329,6 +329,12 @@ thread_local! {
     /// Trace sink: one line per pump tick, so a recording can be correlated with
     /// the window's own view of the drag. Always on; `LUNO_DRAG_LOG=0` disables.
     static DRAG_LOG: RefCell<Option<std::fs::File>> = const { RefCell::new(None) };
+    /// The Slint window, for redraw requests issued by the drag pump.
+    static SHELL_WINDOW: RefCell<Option<slint::Weak<MainWindow>>> = const { RefCell::new(None) };
+    /// (screen pointer, backing scale) last seen under the window. The window
+    /// server has no pixels for a display it has not been given yet, so a change
+    /// here must be followed by a repaint or the window is simply blank there.
+    static LAST_DISPLAY: Cell<Option<(usize, u64)>> = const { Cell::new(None) };
 }
 
 #[cfg(target_os = "macos")]
@@ -366,6 +372,55 @@ fn drag_log_enabled() -> bool {
     false
 }
 
+/// The screen under the window and its backing scale, as raw values for change
+/// detection.
+#[cfg(target_os = "macos")]
+fn display_key(window: *mut objc2::runtime::AnyObject) -> (usize, u64) {
+    use objc2::runtime::AnyObject;
+    use objc2::msg_send;
+    // SAFETY: main thread, read-only NSWindow/NSScreen queries.
+    unsafe {
+        let screen: *mut AnyObject = msg_send![window, screen];
+        if screen.is_null() {
+            return (0, 0);
+        }
+        let scale: f64 = msg_send![screen, backingScaleFactor];
+        (screen as usize, (scale * 1000.0) as u64)
+    }
+}
+
+/// Ask for a repaint when the window has just landed on another display (or on a
+/// display with another backing scale). Without this the window server has no
+/// pixels for that display and shows nothing until something else forces a draw.
+#[cfg(target_os = "macos")]
+fn repaint_after_display_change(window: *mut objc2::runtime::AnyObject) {
+    let key = display_key(window);
+    let changed = LAST_DISPLAY.with(|last| {
+        if last.get() == Some(key) {
+            false
+        } else {
+            last.set(Some(key));
+            true
+        }
+    });
+    if !changed {
+        return;
+    }
+    let redraw = || {
+        SHELL_WINDOW.with(|slot| {
+            if let Some(ui) = slot.borrow().as_ref().and_then(|weak| weak.upgrade()) {
+                ui.window().request_redraw();
+            }
+        })
+    };
+    redraw();
+    // The first frame can be drawn before the new surface exists; nudge once more
+    // after the window server has committed the surface for this display.
+    let later = slint::Timer::default();
+    later.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(60), redraw);
+    std::mem::forget(later);
+}
+
 /// One drag pump tick: move the window by the pointer delta and record what the
 /// window and its layer look like at this instant.
 #[cfg(target_os = "macos")]
@@ -401,6 +456,7 @@ fn pump_window_drag() {
     unsafe {
         let _: () = msg_send![window, setFrameOrigin: origin];
     }
+    repaint_after_display_change(window);
     if drag_log_enabled() {
         // SAFETY: main thread, read-only window/layer queries.
         let (frame, scale, layer_scale, screen) = unsafe {
@@ -455,6 +511,80 @@ fn pump_window_drag() {
 #[cfg(not(target_os = "macos"))]
 fn pump_window_drag() {}
 
+/// Move the window across the display boundary by itself.
+///
+/// Test hook (`LUNO_AUTODRAG=<ms per pass>`): the shell walks its own window
+/// left onto the second display and back, using the same `setFrameOrigin:` and
+/// repaint path as the pointer pump. It touches no input device, so it can run
+/// while the owner keeps using the mouse, and it makes the cross-display
+/// compositing observable without a human hand on the trackpad.
+#[cfg(target_os = "macos")]
+fn start_window_sweep(start: *mut objc2::runtime::AnyObject, pass_ms: u64) {
+    use objc2::runtime::AnyObject;
+    use objc2::msg_send;
+    use objc2_foundation::{NSPoint, NSRect};
+    if start.is_null() || pass_ms == 0 {
+        return;
+    }
+    // SAFETY: main thread, after the window exists.
+    let origin: NSRect = unsafe { msg_send![start, frame] };
+    let (origin_x, origin_y) = (origin.origin.x, origin.origin.y);
+    let steps = (pass_ms / 16).max(1) as i64;
+    let travel = -900.0f64;
+    let tick = Cell::new(0i64);
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(16),
+        move || {
+            let window = shell_window();
+            if window.is_null() {
+                if tick.get() == 0 {
+                    eprintln!("[sweep] tick without window");
+                }
+                return;
+            }
+            let i = tick.get();
+            let phase = i % (2 * steps);
+            let t = if phase <= steps {
+                phase as f64 / steps as f64
+            } else {
+                1.0 - (phase - steps) as f64 / steps as f64
+            };
+            let x = origin_x + travel * t;
+            // SAFETY: main thread; standard window placement.
+            let (scale, name) = unsafe {
+                let _: () = msg_send![window, setFrameOrigin: NSPoint { x, y: origin_y }];
+                let screen: *mut AnyObject = msg_send![window, screen];
+                if screen.is_null() {
+                    (0.0f64, "?".to_string())
+                } else {
+                    let scale: f64 = msg_send![screen, backingScaleFactor];
+                    let name: *mut AnyObject = msg_send![screen, localizedName];
+                    let label = if name.is_null() {
+                        "?".to_string()
+                    } else {
+                        let bytes: *const std::ffi::c_char = msg_send![name, UTF8String];
+                        if bytes.is_null() {
+                            "?".to_string()
+                        } else {
+                            std::ffi::CStr::from_ptr(bytes).to_string_lossy().into_owned()
+                        }
+                    };
+                    (scale, label)
+                }
+            };
+            repaint_after_display_change(window);
+            drag_log(&format!("sweep i={i} x={x:.1} scale={scale:.0} screen={name}"));
+            tick.set(i + 1);
+        },
+    );
+    std::mem::forget(timer);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn start_window_sweep(_window: *mut (), _pass_ms: u64) {}
+
 /// Drag the window from the pointer-down on the shell's top bar.
 ///
 /// Deliberately not `performWindowDragWithEvent:`: that enters AppKit's modal
@@ -467,6 +597,40 @@ fn pump_window_drag() {}
 /// repaint at the new scale happens during the drag.
 #[cfg(target_os = "macos")]
 fn begin_window_drag() {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    // Two ways to move the window, selectable while this is still being pinned
+    // down:
+    //
+    // * default: AppKit's own drag. macOS builds a window DRAG IMAGE for the
+    //   gesture, and that image is what makes the window slide across both
+    //   displays while it straddles them. A programmatic move gets no drag image,
+    //   so the display that does not own the window shows nothing at all.
+    // * LUNO_DRAG_PUMP=1: the 4 ms pointer pump. Keeps the run loop live (so the
+    //   shell can repaint mid-drag) but has no drag image.
+    if std::env::var("LUNO_DRAG_PUMP").map(|v| v != "0").unwrap_or(false) {
+        start_pointer_pump();
+        return;
+    }
+    // SAFETY: called from the Slint pointer-down handler, so NSApp's current
+    // event is the mouse-down that should drive the drag.
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if app.is_null() {
+            return;
+        }
+        let event: *mut AnyObject = msg_send![app, currentEvent];
+        let window = shell_window();
+        if event.is_null() || window.is_null() {
+            return;
+        }
+        let _: () = msg_send![window, performWindowDragWithEvent: event];
+    }
+}
+
+/// Start the pointer pump that moves the window from a timer (LUNO_DRAG_PUMP=1).
+#[cfg(target_os = "macos")]
+fn start_pointer_pump() {
     use objc2::msg_send;
     use objc2_foundation::NSRect;
     let window = shell_window();
@@ -500,14 +664,15 @@ fn begin_window_drag() {
             );
             *slot = Some(timer);
         } else if let Some(timer) = slot.as_ref() {
-            // Restart so the first tick after a new grab is immediate.
             timer.restart();
         }
     });
 }
 
 #[cfg(not(target_os = "macos"))]
-fn begin_window_drag() {}
+fn start_pointer_pump() {}
+
+
 
 thread_local! {
     /// artist|title -> track id, for recommendation artwork.
@@ -989,6 +1154,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     let ui = MainWindow::new()?;
     ui.on_begin_window_drag(begin_window_drag);
+    SHELL_WINDOW.with(|slot| *slot.borrow_mut() = Some(ui.as_weak()));
     style_window_macos();
     eprintln!("[luno-native] window built after {:?}", startup.elapsed());
     // Optional hands-free playback for automated captures: start the first
@@ -1087,6 +1253,19 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     activate_window();
     style_window_macos();
+    if let Some(ms) = std::env::var("LUNO_AUTODRAG").ok().and_then(|v| v.parse::<u64>().ok()) {
+        // Slint timers only tick once the event loop is running, and NSApp has no
+        // window registered until then either; hop onto the loop from a thread.
+        std::thread::spawn(move || {
+            eprintln!("[sweep] thread started");
+            std::thread::sleep(std::time::Duration::from_millis(1000));
+            let queued = slint::invoke_from_event_loop(move || {
+                eprintln!("[sweep] invoke ran on ui thread");
+                start_window_sweep(shell_window(), ms);
+            });
+            eprintln!("[sweep] invoke queued: {queued:?}");
+        });
+    }
     {
         let later = slint::Timer::default();
         later.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(250), move || {

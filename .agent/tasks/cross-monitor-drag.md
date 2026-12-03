@@ -177,3 +177,25 @@ disables). Remove the pump/trace once the owner confirms on real hardware.
     dark wedges instead of showing the desktop.
     COULD NOT VERIFY LIVE: both displays went to sleep during the test window
     (BenQ capture came back fully black), so this one is judged by the owner.
+
+31. Opacity result: the translucent half is GONE (owner confirmed). New symptom:
+    while dragging, the window does not appear on the second display until the
+    pointer crosses onto it, and at the threshold it flips back and forth
+    violently.
+32. Cause, measured: a window is only composited on the display that owns it.
+    Measured with the shell's own mouseless sweep (LUNO_AUTODRAG): at x=-382 the
+    log reports `screen=Built-in Retina Display`, and a screencapture of that
+    display taken at the same instant is pure wallpaper - no window pixels at
+    all. Programmatic moves (setFrameOrigin from the pump, or an Accessibility
+    sweep) never produce the AppKit window DRAG IMAGE, so the non-owning display
+    has nothing to show. The earlier translucent "ghost" was that drag image, and
+    it was translucent because the window was non-opaque.
+33. Therefore: real AppKit drag + opaque window is the combination the reference
+    has. `performWindowDragWithEvent:` is restored (the pump now sits behind
+    LUNO_DRAG_PUMP=1), keeping the opaque window from attempt 30. The pointer pump
+    is demoted to a diagnostic, not the default path.
+
+Tools now available for future rounds (all mouseless, no cursor contention):
+    /tmp/axsweep.swift  /tmp/axlist.swift   Accessibility move of a window
+    /tmp/dd.swift <owner> <x> <steps>       synthetic drag aimed at one owner
+    LUNO_AUTODRAG=<ms>                      in-app window sweep with trace
