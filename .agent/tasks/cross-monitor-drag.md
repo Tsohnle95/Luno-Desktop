@@ -325,3 +325,26 @@ without new evidence.
     NO `resize phys=2360x1440`, i.e. the content is never re-rasterised during a drag.
     Expected on release: one adoption (scale derived/deferred apply) and the window
     becomes crisp on the display it was dropped on.
+
+44. Owner's observation that cracks the question: dragging BenQ <-> AOC is perfect;
+    BenQ <-> MacBook is the only pair that misbehaves, and the quarter-frame appears
+    only WHILE the button is held and resolves on release.
+    Why: the AOC and the BenQ are both 1920x1080 @1x, so the window's backing store
+    never changes density there - it is the same bitmap moved sideways. The MacBook is
+    1512x982 @2x, so crossing it changes the window's pixel size (1180x720 <->
+    2360x1440) and the whole UI has to be rasterised again at the new density. Every
+    artifact in this log comes from that single fact.
+    The hold added in 37-43 was itself producing the quarter frame: it kept the
+    renderer at 1x while macOS had already moved the surface to 2x, so the 1x frame
+    landed in the top-left quarter of a 2x surface. That is why it appeared only while
+    the button was held and cleared on release.
+    ACTION: the hold is removed entirely (parking, deferred apply, drag flag, the
+    button-polling thread and its backend API). What remains is the set of frame-level
+    fixes: the scale is derived from the window when the two disagree, the logical size
+    is always pixels/scale of that derived scale, and a 200 ms timer keeps the content
+    layer's contentsScale equal to the window's backing scale.
+    VERIFIED: four crossings, zero half/double layouts, no panics, and a Retina capture
+    with the window filling its frame.
+    What is left is inherent: one re-rasterisation at the boundary, because the UI is
+    rasterised in this process. The reference does not pay it because its content is
+    rendered out of process (WKWebView).

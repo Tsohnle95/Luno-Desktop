@@ -511,56 +511,6 @@ fn pump_window_drag() {
 #[cfg(not(target_os = "macos"))]
 fn pump_window_drag() {}
 
-/// Watch the physical mouse button and mark every drag as "in progress".
-///
-/// The scale of the window must not change while a drag is running, or the content
-/// is re-rasterised at a new density underneath the drag image macOS is presenting
-/// - which reads as the window resizing at the display boundary. Our own drag path
-/// can set the flag itself, but a drag started on the native titlebar never reaches
-/// Slint, so the button state is watched instead. While AppKit's drag loop owns the
-/// run loop this timer stops firing and the flag simply stays set; it is cleared on
-/// the first tick after the drag ends, which also asks for the frame that adopts the
-/// held-back geometry.
-#[cfg(target_os = "macos")]
-fn start_drag_watch() {
-    // Its own thread on purpose: AppKit's window-drag loop does not run the app's
-    // timers, and the drag is exactly when the flag matters.
-    std::thread::spawn(|| {
-        // CGEventSourceButtonState is a plain C query of the session-wide button
-        // state and is safe to call off the main thread.
-        extern "C" {
-            fn CGEventSourceButtonState(state: u32, button: u32) -> bool;
-        }
-        const COMBINED_SESSION_STATE: u32 = 0;
-        const LEFT_BUTTON: u32 = 0;
-        let mut last = false;
-        loop {
-            // SAFETY: no pointers involved; a documented CoreGraphics query.
-            let pressed = unsafe { CGEventSourceButtonState(COMBINED_SESSION_STATE, LEFT_BUTTON) };
-            if pressed != last {
-                last = pressed;
-                i_slint_backend_winit::set_drag_active(pressed);
-                if !pressed {
-                    // Ask for the frame that adopts the geometry held during the drag.
-                    let _ = slint::invoke_from_event_loop(|| {
-                        SHELL_WINDOW.with(|slot| {
-                            if let Some(ui) =
-                                slot.borrow().as_ref().and_then(|weak| weak.upgrade())
-                            {
-                                ui.window().request_redraw();
-                            }
-                        })
-                    });
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(4));
-        }
-    });
-}
-
-#[cfg(not(target_os = "macos"))]
-fn start_drag_watch() {}
-
 /// Keep the content view layer's `contentsScale` equal to the window's backing scale.
 ///
 /// macOS updates the window to the new pixel size first and the layer's scale later,
@@ -1376,10 +1326,7 @@ fn main() -> Result<(), slint::PlatformError> {
     style_window_macos();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(1200));
-        let _ = slint::invoke_from_event_loop(|| {
-            start_drag_watch();
-            start_layer_scale_watch();
-        });
+        let _ = slint::invoke_from_event_loop(start_layer_scale_watch);
     });
     if let Some(ms) = std::env::var("LUNO_AUTODRAG").ok().and_then(|v| v.parse::<u64>().ok()) {
         // Slint timers only tick once the event loop is running, and NSApp has no
