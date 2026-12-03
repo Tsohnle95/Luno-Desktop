@@ -232,3 +232,29 @@ without new evidence.
     owns the flag.
     STILL UNVERIFIED: the held-during-drag + apply-on-release behaviour, which
     needs one real gesture.
+
+39. ROOT CAUSE FOUND (owner's report of "app in the top-left corner, rest black",
+    plus "zoomed in massively" going the other way). The geometry log caught the
+    exact line:
+        resize phys=1180x720 scale=2 logical=590x360
+    macOS reports the OLD pixel size for a frame after the backing scale changes.
+    The backend interpreted that stale pixel size at the NEW scale, so Slint laid
+    the window out at 590x360 logical - half size - and drew the UI into the
+    top-left quarter with black elsewhere. Going 2x -> 1x the same staleness gives
+    the double-size "zoomed in massively" frame. Intermittent because it depends on
+    which of the two events is delivered first.
+    Upstream corroboration: slint-ui/slint#5509 "With winit 0.30 on macOS we don't
+    always get a resize event ... the first RedrawRequested event will operate on
+    the wrong surface size" (same class of stale-surface artifact).
+    FIX: the backend now keeps the window's POINT size as the stable quantity
+    (`believed_logical`). On a resize that arrives with a different backing scale,
+    it discards the reported pixel size and re-derives it as points x new scale,
+    so the logical size can never halve or double. Draw-time catch-up and the
+    deferred apply also use points x scale instead of `surface_size()`, which is
+    itself stale in exactly this window.
+    VERIFIED on a full crossing in both directions: log shows
+    `scale-change resize 1180x720 at scale 1->2: using point size 1180x720`
+    followed by `resize phys=2360x1440 scale=2 logical=1180x720`, and ZERO
+    half-size or double-size layouts (previously 11 in one run).
+    The drag-time scale hold (37/38) stays: it keeps the density from changing
+    under the drag image. The two fixes are independent.

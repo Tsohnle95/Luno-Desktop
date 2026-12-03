@@ -533,6 +533,16 @@ pub struct WinitWindowAdapter {
     /// Indicate whether we've ever received a resize event from winit after showing the window.
     pending_resize_event_after_show: Cell<bool>,
 
+    /// Backing scale that the last accepted resize was measured with.
+    last_resize_scale: Cell<f32>,
+
+    /// The window's size in POINTS, as last accepted. macOS keeps the point size
+    /// when the backing scale changes but reports the old pixel size for a frame;
+    /// deriving the logical size from that stale pixel size lays the window out at
+    /// half (or double) size - the UI in the top-left corner with black around it.
+    /// The point size is the stable quantity, so it is the one kept.
+    believed_logical: std::cell::Cell<corelib::api::LogicalSize>,
+
     has_presentable_frame: Cell<bool>,
 
     #[cfg(target_arch = "wasm32")]
@@ -646,6 +656,8 @@ impl WinitWindowAdapter {
             physical_size_before_scale_factor: Cell::new(None),
             has_explicit_size: Default::default(),
             pending_resize_event_after_show: Default::default(),
+            last_resize_scale: Cell::new(0.0),
+            believed_logical: std::cell::Cell::new(corelib::api::LogicalSize::new(0., 0.)),
             has_presentable_frame: Default::default(),
             renderer,
             #[cfg(target_arch = "wasm32")]
@@ -1042,6 +1054,30 @@ impl WinitWindowAdapter {
             if self.pending_resize_event_after_show.take() {
                 self.resize_event(winit_window.surface_size())?;
             }
+            // The same catch-up is needed after a backing-scale change, not only
+            // after the first show: a draw can arrive before the resize that belongs
+            // to the new scale, and the frame is then rasterised for a surface that
+            // no longer matches the window - the UI comes out at the wrong scale
+            // (content in the top-left corner, black elsewhere). Comparing against
+            // the window's real surface size every frame makes that impossible.
+            let scale_now = WindowInner::from_pub(self.window()).scale_factor();
+            let believed = self.believed_logical.get();
+            let expected = corelib::api::PhysicalSize::new(
+                (believed.width * scale_now) as u32,
+                (believed.height * scale_now) as u32,
+            );
+            if believed.width > 1.0 && believed.height > 1.0 && self.size.get() != expected {
+                trace_geometry(format!(
+                    "surface catch-up {}x{} -> {}x{} (points {}x{} at scale {scale_now})",
+                    self.size.get().width,
+                    self.size.get().height,
+                    expected.width,
+                    expected.height,
+                    believed.width,
+                    believed.height
+                ));
+                self.resize_event(physical_size_to_winit(expected))?;
+            }
         }
 
         let renderer = self.renderer();
@@ -1197,10 +1233,29 @@ impl WinitWindowAdapter {
         // and a resize even with a zero size. Don't forward that, especially not to the renderer,
         // which might panic when trying to create a zero-sized surface.
         if size.width > 0 && size.height > 0 {
-            let physical_size = physical_size_to_slint(&size);
+            let scale_factor = WindowInner::from_pub(self.window()).scale_factor();
+            let previous_scale = self.last_resize_scale.get();
+            let mut logical = physical_size_to_slint(&size).to_logical(scale_factor);
+            let believed = self.believed_logical.get();
+            // A resize measured before the scale changed arrives after it. The point
+            // size is what actually stayed the same, so keep it and re-derive the
+            // pixel size instead of trusting the stale one.
+            if previous_scale > 0.0
+                && (scale_factor - previous_scale).abs() > 0.01
+                && believed.width > 1.0
+                && believed.height > 1.0
+            {
+                trace_geometry(format!(
+                    "scale-change resize {}x{} at scale {previous_scale}->{scale_factor}: using point size {}x{}",
+                    logical.width, logical.height, believed.width, believed.height
+                ));
+                logical = believed;
+            }
+            let physical_size = logical.to_physical(scale_factor);
+            self.believed_logical.set(logical);
+            self.last_resize_scale.set(scale_factor);
             self.size.set(physical_size);
             self.pending_requested_size.set(None);
-            let scale_factor = WindowInner::from_pub(self.window()).scale_factor();
 
             let size = physical_size.to_logical(scale_factor);
             trace_geometry(format!(
@@ -1504,14 +1559,18 @@ impl WinitWindowAdapter {
             return Ok(());
         }
         let scale_factor = winit_window.scale_factor() as f32;
-        let size = winit_window.surface_size();
+        let believed = self.believed_logical.get();
+        let size = corelib::api::PhysicalSize::new(
+            (believed.width * scale_factor) as u32,
+            (believed.height * scale_factor) as u32,
+        );
         trace_geometry(format!(
-            "deferred apply scale={scale_factor} phys={}x{}",
-            size.width, size.height
+            "deferred apply scale={scale_factor} points={}x{} phys={}x{}",
+            believed.width, believed.height, size.width, size.height
         ));
         self.window()
             .dispatch_event_with_result(WindowEvent::ScaleFactorChanged { scale_factor })?;
-        self.resize_event(size)?;
+        self.resize_event(physical_size_to_winit(size))?;
         Ok(())
     }
 
