@@ -134,10 +134,9 @@ fn style_window_macos() {
         let _: () = msg_send![window, setStyleMask: mask | (1usize << 15)];
         // Borderless windows are square by default; clip the content view so the
         // shell keeps the reference's rounded corners.
-        // Opaque window: a transparent, layer-masked window is composited as a
-        // translucent ghost while a cross-display drag straddles two screens.
-        let _: () = msg_send![window, setOpaque: true];
-        let _: () = msg_send![window, setBackgroundColor: black];
+        let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
+        let _: () = msg_send![window, setOpaque: false];
+        let _: () = msg_send![window, setBackgroundColor: clear];
         let _: () = msg_send![window, setHasShadow: true];
         let content: *mut AnyObject = msg_send![window, contentView];
         if !content.is_null() {
@@ -236,22 +235,20 @@ fn begin_window_drag() {
         if event.is_null() {
             return;
         }
-        // Drag the KEY window: NSApp can own additional windows (utility/hidden),
-        // and dragging windows[0] may move the wrong one.
-        let mut window: *mut AnyObject = msg_send![app, keyWindow];
-        if window.is_null() {
-            window = msg_send![app, mainWindow];
+        let windows: *mut AnyObject = msg_send![app, windows];
+        if windows.is_null() {
+            return;
         }
-        if window.is_null() {
-            let windows: *mut AnyObject = msg_send![app, windows];
-            let count: usize = if windows.is_null() { 0 } else { msg_send![windows, count] };
-            if count == 0 {
-                return;
+        let count: usize = msg_send![windows, count];
+        if count == 0 {
+            return;
+        }
+        for index in 0..count {
+            let window: *mut AnyObject = msg_send![windows, objectAtIndex: index];
+            if !window.is_null() {
+                let _: () = msg_send![window, performWindowDragWithEvent: event];
+                break;
             }
-            window = msg_send![windows, objectAtIndex: 0usize];
-        }
-        if !window.is_null() {
-            let _: () = msg_send![window, performWindowDragWithEvent: event];
         }
     }
 }
@@ -327,20 +324,6 @@ fn prefetch_artwork(state: &std::sync::Arc<luno_core::state::AppState>, ids: &[T
 }
 
 fn main() -> Result<(), slint::PlatformError> {
-    // Single instance: a second copy would show a duplicate window and confuse
-    // window-server behaviour (two shells, one being dragged).
-    if std::env::var_os("LUNO_SKIP_SINGLE_INSTANCE").is_none() {
-        let lock_path = std::env::temp_dir().join("luno-native.lock");
-        if let Ok(file) = std::fs::File::create(lock_path) {
-            use std::os::unix::io::AsRawFd;
-            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-            if rc != 0 {
-                eprintln!("[luno-native] another instance is already running");
-                return Ok(());
-            }
-            std::mem::forget(file);
-        }
-    }
     // CLI equivalents for the capture env vars, so the app can be launched with
     // `open ... --args` and come to the front.
     {
@@ -890,108 +873,6 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
         std::mem::forget(t);
-    }
-    if std::env::var_os("LUNO_WINDOW_PROBE").is_some() {
-        use std::io::Write;
-        let mut file = std::fs::File::create("/tmp/luno-windows.log").ok();
-        let t = slint::Timer::default();
-        t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(100), move || {
-            eprintln!("[probe] tick");
-            #[cfg(target_os = "macos")]
-            unsafe {
-                use objc2::runtime::AnyObject;
-                use objc2::{class, msg_send};
-                let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-                let windows: *mut AnyObject = msg_send![app, windows];
-                let count: usize = if windows.is_null() { 0 } else { msg_send![windows, count] };
-                let mut line = format!("windows={count}");
-                for i in 0..count {
-                    let w: *mut AnyObject = msg_send![windows, objectAtIndex: i];
-                    if w.is_null() { continue; }
-                    let frame: objc2_foundation::NSRect = msg_send![w, frame];
-                    let visible: bool = msg_send![w, isVisible];
-                    let level: i64 = msg_send![w, level];
-                    line += &format!(" [{}x{}@{},{} vis={} lvl={}]", frame.size.width, frame.size.height, frame.origin.x, frame.origin.y, visible, level);
-                }
-                if let Some(f) = file.as_mut() { let _ = writeln!(f, "{line}"); }
-            }
-        });
-        std::mem::forget(t);
-    }
-    // Hand the current frame to Core Animation at the new density when the
-    // backing scale changes, so the window server scales the existing layer
-    // instead of stretching a stale surface while Slint re-rasterises.
-    {
-        let weak = ui.as_weak();
-        let mut last = ui.window().scale_factor();
-        let t = slint::Timer::default();
-        t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
-            let Some(ui) = weak.upgrade() else { return };
-            let scale = ui.window().scale_factor();
-            if (scale - last).abs() > f32::EPSILON {
-                last = scale;
-                #[cfg(target_os = "macos")]
-                unsafe {
-                    use objc2::runtime::AnyObject;
-                    use objc2::{class, msg_send};
-                    let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-                    let windows: *mut AnyObject = msg_send![app, windows];
-                    let count: usize = if windows.is_null() { 0 } else { msg_send![windows, count] };
-                    if count > 0 {
-                        let w: *mut AnyObject = msg_send![windows, objectAtIndex: 0usize];
-                        if !w.is_null() {
-                            let content: *mut AnyObject = msg_send![w, contentView];
-                            if !content.is_null() {
-                                let layer: *mut AnyObject = msg_send![content, layer];
-                                if !layer.is_null() {
-                                    let _: () = msg_send![layer, setContentsScale: scale as f64];
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        });
-        std::mem::forget(t);
-    }
-    {
-        let weak = ui.as_weak();
-        let mut last_pos = ui.window().position();
-        let mut moving = false;
-        let mut still = 0u32;
-        let t = slint::Timer::default();
-        t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(12), move || {
-            let Some(ui) = weak.upgrade() else { return };
-            let pos = ui.window().position();
-            if pos != last_pos {
-                last_pos = pos; still = 0;
-                if !moving { moving = true; i_slint_backend_winit::scale_freeze::set(true); }
-            } else if moving {
-                still += 1;
-                if still >= 16 { moving = false; i_slint_backend_winit::scale_freeze::set(false); ui.window().request_redraw(); }
-            }
-        });
-        std::mem::forget(t);
-    }
-    if let Ok(ms) = std::env::var("LUNO_MOVE_TEST_MS").map(|v| v.parse::<u64>()) {
-        if let Ok(ms) = ms {
-            let t = slint::Timer::default();
-            t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(ms), move || {
-                #[cfg(target_os = "macos")]
-                unsafe {
-                    use objc2::runtime::AnyObject;
-                    use objc2::{class, msg_send};
-                    let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-                    let windows: *mut AnyObject = msg_send![app, windows];
-                    let count: usize = if windows.is_null() { 0 } else { msg_send![windows, count] };
-                    if count > 0 {
-                        let w: *mut AnyObject = msg_send![windows, objectAtIndex: 0usize];
-                        if !w.is_null() { std::env::set_var("LUNO_SCREEN", "retina"); move_window_to_retina(w); }
-                    }
-                }
-            });
-            std::mem::forget(t);
-        }
     }
     let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
     let playlist_model = Rc::new(slint::VecModel::<ScopeRow>::from(playlist_rows(&snapshot.borrow())));

@@ -72,3 +72,8 @@ must do the same: same size, no pop, no clipped fragment, no snap.
 NEXT (not yet tried): compare CGWindowList attributes (alpha, layer, sharing
 state, bounds, store type) of the reference Tauri window and ours while both are
 visible, and match the differing attribute instead of guessing at window styles.
+20. CGWindow attribute comparison (reference Tauri vs ours): IDENTICAL - alpha 1.0,
+    layer 0, sharing 1, store 1. Those attributes are NOT the difference.
+21. Freeze v2 + layer contentsScale made the window launch at 2360x949 (double),
+    i.e. a regression. Reverted main.rs/Cargo.toml/backend to the 0ef03d8d state
+    (verified 1180x752 = 1180x720 content + titlebar). Do not re-apply freeze v2.
