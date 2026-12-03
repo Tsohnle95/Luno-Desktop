@@ -41,3 +41,10 @@ must do the same: same size, no pop, no clipped fragment, no snap.
    Next candidate: let Core Animation scale the existing layer for the duration of
    the drag (set contentView.layer.contentsScale immediately, redraw at the new
    scale only after the drag) instead of suppressing the event in winit.
+12. Duplicate UI on both screens in the 18:55 recording: traced to a SECOND
+    running instance of the same app (CGWindowList owner PID 21593 while the
+    tested instance was 22398). Our pkill patterns never matched the bundle
+    process name ("Luno Native" with a space), so stale instances accumulated.
+    FIXED with a flock single-instance guard (second copy exits with a message).
+13. External CGWindowList sampling during a drag: only one 1180x720 window, no
+    duplicate surface; the apparent duplicate was (12).

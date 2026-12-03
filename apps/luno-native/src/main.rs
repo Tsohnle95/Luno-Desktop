@@ -326,6 +326,20 @@ fn prefetch_artwork(state: &std::sync::Arc<luno_core::state::AppState>, ids: &[T
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // Single instance: a second copy would show a duplicate window and confuse
+    // window-server behaviour (two shells, one being dragged).
+    {
+        let lock_path = std::env::temp_dir().join("luno-native.lock");
+        if let Ok(file) = std::fs::File::create(lock_path) {
+            use std::os::unix::io::AsRawFd;
+            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+            if rc != 0 {
+                eprintln!("[luno-native] another instance is already running");
+                return Ok(());
+            }
+            std::mem::forget(file);
+        }
+    }
     // CLI equivalents for the capture env vars, so the app can be launched with
     // `open ... --args` and come to the front.
     {
@@ -872,6 +886,33 @@ fn main() -> Result<(), slint::PlatformError> {
         t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(delay), move || {
             if let Some(ui) = weak.upgrade() {
                 ui.window().set_size(size);
+            }
+        });
+        std::mem::forget(t);
+    }
+    if std::env::var_os("LUNO_WINDOW_PROBE").is_some() {
+        use std::io::Write;
+        let mut file = std::fs::File::create("/tmp/luno-windows.log").ok();
+        let t = slint::Timer::default();
+        t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(100), move || {
+            eprintln!("[probe] tick");
+            #[cfg(target_os = "macos")]
+            unsafe {
+                use objc2::runtime::AnyObject;
+                use objc2::{class, msg_send};
+                let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+                let windows: *mut AnyObject = msg_send![app, windows];
+                let count: usize = if windows.is_null() { 0 } else { msg_send![windows, count] };
+                let mut line = format!("windows={count}");
+                for i in 0..count {
+                    let w: *mut AnyObject = msg_send![windows, objectAtIndex: i];
+                    if w.is_null() { continue; }
+                    let frame: objc2_foundation::NSRect = msg_send![w, frame];
+                    let visible: bool = msg_send![w, isVisible];
+                    let level: i64 = msg_send![w, level];
+                    line += &format!(" [{}x{}@{},{} vis={} lvl={}]", frame.size.width, frame.size.height, frame.origin.x, frame.origin.y, visible, level);
+                }
+                if let Some(f) = file.as_mut() { let _ = writeln!(f, "{line}"); }
             }
         });
         std::mem::forget(t);
