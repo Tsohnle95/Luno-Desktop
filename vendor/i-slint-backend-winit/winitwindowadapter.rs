@@ -1787,25 +1787,16 @@ impl WinitWindowAdapter {
             }
             WinitWindowEvent::ScaleFactorChanged { scale_factor, inner_size_writer } => {
                 if std::env::var("SLINT_SCALE_FACTOR").is_err() {
-                    // Keep the LOGICAL size when the backing scale changes: a
-                    // window dragged between displays must not resize or relayout,
-                    // it should only re-rasterise at the new density. The upstream
-                    // code re-requests the old physical size, which halves/doubles
-                    // the logical size and makes the window pop.
-                    let old_scale = self.window().scale_factor() as f64;
-                    let old_physical = self.physical_size_before_scale_factor.take();
+                    // Only tell Slint the new scale. Do NOT request an inner size:
+                    // on macOS the window frame is in points and stays put, so
+                    // physical = logical x scale keeps the logical size constant by
+                    // itself. Requesting a size here makes AppKit perform a resize
+                    // mid-drag, which shows up as the flash when crossing displays.
                     self.window().dispatch_event_with_result(
                         corelib::platform::WindowEvent::ScaleFactorChanged {
                             scale_factor: *scale_factor as f32,
                         },
                     )?;
-                    if let Some(physical) = old_physical {
-                        if old_scale > 0.0 {
-                            let logical = physical.to_logical::<f32>(old_scale);
-                            let target = logical.to_physical::<u32>(*scale_factor).cast::<u32>();
-                            inner_size_writer.clone().request_inner_size(target).ok();
-                        }
-                    }
                 }
             }
             WinitWindowEvent::ThemeChanged(theme) => {

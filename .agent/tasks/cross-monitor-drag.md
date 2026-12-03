@@ -77,3 +77,11 @@ visible, and match the differing attribute instead of guessing at window styles.
 21. Freeze v2 + layer contentsScale made the window launch at 2360x949 (double),
     i.e. a regression. Reverted main.rs/Cargo.toml/backend to the 0ef03d8d state
     (verified 1180x752 = 1180x720 content + titlebar). Do not re-apply freeze v2.
+23. Cause candidate found: on ScaleFactorChanged the backend requested an inner size
+    (upstream classic, and our earlier logical patch too). On macOS the window frame
+    is in POINTS and already stays put; physical = logical x scale follows by itself.
+    Requesting a size makes AppKit perform a real resize mid-drag -> the "resize /
+    minimize" flash. The branch now dispatches ONLY the scale factor and never
+    requests a size. Test build a3?? -> this one.
+24. Corner-mask removal FAILED to remove the translucent half (so layer alpha is not
+    the cause). Recorded.
