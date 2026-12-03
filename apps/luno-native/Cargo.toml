@@ -14,7 +14,7 @@ slint-build = "1.19.1"
 libc = "0.2"
 # Pinned per .agent/tasks/native-slint-migration.md (P0.2).
 # Production renderer: femtovg (default feature set).
-slint = { version = "1.19.1", features = ["accessibility", "renderer-software", "renderer-femtovg"] }
+slint = { version = "1.19.1", features = ["accessibility", "renderer-software", "renderer-femtovg", "renderer-skia"] }
 
 # Spike: prove the engine links and runs without a Tauri runtime.
 # P1 replaces this with `luno-core` (Tauri-free crate).
@@ -44,3 +44,4 @@ luno-linux-preview = []
 # pixel-snapped (the upstream software rasteriser is unhinted).
 [patch.crates-io]
 i-slint-renderer-software = { path = "../../vendor/i-slint-renderer-software" }
+i-slint-renderer-skia = { path = "../../vendor/i-slint-renderer-skia" }

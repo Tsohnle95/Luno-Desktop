@@ -144,7 +144,7 @@ fn style_window_macos() {
             }
             let _: () = msg_send![window, invalidateShadow];
         }
-                move_window_to_retina(window);
+        move_window_to_retina(window);
             }
         }
     }
@@ -161,6 +161,11 @@ fn move_window_to_retina(window: *mut objc2::runtime::AnyObject) {
     use objc2_app_kit::{NSScreen, NSWindow};
     use objc2_foundation::{MainThreadMarker, NSPoint};
     // SAFETY: main thread, after winit created the NSWindow.
+    // Opt-in only (LUNO_SCREEN=retina); the shell must look the same on any
+    // monitor, so placement is never forced.
+    if std::env::var("LUNO_SCREEN").map(|v| v == "retina").unwrap_or(false) == false {
+        return;
+    }
     unsafe {
         let Some(mtm) = MainThreadMarker::new() else { return };
         let ns_window = &*(window as *const NSWindow);
@@ -696,10 +701,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let preferences = home.as_deref().map(app::load_preferences).unwrap_or_default();
 
-    // The software renderer (patched to enable true type hinting) gives the
-    // crispest 1x text; keep it as the default unless a backend is asked for.
+    // Patched Skia renderer: pixel-snapped hinted glyphs, so 1x text stays crisp
+    // and 2x text is supersampled - the same look on every monitor.
     if std::env::var_os("SLINT_BACKEND").is_none() {
-        std::env::set_var("SLINT_BACKEND", "winit-software");
+        std::env::set_var("SLINT_BACKEND", "winit-skia");
     }
     let ui = MainWindow::new()?;
     ui.on_begin_window_drag(begin_window_drag);
