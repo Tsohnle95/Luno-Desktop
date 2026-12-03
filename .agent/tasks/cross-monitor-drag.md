@@ -198,3 +198,19 @@ without new evidence.
     NEXT (designed, not implemented): suppress the scale adoption while AppKit's
     drag loop is running and apply it on the first frame after the drag, so the
     content never changes density underneath the drag image.
+
+37. Confirmed from the owner's real drag (geometry log, 18 lines): the shell adopts
+    a new backing scale FOUR times inside one drag, each time re-rasterising the
+    content while macOS is presenting the window drag image. That is the resize
+    the owner sees at the boundary.
+    FIX (implemented, this build): the shell sets LUNO_DRAGGING=1 for the duration
+    of `performWindowDragWithEvent:`; the vendored backend then holds back every
+    ScaleFactorChanged/Resized instead of dispatching it, and applies the newest
+    geometry on the first RedrawRequested after the drag (plus one follow-up redraw
+    80 ms later in case the dropped window has not settled on its display yet).
+    VERIFIED in isolation: with the hold active, a full crossing logs
+    `scale new=2` / `scale new=1` only - no resize is adopted, the window stays
+    1180x720 points and the content is rasterised once. With no drag in progress the
+    normal path still adopts the scale (`resize phys=2360x1440 scale=2
+    logical=1180x720`), so ordinary window moves are unaffected.
+    NOT YET VERIFIED: the apply-on-release path, which needs a real drag gesture.

@@ -624,7 +624,27 @@ fn begin_window_drag() {
         if event.is_null() || window.is_null() {
             return;
         }
+        // Hold the backing scale for the duration of the drag: adopting it changes
+        // the content's density underneath the drag image macOS is presenting, and
+        // that is what shows up as a resize at the display boundary. The backend
+        // applies the held-back geometry on the first frame after the drag.
+        std::env::set_var("LUNO_DRAGGING", "1");
         let _: () = msg_send![window, performWindowDragWithEvent: event];
+        std::env::set_var("LUNO_DRAGGING", "0");
+        let redraw = || {
+            SHELL_WINDOW.with(|slot| {
+                if let Some(ui) = slot.borrow().as_ref().and_then(|weak| weak.upgrade()) {
+                    ui.window().request_redraw();
+                }
+            })
+        };
+        // The held-back geometry is applied on the first frame after the drag; nudge
+        // once more in case that frame is drawn before the window settles on the
+        // display it was dropped on.
+        redraw();
+        let later = slint::Timer::default();
+        later.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(80), redraw);
+        std::mem::forget(later);
     }
 }
 

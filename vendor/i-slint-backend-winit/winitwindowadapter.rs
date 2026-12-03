@@ -585,6 +585,22 @@ pub struct WinitWindowAdapter {
 }
 
 
+/// True while the app is inside AppKit's modal window-drag loop.
+///
+/// The shell announces this through the environment because the two halves live in
+/// different crates. While it is set, geometry changes are not adopted: adopting the
+/// new backing scale mid-drag re-rasterises the content under the window drag image
+/// macOS is presenting, which the user sees as the window resizing at the display
+/// boundary. The change is applied on the first frame after the drag instead.
+fn drag_in_progress() -> bool {
+    std::env::var("LUNO_DRAGGING").map(|v| v == "1").unwrap_or(false)
+}
+
+thread_local! {
+    /// A scale/size change arrived while a drag was running and must be applied later.
+    static DEFERRED_GEOMETRY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Diagnostic: append one line per geometry/scale event to /tmp/luno-scale.log.
 /// Cross-display dragging is diagnosed from this file, because the events that
 /// decide the window's layout while the drag loop runs cannot be sampled from a
@@ -1479,6 +1495,26 @@ impl WinitWindowAdapter {
         self.window().dispatch_event(WindowEvent::internal(event));
     }
 
+    /// Adopt a scale/size change that was held back while a window drag was running.
+    fn apply_deferred_geometry(
+        &self,
+        winit_window: &winit::window::Window,
+    ) -> Result<(), PlatformError> {
+        if drag_in_progress() || !DEFERRED_GEOMETRY.with(|deferred| deferred.replace(false)) {
+            return Ok(());
+        }
+        let scale_factor = winit_window.scale_factor() as f32;
+        let size = winit_window.surface_size();
+        trace_geometry(format!(
+            "deferred apply scale={scale_factor} phys={}x{}",
+            size.width, size.height
+        ));
+        self.window()
+            .dispatch_event_with_result(WindowEvent::ScaleFactorChanged { scale_factor })?;
+        self.resize_event(size)?;
+        Ok(())
+    }
+
     /// Handles a winit window event for this window: applies the window event filter, feeds
     /// accesskit, updates the cursor and dispatches the corresponding Slint event.
     /// The event loop is needed to create the custom cursor.
@@ -1520,8 +1556,15 @@ impl WinitWindowAdapter {
         }
 
         match event {
-            WinitWindowEvent::RedrawRequested => self.draw()?,
+            WinitWindowEvent::RedrawRequested => {
+                self.apply_deferred_geometry(winit_window)?;
+                self.draw()?
+            }
             WinitWindowEvent::Resized(size) => {
+                if drag_in_progress() {
+                    DEFERRED_GEOMETRY.with(|deferred| deferred.set(true));
+                    return Ok(());
+                }
                 // winit has a bug where it defers a Resize event if it is raised at the same time
                 // as an event handler, which might happen if something's size is responsively
                 // changing while the user is also dragging to resize the window. Then that event
@@ -1808,6 +1851,10 @@ impl WinitWindowAdapter {
             }
             WinitWindowEvent::ScaleFactorChanged { scale_factor, inner_size_writer } => {
                 trace_geometry(format!("scale new={scale_factor}"));
+                if drag_in_progress() {
+                    DEFERRED_GEOMETRY.with(|deferred| deferred.set(true));
+                    return Ok(());
+                }
                 if std::env::var("SLINT_SCALE_FACTOR").is_err() {
                     // Only tell Slint the new scale. Do NOT request an inner size:
                     // on macOS the window frame is in points and stays put, so
