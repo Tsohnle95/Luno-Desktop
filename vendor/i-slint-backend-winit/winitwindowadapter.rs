@@ -536,6 +536,10 @@ pub struct WinitWindowAdapter {
     /// Backing scale that the last accepted resize was measured with.
     last_resize_scale: Cell<f32>,
 
+    /// Consecutive frames skipped because the surface had not caught up yet. Guards
+    /// against skipping forever if the window server never resizes.
+    skipped_frames: Cell<u32>,
+
     /// The window's size in POINTS, as last accepted. macOS keeps the point size
     /// when the backing scale changes but reports the old pixel size for a frame;
     /// deriving the logical size from that stale pixel size lays the window out at
@@ -672,6 +676,7 @@ impl WinitWindowAdapter {
             has_explicit_size: Default::default(),
             pending_resize_event_after_show: Default::default(),
             last_resize_scale: Cell::new(0.0),
+            skipped_frames: Cell::new(0),
             believed_logical: std::cell::Cell::new(corelib::api::LogicalSize::new(0., 0.)),
             has_presentable_frame: Default::default(),
             renderer,
@@ -1050,6 +1055,7 @@ impl WinitWindowAdapter {
         }
 
         self.pending_redraw.set(false);
+        self.skipped_frames.set(0);
 
         // `Occluded(false)` requests the skipped frame.
         #[cfg(target_os = "ios")]
@@ -1075,23 +1081,33 @@ impl WinitWindowAdapter {
             // no longer matches the window - the UI comes out at the wrong scale
             // (content in the top-left corner, black elsewhere). Comparing against
             // the window's real surface size every frame makes that impossible.
-            let scale_now = WindowInner::from_pub(self.window()).scale_factor();
-            let believed = self.believed_logical.get();
-            let expected = corelib::api::PhysicalSize::new(
-                (believed.width * scale_now) as u32,
-                (believed.height * scale_now) as u32,
-            );
-            if believed.width > 1.0 && believed.height > 1.0 && self.size.get() != expected {
+            // Never render into a surface that does not match what the UI was laid
+            // out for. Right after a backing-scale change the window server reports
+            // the previous pixel size for a frame or two; drawing a new-scale frame
+            // into it puts the whole UI in the top-left quarter with black around it
+            // (this is what the owner saw). Skipping the frame is invisible - the
+            // surface catches up within a frame and the next draw is correct.
+            let actual = physical_size_to_slint(&winit_window.inner_size());
+            if actual.width > 0 && actual.height > 0 && actual != self.size.get() {
                 trace_geometry(format!(
-                    "surface catch-up {}x{} -> {}x{} (points {}x{} at scale {scale_now})",
+                    "draw skipped: window {}x{} != laid-out {}x{} (scale {})",
+                    actual.width,
+                    actual.height,
                     self.size.get().width,
                     self.size.get().height,
-                    expected.width,
-                    expected.height,
-                    believed.width,
-                    believed.height
+                    WindowInner::from_pub(self.window()).scale_factor()
                 ));
-                self.resize_event(physical_size_to_winit(expected))?;
+                let skipped = self.skipped_frames.get() + 1;
+                self.skipped_frames.set(skipped);
+                if skipped > 8 {
+                    // The surface is not catching up; adopt it rather than stay blank.
+                    trace_geometry(format!("draw forced onto {}x{}", actual.width, actual.height));
+                    self.skipped_frames.set(0);
+                    self.resize_event(winit_window.inner_size())?;
+                } else {
+                    self.request_redraw();
+                    return Ok(());
+                }
             }
         }
 

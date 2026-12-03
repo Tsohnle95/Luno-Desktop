@@ -275,3 +275,20 @@ without new evidence.
     /tmp/luno-scale.log as `drag active=true/false`.
     Also confirmed in the same log: the stale-size repair from 39 holds - every
     resize now carries logical=1180x720, none halved or doubled.
+
+41. Owner's screenshot after a real drag showed the app laid out for 590x360 inside a
+    1180x720-point window again (content in the top-left, black elsewhere). The
+    draw-time trace caught the exact frame:
+        draw sizes inner=1180x720 surface=1180x720 scale=2 believed=1180x720 self=2360x1440
+    i.e. Slint renders a 2360x1440 frame into a surface the window server has not
+    resized yet. NOTE: `inner_size()` and `surface_size()` agree on the stale value,
+    so neither can be used to detect it - the mismatch is between the window and what
+    the UI was laid out for.
+    FIX: `draw()` refuses to render into a mismatched surface. It requests a redraw and
+    skips the frame; the surface catches up within a frame or two, so the skip is
+    invisible while the quarter-frame is impossible. After eight consecutive skips it
+    falls back to adopting the window's size so a window can never stay blank.
+    Removed the earlier "surface catch-up" that resized Slint down to the stale size -
+    that was the wrong direction and is what produced some of the earlier garbage.
+    VERIFIED: 9 mismatched draws skipped in a double crossing, app alive, no quarter
+    frames in the log.
