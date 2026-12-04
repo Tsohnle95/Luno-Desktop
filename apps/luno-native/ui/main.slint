@@ -688,21 +688,92 @@ component PlaylistCard inherits Rectangle {
 }
 
 
-component AvatarItem inherits Rectangle {
+// Settings rail entry: 11px vertical / 14px horizontal padding around 14px text,
+// 8px radius. Active gets the reference's #232323 fill and 600 weight; hover
+// lightens to #1a1a1a without changing the active state.
+component SettingsNavItem inherits Rectangle {
     in property <string> label;
+    in property <bool> active: false;
+    callback picked();
     accessible-role: button;
     accessible-label: root.label;
-    callback picked();
-    height: 32px;
-    border-radius: 4px;
-    background: hover.has-hover ? #3e3e3e : transparent;
+    height: 39px;
+    border-radius: 8px;
+    background: root.active ? #232323 : (hover.has-hover ? #1a1a1a : transparent);
     hover := TouchArea { clicked => { root.picked(); } }
     Text {
-        x: 10px;
+        x: 14px;
+        y: 0;
+        width: parent.width - 28px;
+        height: parent.height;
+        text: root.label;
+        color: root.active ? #ffffff : (hover.has-hover ? #ffffff : #b3b3b3);
+        font-size: 14px;
+        font-weight: root.active ? 600 : 400;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+}
+
+// 16px category heading, 10px gap, 1px hairline; the 14px gap to the first
+// control comes from the content column's row spacing.
+component SettingsSectionHead inherits Rectangle {
+    in property <string> label;
+    height: 31px;
+    Text {
+        y: 0;
+        width: 100%;
+        height: 20px;
         text: root.label;
         color: #ffffff;
-        font-size: 13px;
+        font-size: 16px;
+        font-weight: 700;
+        overflow: elide;
         vertical-alignment: center;
+    }
+    Rectangle {
+        y: 30px;
+        width: 100%;
+        height: 1px;
+        background: #ffffff1f;
+    }
+}
+
+// Reference input: 11px/12px padding, 8px radius, bg-3 fill and 1px border.
+component SettingsField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder: "";
+    callback edited(string);
+    accessible-role: text-input;
+    accessible-label: root.placeholder;
+    height: 40px;
+    border-radius: 8px;
+    background: #282828;
+    border-width: 1px;
+    border-color: #ffffff1f;
+    Text {
+        x: 12px;
+        y: 0;
+        width: parent.width - 24px;
+        height: parent.height;
+        text: root.placeholder;
+        color: #b3b3b3;
+        font-size: 13px;
+        overflow: elide;
+        vertical-alignment: center;
+        visible: root.text == "";
+    }
+    TextInput {
+        x: 12px;
+        y: 0;
+        width: parent.width - 24px;
+        height: parent.height;
+        text <=> root.text;
+        color: #ffffff;
+        font-size: 13px;
+        single-line: true;
+        vertical-alignment: center;
+        edited => { root.edited(self.text); }
     }
 }
 
@@ -863,6 +934,28 @@ component AccentCheck inherits Rectangle {
     }
 }
 
+component SettingsToggleRow inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> label;
+    callback toggled(bool);
+    accessible-role: checkbox;
+    accessible-label: root.label;
+    height: 20px;
+    HorizontalLayout {
+        spacing: 10px;
+        AccentCheck {
+            checked: root.checked;
+            toggled => { root.checked = self.checked; root.toggled(self.checked); }
+        }
+        Text {
+            text: root.label;
+            color: #ffffff;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+}
+
 component AccentSlider inherits Rectangle {
     in property <float> value: 0.5;
     callback changed(float);
@@ -1000,7 +1093,10 @@ export component MainWindow inherits Window {
     in-out property <bool> video-mode: false;
     in property <string> settings-status: "";
     in property <string> sort-label: "Collection order";
-    in-out property <bool> avatar-menu: false;
+    // Avatar = settings toggle: remember where it was opened from and restore
+    // it on the next avatar click. 0..3 = Library/Appearance/Discovery/Transfer.
+    in-out property <string> settings-return-route: "library";
+    in-out property <int> settings-section: 0;
 
     // Reads the texture cache only; never writes UI state (pure by contract).
     pure callback artwork-for(string) -> image;
@@ -1149,19 +1245,38 @@ export component MainWindow inherits Window {
                 }
             }
             Rectangle { horizontal-stretch: 1; }
+            // 36px-tall slot keeps the 32px circle centred in the 56px bar
+            // (y 12..44) without shifting the row's other children.
             Rectangle {
                 width: 32px;
-                height: 32px;
-                border-radius: 16px;
-                background: AccentColors.base;
-                WebIcon {
-                    kind: "user";
-                    size: 16px;
-                    tint: #000000;
-                    x: (parent.width - self.width) / 2;
+                height: 36px;
+                background: transparent;
+                avatar-face := Rectangle {
                     y: (parent.height - self.height) / 2;
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 16px;
+                    background: AccentColors.base;
+                    accessible-role: button;
+                    accessible-label: root.route == "settings" ? "Close settings" : "Open settings";
+                    WebIcon {
+                        kind: "user";
+                        size: 16px;
+                        tint: #000000;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    TouchArea {
+                        clicked => {
+                            if (root.route != "settings") {
+                                root.settings-return-route = root.route;
+                                root.route = "settings";
+                            } else {
+                                root.route = root.settings-return-route;
+                            }
+                        }
+                    }
                 }
-                TouchArea { clicked => { root.avatar-menu = !root.avatar-menu; } }
             }
         }
         }
@@ -1475,7 +1590,13 @@ export component MainWindow inherits Window {
                             font-size: 13px;
                             horizontal-alignment: center;
                         }
-                        PillButton { text: "Open Settings"; clicked => { root.route = "settings"; } }
+                        PillButton {
+                            text: "Open Settings";
+                            clicked => {
+                                root.settings-return-route = root.route;
+                                root.route = "settings";
+                            }
+                        }
                     }
                 }
 
@@ -2179,93 +2300,390 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // Settings pane
+                // Settings pane: two panes — a fixed 230px category rail and a
+                // flexible content column. The four categories swap the content
+                // section in place; the rail's screen links leave the route.
                 if root.route == "settings" : Rectangle {
+                    vertical-stretch: 1;
                     background: #121212;
-                    VerticalLayout {
-                        padding-left: 28px;
-                        padding-right: 28px;
-                        padding-top: 20px;
-                        spacing: 14px;
-                        Text {
-                            text: "Settings";
-                            color: #ffffff;
-                            font-size: 28px;
-                            font-weight: 800;
-                        }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            Text { text: "Music root"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
-                            Field {
-                                width: 460px;
-                                text <=> root.music-root;
-                                placeholder: "/path/to/your/music";
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            Text { text: "Volume"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
-                            AccentSlider {
-                                width: 240px;
-                                value: root.volume;
-                                changed(value) => { root.volume = value; }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            Text { text: "Auto discovery"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
-                            AccentCheck {
-                                checked: root.auto-discovery;
-                                toggled => { root.auto-discovery = self.checked; }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            Text { text: "Media keys"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
-                            AccentCheck {
-                                checked: root.global-keys;
-                                toggled => { root.global-keys = self.checked; }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            Text { text: "Video mode"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
-                            AccentCheck {
-                                checked: root.video-mode;
-                                toggled => { root.video-mode = self.checked; }
-                            }
-                        }
-                        Text {
-                            text: root.media-keys-status;
-                            color: #535353;
-                            font-size: 11px;
-                        }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            Text { text: "YouTube cookies browser"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
-                            Field {
-                                width: 240px;
-                                text <=> root.cookie-browser;
-                                placeholder: "chrome / firefox / none";
-                            }
+
+                    // Rail: 230px, padding 28px top / 0 right / 40px bottom /
+                    // 24px left, 4px gaps, 39px items.
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: 230px;
+                        height: parent.height;
+                        background: transparent;
+                        VerticalLayout {
+                            padding-left: 24px;
+                            padding-right: 0;
+                            padding-top: 28px;
+                            padding-bottom: 40px;
+                            spacing: 4px;
                             Text {
-                                text: "empty = unchanged";
-                                color: #535353;
-                                font-size: 11px;
+                                text: "Settings";
+                                color: #ffffff;
+                                font-size: 22px;
+                                font-weight: 700;
+                                letter-spacing: -0.44px;
+                                height: 26px;
                                 vertical-alignment: center;
                             }
+                            // h1 margin-bottom 18px = 14px spacer + the 4px gap.
+                            Rectangle { height: 14px; background: transparent; }
+                            SettingsNavItem {
+                                label: "Home";
+                                picked => { root.route = "home"; root.refresh-home(); }
+                            }
+                            SettingsNavItem {
+                                label: "Downloader";
+                                picked => { root.route = "download"; }
+                            }
+                            SettingsNavItem {
+                                label: "Artwork";
+                                picked => { root.route = "artwork"; }
+                            }
+                            SettingsNavItem {
+                                label: "Sync Review";
+                                picked => { root.route = "sync"; root.refresh-sync(); }
+                            }
+                            SettingsNavItem {
+                                label: "Errors";
+                                picked => { root.route = "errors"; }
+                            }
+                            SettingsNavItem {
+                                label: "Library";
+                                active: root.settings-section == 0;
+                                picked => { root.settings-section = 0; }
+                            }
+                            SettingsNavItem {
+                                label: "Appearance";
+                                active: root.settings-section == 1;
+                                picked => { root.settings-section = 1; }
+                            }
+                            SettingsNavItem {
+                                label: "Discovery";
+                                active: root.settings-section == 2;
+                                picked => { root.settings-section = 2; }
+                            }
+                            SettingsNavItem {
+                                label: "Transfer";
+                                active: root.settings-section == 3;
+                                picked => { root.settings-section = 3; }
+                            }
                         }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            Text { text: "Accent"; width: 190px; color: #b3b3b3; font-size: 13px; vertical-alignment: center; }
-                            Chip { label: "Green"; pressed: !AccentColors.orange; clicked => { AccentColors.orange = false; root.accent-changed(false); } }
-                            Chip { label: "Orange"; pressed: AccentColors.orange; clicked => { AccentColors.orange = true; root.accent-changed(true); } }
-                        }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            PillButton { label: "Apply"; accent: true; clicked => { root.apply-settings(); } }
-                            PillButton { label: "Back to library"; clicked => { root.close-settings(); } }
-                            Text { text: root.settings-status; color: AccentColors.base; font-size: 12px; vertical-alignment: center; }
+                    }
+
+                    // Content: 32px top, 40px sides (the narrow-width variant of
+                    // the reference clamp(24px, 4vw, 56px)), footer above 24px.
+                    Rectangle {
+                        x: 230px;
+                        y: 0;
+                        width: parent.width - 230px;
+                        height: parent.height;
+                        background: transparent;
+                        VerticalLayout {
+                            padding-left: 40px;
+                            padding-right: 40px;
+                            padding-top: 32px;
+                            padding-bottom: 24px;
+                            spacing: 0;
+
+                            VerticalLayout {
+                                vertical-stretch: 1;
+                                spacing: 14px;
+
+                                // Library: music-root field + automatic recommendations.
+                                if root.settings-section == 0 : VerticalLayout {
+                                    vertical-stretch: 0;
+                                    spacing: 14px;
+                                    SettingsSectionHead { label: "Storage & Library"; }
+                                    Rectangle {
+                                        height: 102px;
+                                        background: transparent;
+                                        Text {
+                                            x: 0;
+                                            y: 0;
+                                            width: parent.width;
+                                            height: 18px;
+                                            text: "Music folder";
+                                            color: #ffffff;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                        SettingsField {
+                                            x: 0;
+                                            y: 26px;
+                                            width: parent.width;
+                                            text <=> root.music-root;
+                                            placeholder: "/path/to/your/music";
+                                        }
+                                        Text {
+                                            x: 0;
+                                            y: 74px;
+                                            width: parent.width;
+                                            height: 28px;
+                                            text: "Absolute path; Luno scans it as your library and downloads land inside it.";
+                                            color: #b3b3b3;
+                                            font-size: 12px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                    SettingsToggleRow {
+                                        checked: root.auto-discovery;
+                                        label: "Automatic recommendations";
+                                        toggled => { root.auto-discovery = self.checked; }
+                                    }
+                                }
+
+                                // Appearance: accent chips + volume.
+                                if root.settings-section == 1 : VerticalLayout {
+                                    vertical-stretch: 0;
+                                    spacing: 14px;
+                                    SettingsSectionHead { label: "Appearance"; }
+                                    Rectangle {
+                                        height: 82px;
+                                        background: transparent;
+                                        Text {
+                                            x: 0;
+                                            y: 0;
+                                            width: parent.width;
+                                            height: 18px;
+                                            text: "Accent colour";
+                                            color: #ffffff;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                        HorizontalLayout {
+                                            x: 0;
+                                            y: 26px;
+                                            height: 30px;
+                                            spacing: 8px;
+                                            Chip {
+                                                label: "Green";
+                                                pressed: !AccentColors.orange;
+                                                clicked => { AccentColors.orange = false; root.accent-changed(false); }
+                                            }
+                                            Chip {
+                                                label: "Orange";
+                                                pressed: AccentColors.orange;
+                                                clicked => { AccentColors.orange = true; root.accent-changed(true); }
+                                            }
+                                        }
+                                        Text {
+                                            x: 0;
+                                            y: 64px;
+                                            width: parent.width;
+                                            height: 18px;
+                                            text: "Buttons, highlights, and playback controls.";
+                                            color: #b3b3b3;
+                                            font-size: 12px;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    Rectangle {
+                                        height: 46px;
+                                        background: transparent;
+                                        Text {
+                                            x: 0;
+                                            y: 0;
+                                            width: parent.width;
+                                            height: 18px;
+                                            text: "Volume";
+                                            color: #ffffff;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                        AccentSlider {
+                                            x: 0;
+                                            y: 26px;
+                                            width: 100%;
+                                            value: root.volume;
+                                            changed(value) => { root.volume = value; }
+                                        }
+                                    }
+                                }
+
+                                // Discovery: recommendation, video and media-key toggles.
+                                if root.settings-section == 2 : VerticalLayout {
+                                    vertical-stretch: 0;
+                                    spacing: 14px;
+                                    SettingsSectionHead { label: "Discovery & Personalization"; }
+                                    SettingsToggleRow {
+                                        checked: root.auto-discovery;
+                                        label: "Automatic recommendations";
+                                        toggled => { root.auto-discovery = self.checked; }
+                                    }
+                                    SettingsToggleRow {
+                                        checked: root.video-mode;
+                                        label: "Video mode";
+                                        toggled => { root.video-mode = self.checked; }
+                                    }
+                                    SettingsToggleRow {
+                                        checked: root.global-keys;
+                                        label: "Media keys";
+                                        toggled => { root.global-keys = self.checked; }
+                                    }
+                                    Rectangle {
+                                        height: 90px;
+                                        background: transparent;
+                                        Text {
+                                            x: 0;
+                                            y: 0;
+                                            width: parent.width;
+                                            height: 18px;
+                                            text: "YouTube cookies browser";
+                                            color: #ffffff;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                        SettingsField {
+                                            x: 0;
+                                            y: 26px;
+                                            width: parent.width;
+                                            text <=> root.cookie-browser;
+                                            placeholder: "chrome / firefox / none";
+                                        }
+                                        Text {
+                                            x: 0;
+                                            y: 74px;
+                                            width: parent.width;
+                                            height: 16px;
+                                            text: "Empty leaves the setting unchanged.";
+                                            color: #b3b3b3;
+                                            font-size: 12px;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+
+                                // Transfer: manifest/destination + the wired export,
+                                // preview and apply commands.
+                                if root.settings-section == 3 : VerticalLayout {
+                                    vertical-stretch: 0;
+                                    spacing: 14px;
+                                    SettingsSectionHead { label: "Library Transfer"; }
+                                    Text {
+                                        width: 100%;
+                                        height: 44px;
+                                        text: "Export the library manifest, preview an import, or apply one. Imports never delete files.";
+                                        color: #b3b3b3;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                    }
+                                    Rectangle {
+                                        height: 122px;
+                                        background: transparent;
+                                        Text {
+                                            x: 0;
+                                            y: 0;
+                                            width: parent.width;
+                                            height: 18px;
+                                            text: "Manifest JSON";
+                                            color: #ffffff;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle {
+                                            x: 0;
+                                            y: 26px;
+                                            width: parent.width;
+                                            height: 96px;
+                                            border-radius: 8px;
+                                            background: #282828;
+                                            border-width: 1px;
+                                            border-color: #ffffff1f;
+                                            clip: true;
+                                            TextEdit {
+                                                x: 10px;
+                                                y: 8px;
+                                                width: parent.width - 20px;
+                                                height: parent.height - 16px;
+                                                text <=> root.transfer-manifest;
+                                                font-size: 11px;
+                                            }
+                                        }
+                                    }
+                                    Rectangle {
+                                        height: 66px;
+                                        background: transparent;
+                                        Text {
+                                            x: 0;
+                                            y: 0;
+                                            width: parent.width;
+                                            height: 18px;
+                                            text: "Destination folder";
+                                            color: #ffffff;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                        SettingsField {
+                                            x: 0;
+                                            y: 26px;
+                                            width: parent.width;
+                                            text <=> root.transfer-destination;
+                                            placeholder: "Destination folder (inside the music root)";
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        height: 30px;
+                                        spacing: 8px;
+                                        PillButton { label: "Export"; clicked => { root.transfer-export(); } }
+                                        PillButton { label: "Preview"; clicked => { root.transfer-preview(); } }
+                                        PillButton { label: "Apply"; clicked => { root.transfer-apply(); } }
+                                    }
+                                    if root.transfer-status != "" : Rectangle {
+                                        height: 32px;
+                                        background: transparent;
+                                        Text {
+                                            x: 0;
+                                            y: 0;
+                                            width: parent.width;
+                                            height: 32px;
+                                            text: root.transfer-status;
+                                            color: AccentColors.base;
+                                            font-size: 12px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+                                // Absorbs the leftover height so the section
+                                // content keeps its preferred gaps and the footer
+                                // stays on the bottom edge of the pane.
+                                Rectangle { vertical-stretch: 1; background: transparent; }
+                            }
+
+                            Rectangle { height: 12px; background: transparent; }
+                            Rectangle { height: 1px; background: #ffffff1f; }
+                            Rectangle { height: 12px; background: transparent; }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                PillButton { label: "Apply"; accent: true; clicked => { root.apply-settings(); } }
+                                PillButton { label: "Back to library"; clicked => { root.close-settings(); } }
+                                Text {
+                                    text: root.settings-status;
+                                    color: AccentColors.base;
+                                    font-size: 12px;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Rectangle { height: 8px; background: transparent; }
+                            Text {
+                                text: root.media-keys-status;
+                                color: #535353;
+                                font-size: 11px;
+                                height: 14px;
+                                vertical-alignment: center;
+                            }
                         }
                     }
                 }
@@ -2489,35 +2907,6 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-    // Avatar menu: route navigation until the Home dashboard owns it.
-    if root.avatar-menu : Rectangle {
-        x: parent.width - 236px;
-        y: 52px;
-        width: 224px;
-        height: 300px;
-        border-radius: 8px;
-        background: #282828;
-        border-width: 1px;
-        border-color: #ffffff1f;
-        scrim := TouchArea { }
-        VerticalLayout {
-            padding: 6px;
-            spacing: 2px;
-            AvatarItem { label: "Home"; picked => { root.route = "home"; root.refresh-home(); root.avatar-menu = false; } }
-            AvatarItem { label: "Library"; picked => { root.route = "library"; root.avatar-menu = false; } }
-            AvatarItem { label: "Recent"; picked => { root.route = "recent"; root.refresh-recent(); root.avatar-menu = false; } }
-            AvatarItem { label: "Discover"; picked => { root.route = "discover"; root.refresh-discover(); root.avatar-menu = false; } }
-            AvatarItem { label: "Downloader"; picked => { root.route = "download"; root.avatar-menu = false; } }
-            AvatarItem { label: "Transfer"; picked => { root.route = "transfer"; root.avatar-menu = false; } }
-            AvatarItem { label: "Sync review"; picked => { root.route = "sync"; root.refresh-sync(); root.avatar-menu = false; } }
-            AvatarItem { label: "Artwork"; picked => { root.route = "artwork"; root.avatar-menu = false; } }
-            AvatarItem { label: "Errors"; picked => { root.route = "errors"; root.avatar-menu = false; } }
-            AvatarItem { label: "Settings"; picked => { root.route = "settings"; root.avatar-menu = false; } }
-            AvatarItem { label: root.queue-visible ? "Hide queue" : "Show queue"; picked => { root.queue-visible = !root.queue-visible; root.avatar-menu = false; } }
-            AvatarItem { label: root.video-enabled ? "Video on" : "Video"; picked => { root.toggle-video(); root.avatar-menu = false; } }
-        }
-    }
-
     // Row action menu (right-click): play next / add to queue.
     if root.menu-track != "" : Rectangle {
         x: 0;
