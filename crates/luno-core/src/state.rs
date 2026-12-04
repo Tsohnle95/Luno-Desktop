@@ -1653,6 +1653,84 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The ToggleShuffle command must publish its OWN snapshot carrying the new
+    /// flag, not merely mutate queue memory that some later heartbeat or
+    /// transport event happens to ship: the native shell mirrors `shuffle` from
+    /// the snapshot stream, so a flag that only arrived on the next tick would
+    /// leave the button looking dead after a press. Repeat is published the
+    /// same way, and neither publication re-sends an unchanged queue.
+    #[test]
+    fn toggling_shuffle_publishes_its_own_flag_bearing_snapshot() {
+        let state = AppState::new(8);
+        let original: Vec<TrackId> = (0..12)
+            .map(|index| TrackId::new(format!("metadata:shuffle-publish-{index}:0")).unwrap())
+            .collect();
+        state.playback.lock().unwrap_or_else(|e| e.into_inner()).replace(original.clone(), 4);
+        let snapshots_since = |state: &AppState, seen: usize| -> Vec<crate::contracts::types::PlaybackSnapshot> {
+            state
+                .events()
+                .into_iter()
+                .skip(seen)
+                .filter_map(|envelope| match envelope.event {
+                    Event::PlaybackSnapshot { snapshot } => Some(snapshot),
+                    _ => None,
+                })
+                .collect()
+        };
+
+        let seen = state.events().len();
+        state
+            .dispatch(CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "shuffle-publish-on".into(),
+                command: Command::ToggleShuffle,
+            })
+            .unwrap();
+        let on = snapshots_since(&state, seen);
+        assert_eq!(on.len(), 1, "the toggle itself must publish exactly one snapshot");
+        assert!(on[0].shuffle, "the toggle's own snapshot must carry shuffle = true");
+        assert_eq!(on[0].current_index, Some(0), "shuffle keeps the current track, now at the head");
+        assert_eq!(
+            on[0].queue.as_ref().and_then(|queue| queue.first()),
+            Some(&original[4]),
+            "the playing track stays first through the toggle"
+        );
+        let shuffled = on[0].queue.clone().expect("a changed queue is published");
+        assert_eq!(shuffled.len(), original.len(), "shuffle is a permutation, not a filter");
+        assert_ne!(shuffled, original, "the published order is genuinely shuffled");
+
+        let seen = state.events().len();
+        state
+            .dispatch(CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "shuffle-publish-off".into(),
+                command: Command::ToggleShuffle,
+            })
+            .unwrap();
+        let off = snapshots_since(&state, seen);
+        assert_eq!(off.len(), 1, "turning shuffle off publishes its own snapshot");
+        assert!(!off[0].shuffle, "the toggle's own snapshot must carry shuffle = false");
+        assert_eq!(off[0].queue.as_deref(), Some(original.as_slice()), "turning shuffle off restores the physical order");
+        assert_eq!(off[0].current_index, Some(4), "the playing track keeps its slot in the restored order");
+
+        let seen = state.events().len();
+        state
+            .dispatch(CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "shuffle-publish-repeat".into(),
+                command: Command::SetRepeat { repeat: crate::contracts::events::RepeatMode::All },
+            })
+            .unwrap();
+        let repeat = snapshots_since(&state, seen);
+        assert_eq!(repeat.len(), 1, "SetRepeat publishes its own snapshot");
+        assert_eq!(
+            repeat[0].repeat,
+            crate::contracts::events::RepeatMode::All,
+            "repeat mode rides the snapshot like shuffle"
+        );
+        assert!(repeat[0].queue.is_none(), "an unchanged queue must stay off the wire");
+    }
+
     /// RED repro (2026-08-25 evening, revised same day): the ORIGINAL bug was
     /// an UNCANCELLABLE `.lock()` per stage request — skip-storms + the 2 s
     /// song-page poll piled blocked threads into the 32-slot registry until
