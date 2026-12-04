@@ -75,6 +75,64 @@ pub fn normalize_filter_text(value: &str) -> String {
         .join(" ")
 }
 
+/// Folded search text per row, aligned with the row order. A keystroke only
+/// needs `key.contains(needle)`, so typing never rebuilds or reallocates the
+/// row set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code)] // render_ui.rs includes this module without the list model
+pub struct SearchKeys {
+    keys: Vec<String>,
+}
+
+#[allow(dead_code)]
+impl SearchKeys {
+    /// Fold every row the same way [`filter_rows`] folds a row: title, artist
+    /// and album joined with single spaces.
+    pub fn from_rows(rows: &[RowData]) -> Self {
+        Self {
+            keys: rows
+                .iter()
+                .map(|row| normalize_filter_text(&format!("{} {} {}", row.title, row.artist, row.album)))
+                .collect(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.keys.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+
+    pub fn key(&self, index: usize) -> Option<&str> {
+        self.keys.get(index).map(String::as_str)
+    }
+
+    pub fn set_key(&mut self, index: usize, key: String) {
+        if let Some(slot) = self.keys.get_mut(index) {
+            *slot = key;
+        }
+    }
+
+    /// Replace `out` with the indices whose folded key contains `needle`.
+    /// `needle` must already be folded (see [`normalize_filter_text`]).
+    pub fn matching_indices(&self, needle: &str, out: &mut Vec<u32>) {
+        out.clear();
+        if needle.is_empty() {
+            out.extend(0..self.keys.len() as u32);
+            return;
+        }
+        out.extend(
+            self.keys
+                .iter()
+                .enumerate()
+                .filter(|(_, key)| key.contains(needle))
+                .map(|(index, _)| index as u32),
+        );
+    }
+}
+
 /// Case/accent-insensitive substring filter over title, artist and album.
 pub fn filter_rows(rows: &[RowData], query: &str) -> Vec<RowData> {
     let needle = normalize_filter_text(query);
@@ -1166,6 +1224,24 @@ mod tests {
         assert_eq!(filter_rows(&rows, "DECIS").len(), 2);
         assert!(filter_rows(&rows, "missing").is_empty());
         assert_eq!(filter_rows(&rows, "").len(), 2);
+    }
+
+    #[test]
+    fn precomputed_search_keys_match_filter_rows_exactly() {
+        let rows = vec![
+            RowData { id: "a".into(), title: "L’Indécis".into(), artist: "Bonobo".into(), album: "Migration".into(), favorite: false, added_ms: None, duration_ms: None },
+            RowData { id: "b".into(), title: "Kong — Radio Edit".into(), artist: "Bonobo".into(), album: "Black Sands".into(), favorite: false, added_ms: None, duration_ms: None },
+            RowData { id: "c".into(), title: "Rüfüs Du Sol".into(), artist: "Tycho".into(), album: "Awake".into(), favorite: false, added_ms: None, duration_ms: None },
+            RowData { id: "d".into(), title: "Ünïcode  Ø".into(), artist: String::new(), album: String::new(), favorite: false, added_ms: None, duration_ms: None },
+        ];
+        let keys = SearchKeys::from_rows(&rows);
+        assert_eq!(keys.len(), rows.len());
+        for query in ["", "  ", "l'indecis", "DECIS", "kong radio", "KONG — RADIO", "rufus", "ünïcode", "o", "zzz", "bonobo migration", "  awake  ", "\u{0301}"] {
+            let expected: Vec<u32> = filter_rows(&rows, query).iter().map(|row| rows.iter().position(|candidate| candidate.id == row.id).unwrap() as u32).collect();
+            let mut matched = Vec::new();
+            keys.matching_indices(&normalize_filter_text(query), &mut matched);
+            assert_eq!(matched, expected, "query {query:?}");
+        }
     }
 
     #[test]

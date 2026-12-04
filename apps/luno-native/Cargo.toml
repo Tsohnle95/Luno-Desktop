@@ -42,6 +42,19 @@ objc2-app-kit = { version = "0.2", features = ["NSWindow", "NSScreen"] }
 # Compiles the Linux-only publish hook on a macOS host for local checking.
 luno-linux-preview = []
 
+# `dev-native.command` runs plain `cargo run`, so the development profile is
+# what users of the native shell actually feel. Unoptimized UI code made a
+# 4,300-track search keystroke take ~19-65 ms; keep debug assertions and
+# incremental builds, but compile the shell itself optimized.
+[profile.dev]
+opt-level = 2
+
+# Dependencies (Slint's renderers, image decode, unicode folding) do the paint
+# and decode work on the UI thread; optimize them fully. The shell crate stays
+# at the incremental-friendly level above.
+[profile.dev.package."*"]
+opt-level = 3
+
 # Local patch: enable true type hinting in the software renderer so 1x text is
 # pixel-snapped (the upstream software rasteriser is unhinted).
 [patch.crates-io]

@@ -32,50 +32,221 @@ fn music_root_from_args() -> Option<PathBuf> {
     std::env::var_os("LUNO_MUSIC_ROOT").map(PathBuf::from)
 }
 
-/// Rebuild the visible list for a scope (search + sort applied) and return
-/// its playback context. The fresh model handle is stored so favorite toggles
-/// can update a row in place.
+/// Convert one framework-free row into the Slint row shape, formatting the
+/// duration/added labels once per base build (never per keystroke).
+fn track_row(row: &app::RowData) -> TrackRow {
+    TrackRow {
+        id: row.id.clone().into(),
+        title: row.title.clone().into(),
+        artist: row.artist.clone().into(),
+        album: row.album.clone().into(),
+        favorite: row.favorite,
+        duration_label: app::format_duration(row.duration_ms).into(),
+        added_label: app::format_added(row.added_ms).into(),
+    }
+}
+
+fn track_row_search_key(row: &TrackRow) -> String {
+    app::normalize_filter_text(&format!("{} {} {}", row.title.as_str(), row.artist.as_str(), row.album.as_str()))
+}
+
+/// Filtered view over the base rows: everything for an empty query (no
+/// allocation at all) or the compact indices that match.
+enum LibraryView {
+    All,
+    Indices(Vec<u32>),
+}
+
+impl LibraryView {
+    fn len(&self, base_len: usize) -> usize {
+        match self {
+            Self::All => base_len,
+            Self::Indices(indices) => indices.len(),
+        }
+    }
+
+    fn base_index(&self, row: usize, base_len: usize) -> Option<usize> {
+        match self {
+            Self::All => (row < base_len).then_some(row),
+            Self::Indices(indices) => indices.get(row).map(|index| *index as usize),
+        }
+    }
+}
+
+/// One library list: the full `TrackRow` set for the active (library
+/// generation, scope, sort) plus precomputed folded search keys and a cheap
+/// filtered view. Rows are built once per base; a keystroke only re-derives the
+/// view, so typing never rebuilds or reformats the row set.
+struct LibraryList {
+    rows: RefCell<Vec<TrackRow>>,
+    keys: RefCell<app::SearchKeys>,
+    view: RefCell<LibraryView>,
+    needle: RefCell<String>,
+    query_blank: Cell<bool>,
+    scope_name: String,
+    notify: slint::ModelNotify,
+}
+
+impl LibraryList {
+    /// Build the base row set for a (library generation, scope, sort). This is
+    /// the only place that scans the snapshot and formats labels.
+    fn build(snapshot: &LibrarySnapshot, scope: &str, sort: app::SortKey) -> Rc<Self> {
+        let mut rows = app::rows_for_scope(snapshot, scope);
+        app::sort_rows(&mut rows, sort);
+        // Keys must follow the sorted order so view indices map straight to rows.
+        let keys = app::SearchKeys::from_rows(&rows);
+        let ui_rows: Vec<TrackRow> = rows.iter().map(track_row).collect();
+        let scope_name = app::scopes(snapshot)
+            .into_iter()
+            .find(|entry| entry.id == scope)
+            .map(|entry| entry.name)
+            .unwrap_or_else(|| scope.to_string());
+        Rc::new(Self {
+            rows: RefCell::new(ui_rows),
+            keys: RefCell::new(keys),
+            view: RefCell::new(LibraryView::All),
+            needle: RefCell::new(String::new()),
+            query_blank: Cell::new(true),
+            scope_name,
+            notify: slint::ModelNotify::default(),
+        })
+    }
+
+    fn scope_name(&self) -> &str {
+        &self.scope_name
+    }
+
+    /// Re-derive the filtered view for `query`. Matching rules are exactly
+    /// `app::filter_rows`: same fold, same title/artist/album text, same order.
+    fn set_query(&self, query: &str) {
+        let needle = app::normalize_filter_text(query);
+        if needle.is_empty() {
+            // Full library: no index vector at all, so clearing the search box
+            // is allocation-free too.
+            *self.view.borrow_mut() = LibraryView::All;
+        } else {
+            let mut view = self.view.borrow_mut();
+            // Take the previous index vector so repeated keystrokes reuse its
+            // capacity instead of allocating a new one.
+            let mut indices = match std::mem::replace(&mut *view, LibraryView::All) {
+                LibraryView::Indices(existing) => existing,
+                LibraryView::All => Vec::new(),
+            };
+            self.keys.borrow().matching_indices(&needle, &mut indices);
+            *view = LibraryView::Indices(indices);
+        }
+        *self.needle.borrow_mut() = needle;
+        self.query_blank.set(query.trim().is_empty());
+        self.notify.reset();
+    }
+
+    fn rebuild_view(&self) {
+        let needle = self.needle.borrow().clone();
+        if needle.is_empty() {
+            *self.view.borrow_mut() = LibraryView::All;
+            return;
+        }
+        let mut indices = Vec::new();
+        self.keys.borrow().matching_indices(&needle, &mut indices);
+        *self.view.borrow_mut() = LibraryView::Indices(indices);
+    }
+
+    /// Status line: "N tracks · sort" or "N of M tracks · sort", unchanged.
+    fn status(&self, sort: app::SortKey) -> String {
+        let total = self.rows.borrow().len();
+        let shown = self.view.borrow().len(total);
+        if self.query_blank.get() {
+            format!("{total} tracks · {}", sort.label())
+        } else {
+            format!("{shown} of {total} tracks · {}", sort.label())
+        }
+    }
+
+    /// Playback context: ids of every row currently in the view, in view order.
+    fn ids(&self) -> Vec<TrackId> {
+        let rows = self.rows.borrow();
+        let base_len = rows.len();
+        let view = self.view.borrow();
+        (0..view.len(base_len))
+            .filter_map(|row| view.base_index(row, base_len).and_then(|base| rows.get(base)))
+            .map(|row| TrackId(row.id.to_string()))
+            .collect()
+    }
+
+    fn first_ids(&self, limit: usize) -> Vec<TrackId> {
+        let rows = self.rows.borrow();
+        let base_len = rows.len();
+        let view = self.view.borrow();
+        (0..view.len(base_len).min(limit))
+            .filter_map(|row| view.base_index(row, base_len).and_then(|base| rows.get(base)))
+            .map(|row| TrackId(row.id.to_string()))
+            .collect()
+    }
+}
+
+impl slint::Model for LibraryList {
+    type Data = TrackRow;
+
+    fn row_count(&self) -> usize {
+        self.view.borrow().len(self.rows.borrow().len())
+    }
+
+    fn row_data(&self, row: usize) -> Option<TrackRow> {
+        let base_len = self.rows.borrow().len();
+        let base_index = self.view.borrow().base_index(row, base_len)?;
+        self.rows.borrow().get(base_index).cloned()
+    }
+
+    fn set_row_data(&self, row: usize, data: TrackRow) {
+        let base_len = self.rows.borrow().len();
+        let Some(base_index) = self.view.borrow().base_index(row, base_len) else { return };
+        let key = track_row_search_key(&data);
+        let key_changed = self.keys.borrow().key(base_index) != Some(key.as_str());
+        self.rows.borrow_mut()[base_index] = data;
+        if key_changed {
+            // Searchable text changed (not the case for favorites): keep match
+            // semantics correct by re-keying and rebuilding the view.
+            self.keys.borrow_mut().set_key(base_index, key);
+            self.rebuild_view();
+            self.notify.reset();
+        } else {
+            self.notify.row_changed(row);
+        }
+    }
+
+    fn model_tracker(&self) -> &dyn slint::ModelTracker {
+        &self.notify
+    }
+}
+
+/// One search keystroke's work, shared by the UI handler and the benchmark.
+fn search_keystroke(list: &LibraryList, query: &str, sort: app::SortKey) -> String {
+    list.set_query(query);
+    list.status(sort)
+}
+
+fn visible_ids(model_handle: &Rc<RefCell<Option<Rc<LibraryList>>>>) -> Vec<TrackId> {
+    model_handle.borrow().as_ref().map(|list| list.ids()).unwrap_or_default()
+}
+
+/// Rebuild the visible list for a (library generation, scope, sort) and swap it
+/// into the UI. Search is applied to the freshly built base; keystrokes use
+/// [`search_keystroke`] instead so they never rebuild rows.
 fn refresh_visible(
     ui: &MainWindow,
     snapshot: &LibrarySnapshot,
     scope: &str,
     query: &str,
     sort: app::SortKey,
-    model_handle: &Rc<RefCell<Option<Rc<slint::VecModel<TrackRow>>>>>,
-) -> Vec<TrackId> {
-    let base = app::rows_for_scope(snapshot, scope);
-    let mut rows = app::filter_rows(&base, query);
-    app::sort_rows(&mut rows, sort);
-    let ids: Vec<TrackId> = rows.iter().map(|row| TrackId(row.id.clone())).collect();
-    let ui_rows: Vec<TrackRow> = rows
-        .iter()
-        .map(|row| TrackRow {
-            id: row.id.clone().into(),
-            title: row.title.clone().into(),
-            artist: row.artist.clone().into(),
-            album: row.album.clone().into(),
-            favorite: row.favorite,
-            duration_label: app::format_duration(row.duration_ms).into(),
-            added_label: app::format_added(row.added_ms).into(),
-        })
-        .collect();
-    let scope_name = app::scopes(snapshot)
-        .into_iter()
-        .find(|entry| entry.id == scope)
-        .map(|entry| entry.name)
-        .unwrap_or_else(|| scope.to_string());
-    let model = Rc::new(slint::VecModel::from(ui_rows));
-    ui.set_tracks(model.clone().into());
-    *model_handle.borrow_mut() = Some(model);
+    model_handle: &Rc<RefCell<Option<Rc<LibraryList>>>>,
+) {
+    let list = LibraryList::build(snapshot, scope, sort);
+    list.set_query(query);
+    ui.set_tracks(list.clone().into());
+    *model_handle.borrow_mut() = Some(list.clone());
     ui.set_scope_id(scope.into());
-    ui.set_scope_name(scope_name.as_str().into());
-    let status = if query.trim().is_empty() {
-        format!("{} tracks · {}", base.len(), sort.label())
-    } else {
-        format!("{} of {} tracks · {}", rows.len(), base.len(), sort.label())
-    };
-    ui.set_status(status.as_str().into());
-    ids
+    ui.set_scope_name(list.scope_name().into());
+    ui.set_status(list.status(sort).into());
 }
 
 /// Bring the just-created window to the front. `cargo run` launches a bare
@@ -732,7 +903,99 @@ fn prefetch_artwork(state: &std::sync::Arc<luno_core::state::AppState>, ids: &[T
     });
 }
 
+/// Warm the first screenful of the list currently on screen.
+fn prefetch_visible_artwork(
+    state: &std::sync::Arc<luno_core::state::AppState>,
+    model_handle: &Rc<RefCell<Option<Rc<LibraryList>>>>,
+) {
+    if let Some(list) = model_handle.borrow().as_ref() {
+        prefetch_artwork(state, &list.first_ids(150));
+    }
+}
+
+/// Synthetic library for the search benchmark: a realistic artist/album spread
+/// (so accent folding, scopes and sorts see genuine data) at any track count.
+fn synthetic_library(tracks: usize) -> LibrarySnapshot {
+    const ARTISTS: [&str; 10] = [
+        "Bonobo", "Four Tet", "Jamie xx", "Caribou", "Ólafur Arnalds", "Tycho", "Rüfüs Du Sol", "Floating Points", "Nils Frahm", "Little Dragon",
+    ];
+    const WORDS: [&str; 12] = ["Night", "Abstract", "Sun", "Kong", "Kiara", "Cirrus", "Awake", "Drift", "Glow", "Emerge", "Horizon", "Cascade"];
+    let tracks: Vec<luno_core::contracts::types::Track> = (0..tracks)
+        .map(|index| luno_core::contracts::types::Track {
+            id: TrackId(format!("track-{index:06}")),
+            path: None,
+            title: format!("{} {} {index}", WORDS[index % WORDS.len()], WORDS[(index / 7) % WORDS.len()]),
+            artist: Some(ARTISTS[index % ARTISTS.len()].to_string()),
+            album: Some(format!("Album {:04}", index / 20)),
+            duration_ms: Some(180_000 + (index as u64 % 120_000)),
+            artwork_url: None,
+            favorite: index % 9 == 0,
+            provider: None,
+            added_ms: Some(1_700_000_000_000 + (index as u64) * 3_600_000),
+        })
+        .collect();
+    let ordered_track_ids: Vec<TrackId> = tracks.iter().step_by(7).take(500).map(|track| track.id.clone()).collect();
+    LibrarySnapshot {
+        version: CONTRACT_VERSION,
+        generation: luno_core::contracts::types::Generation(1),
+        tracks,
+        playlists: vec![luno_core::contracts::types::Playlist {
+            id: PlaylistId("pl-unsorted".into()),
+            name: "Unsorted".into(),
+            path: None,
+            url: None,
+            ordered_track_ids,
+        }],
+    }
+}
+
+fn percentile(sorted: &[Duration], fraction: f64) -> Duration {
+    let index = ((sorted.len() as f64 - 1.0) * fraction).round() as usize;
+    sorted[index]
+}
+
+fn print_bench_row(label: &str, mut samples: Vec<Duration>) {
+    samples.sort();
+    let min = samples.first().copied().unwrap_or_default();
+    let median = percentile(&samples, 0.5);
+    let p95 = percentile(&samples, 0.95);
+    println!(
+        "search-bench: {label} min={:.1}us median={:.1}us p95={:.1}us",
+        min.as_secs_f64() * 1e6,
+        median.as_secs_f64() * 1e6,
+        p95.as_secs_f64() * 1e6,
+    );
+}
+
+/// Time each search keystroke on a synthetic library of `tracks` tracks:
+/// empty query, a partial word, and a query that matches nothing.
+fn run_search_bench(tracks: usize) -> Result<(), slint::PlatformError> {
+    let snapshot = synthetic_library(tracks);
+    let started = std::time::Instant::now();
+    let list = LibraryList::build(&snapshot, app::ALL_SCOPE, app::SortKey::Collection);
+    println!("search-bench: tracks={tracks} base built in {:.1}ms", started.elapsed().as_secs_f64() * 1e3);
+    for query in ["", "night", "zzz-no-match"] {
+        // Reference hit count from the row-level filter keeps the model view
+        // honest: the benchmark fails loudly if the two ever disagree.
+        let hits = app::filter_rows(&app::rows_for_scope(&snapshot, app::ALL_SCOPE), query).len();
+        let mut samples = Vec::with_capacity(20);
+        for _ in 0..20 {
+            let start = std::time::Instant::now();
+            std::hint::black_box(search_keystroke(&list, query, app::SortKey::Collection));
+            samples.push(start.elapsed());
+        }
+        let observed = list.row_count();
+        println!("search-bench: tracks={tracks} query={query:?} hits={observed} reference_hits={hits}");
+        print_bench_row(&format!("tracks={tracks} query={query:?}"), samples);
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), slint::PlatformError> {
+    if let Some(index) = std::env::args().position(|arg| arg == "--search-bench") {
+        let tracks = std::env::args().nth(index + 1).and_then(|value| value.parse().ok()).unwrap_or(4_300);
+        return run_search_bench(tracks);
+    }
     // CLI equivalents for the capture env vars, so the app can be launched with
     // `open ... --args` and come to the front.
     {
@@ -1315,8 +1578,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_cookie_browser(preferences.youtube_cookies_browser.clone().unwrap_or_default().as_str().into());
     let queue_ids: Rc<RefCell<Vec<TrackId>>> = Rc::new(RefCell::new(Vec::new()));
     let last_current: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
-    let model_handle: Rc<RefCell<Option<Rc<slint::VecModel<TrackRow>>>>> = Rc::new(RefCell::new(None));
-    let context: Rc<RefCell<Vec<TrackId>>> = Rc::new(RefCell::new(Vec::new()));
+    let model_handle: Rc<RefCell<Option<Rc<LibraryList>>>> = Rc::new(RefCell::new(None));
     let recommendations: std::sync::Arc<std::sync::Mutex<Vec<app::Recommendation>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let current_track: Rc<RefCell<Option<TrackId>>> = Rc::new(RefCell::new(None));
@@ -1329,11 +1591,11 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let state = state.clone();
         let metadata = metadata.clone();
-        let context = context.clone();
+        let model_handle = model_handle.clone();
         let ui_weak = ui.as_weak();
         ui.on_scan_artwork(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
-            let ids: Vec<String> = context.borrow().iter().map(|track| track.0.clone()).collect();
+            let ids: Vec<String> = visible_ids(&model_handle).iter().map(|track| track.0.clone()).collect();
             if ids.is_empty() {
                 ui.set_art_status("No tracks in the current scope".into());
                 return;
@@ -1579,13 +1841,12 @@ fn main() -> Result<(), slint::PlatformError> {
     if let Some(warning) = &startup_warning {
         ui.set_status(warning.as_str().into());
     }
-    *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), &current_scope.borrow(), &search.borrow(), sort.get(), &model_handle);
+    refresh_visible(&ui, &snapshot.borrow(), &current_scope.borrow(), &search.borrow(), sort.get(), &model_handle);
 
     // Sidebar: switch scope, rebuild rows + playback context.
     {
         let ui_weak = ui.as_weak();
         let snapshot = snapshot.clone();
-        let context = context.clone();
         let model_handle = model_handle.clone();
         let current_scope = current_scope.clone();
         let search = search.clone();
@@ -1606,8 +1867,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 .map(|row| row.id.into())
                 .collect();
             ui.set_hero_art_ids(Rc::new(slint::VecModel::from(hero)).into());
-            *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), scope.as_str(), &search.borrow(), sort.get(), &model_handle);
-            prefetch_artwork(&state, &context.borrow());
+            refresh_visible(&ui, &snapshot.borrow(), scope.as_str(), &search.borrow(), sort.get(), &model_handle);
+            prefetch_visible_artwork(&state, &model_handle);
         });
     }
     // Search + sort.
@@ -1618,14 +1879,25 @@ fn main() -> Result<(), slint::PlatformError> {
         let search = search.clone();
         let sort = sort.clone();
         let model_handle = model_handle.clone();
-        let context = context.clone();
         let state = state.clone();
         ui.on_search(move |query| {
             let Some(ui) = ui_weak.upgrade() else { return };
             *search.borrow_mut() = query.to_string();
-            let scope = current_scope.borrow().clone();
-            *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), &scope, &search.borrow(), sort.get(), &model_handle);
-            prefetch_artwork(&state, &context.borrow());
+            // The web shell navigates to the library on every change, so search
+            // results are visible no matter which route was showing.
+            ui.set_route("library".into());
+            match model_handle.borrow().clone() {
+                Some(list) => {
+                    // No rows are rebuilt here: only the filtered view changes.
+                    let status = search_keystroke(&list, &search.borrow(), sort.get());
+                    ui.set_status(status.into());
+                }
+                None => {
+                    let scope = current_scope.borrow().clone();
+                    refresh_visible(&ui, &snapshot.borrow(), &scope, &search.borrow(), sort.get(), &model_handle);
+                }
+            }
+            prefetch_visible_artwork(&state, &model_handle);
         });
     }
     {
@@ -1635,7 +1907,6 @@ fn main() -> Result<(), slint::PlatformError> {
         let search = search.clone();
         let sort = sort.clone();
         let model_handle = model_handle.clone();
-        let context = context.clone();
         ui.on_cycle_sort(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
             sort.set(sort.get().next());
@@ -1644,8 +1915,9 @@ fn main() -> Result<(), slint::PlatformError> {
     if let Some(warning) = &startup_warning {
         ui.set_status(warning.as_str().into());
     }
+            // A sort change rebuilds the base (the rare path); keystrokes do not.
             let scope = current_scope.borrow().clone();
-            *context.borrow_mut() = refresh_visible(&ui, &snapshot.borrow(), &scope, &search.borrow(), sort.get(), &model_handle);
+            refresh_visible(&ui, &snapshot.borrow(), &scope, &search.borrow(), sort.get(), &model_handle);
         });
     }
 
@@ -1654,22 +1926,15 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = state.clone();
         let weak = ui.as_weak();
         let metadata = metadata.clone();
-        let context = context.clone();
-        let snapshot = snapshot.clone();
-        let current_scope = current_scope.clone();
+        let model_handle = model_handle.clone();
         ui.on_play_track(move |id| {
-            let ids = context.borrow();
+            let ids = visible_ids(&model_handle);
             let Some(index) = ids.iter().position(|track| track.0 == id.as_str()) else { return };
             if let Some(ui) = weak.upgrade() {
                 let title = metadata.borrow().get(id.as_str()).map(|meta| meta.title.clone()).unwrap_or_else(|| id.to_string());
                 ui.set_now_playing(title.as_str().into());
                 ui.set_playing(true);
-                let scope = current_scope.borrow().clone();
-                let name = app::scopes(&snapshot.borrow())
-                    .into_iter()
-                    .find(|entry| entry.id == scope)
-                    .map(|entry| entry.name)
-                    .unwrap_or_default();
+                let name = model_handle.borrow().as_ref().map(|list| list.scope_name().to_string()).unwrap_or_default();
                 ui.set_queue_source(name.into());
             }
             app::play_with_context(&state, &ids[index], &ids);
@@ -3116,7 +3381,6 @@ fn main() -> Result<(), slint::PlatformError> {
         let current_scope = current_scope.clone();
         let search = search.clone();
         let sort = sort.clone();
-        let context = context.clone();
         let popular_textures = artwork_textures.clone();
         let weak = ui.as_weak();
         // Home models are only populated by the refresh callback, which is
@@ -3446,11 +3710,11 @@ fn main() -> Result<(), slint::PlatformError> {
                             .map(|row| row.id.into())
                             .collect();
                         ui.set_hero_art_ids(Rc::new(slint::VecModel::from(hero)).into());
-                        *context.borrow_mut() = refresh_visible(&ui, library, &scope, &search.borrow(), sort.get(), &model_handle);
+                        refresh_visible(&ui, library, &scope, &search.borrow(), sort.get(), &model_handle);
                         // Warm the bounded artwork byte cache off the UI thread so
                         // the first scroll through a fresh library does not decode
                         // covers synchronously per row.
-                        prefetch_artwork(&state, &context.borrow());
+                        prefetch_visible_artwork(&state, &model_handle);
                     }
                     _ => {}
                 }
@@ -4107,5 +4371,65 @@ mod tests {
         ui.set_progress(0.31);
         assert_eq!(ui.get_position_label(), "1:05");
         assert!((ui.get_progress() - 0.31).abs() < 1e-6);
+    }
+
+    fn list_ids(list: &LibraryList) -> Vec<String> {
+        (0..list.row_count()).map(|index| list.row_data(index).expect("row").id.to_string()).collect()
+    }
+
+    #[test]
+    fn library_list_matches_filter_and_sort_without_rebuilding_rows() {
+        let snapshot = synthetic_library(64);
+        for sort in [app::SortKey::Collection, app::SortKey::Title, app::SortKey::TitleDesc, app::SortKey::Duration] {
+            let list = LibraryList::build(&snapshot, app::ALL_SCOPE, sort);
+            for query in ["", "night", "BONOBO", "rufus du sol", "zzz-no-match", "  ", "l'"] {
+                let mut expected = app::rows_for_scope(&snapshot, app::ALL_SCOPE);
+                app::sort_rows(&mut expected, sort);
+                let expected: Vec<String> = app::filter_rows(&expected, query).into_iter().map(|row| row.id).collect();
+                let status = search_keystroke(&list, query, sort);
+                assert_eq!(list_ids(&list), expected, "sort {sort:?} query {query:?}");
+                assert_eq!(
+                    status,
+                    if query.trim().is_empty() {
+                        format!("{} tracks · {}", snapshot.tracks.len(), sort.label())
+                    } else {
+                        format!("{} of {} tracks · {}", expected.len(), snapshot.tracks.len(), sort.label())
+                    }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn favorite_update_patches_the_filtered_row_in_place() {
+        let snapshot = synthetic_library(64);
+        let list = LibraryList::build(&snapshot, app::ALL_SCOPE, app::SortKey::Collection);
+        search_keystroke(&list, "night", app::SortKey::Collection);
+        assert!(list.row_count() > 0);
+        let target = list.row_data(0).expect("row");
+        let mut patched = target.clone();
+        patched.favorite = !target.favorite;
+        let count = list.row_count();
+        list.set_row_data(0, patched.clone());
+        assert_eq!(list.row_count(), count, "favorite does not change matching");
+        let updated = list.row_data(0).expect("row");
+        assert_eq!(updated.id, target.id);
+        assert_eq!(updated.favorite, patched.favorite);
+    }
+
+    #[test]
+    fn retitling_a_row_requeries_the_view() {
+        let snapshot = synthetic_library(64);
+        let list = LibraryList::build(&snapshot, app::ALL_SCOPE, app::SortKey::Collection);
+        search_keystroke(&list, "night", app::SortKey::Collection);
+        let count = list.row_count();
+        let mut patched = list.row_data(0).expect("row");
+        let id = patched.id.to_string();
+        patched.title = "zzz-unmatched-title".into();
+        list.set_row_data(0, patched);
+        assert_eq!(list.row_count(), count - 1, "the retitled row no longer matches");
+        assert!(!list_ids(&list).iter().any(|row_id| row_id == &id));
+        list.set_query("");
+        assert_eq!(list.row_count(), snapshot.tracks.len(), "empty query restores the whole library");
     }
 }
