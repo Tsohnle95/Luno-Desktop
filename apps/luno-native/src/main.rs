@@ -64,6 +64,20 @@ fn next_repeat(current: RepeatMode) -> RepeatMode {
     }
 }
 
+/// Sidebar filter over the already-built `ScopeRow` set: case-insensitive,
+/// trimmed substring match on the label. An empty needle restores every row in
+/// the original order (counts, ids and artwork untouched).
+fn filtered_scope_rows(rows: &[ScopeRow], query: &str) -> Vec<ScopeRow> {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return rows.to_vec();
+    }
+    rows.iter()
+        .filter(|row| row.name.as_str().to_lowercase().contains(&needle))
+        .cloned()
+        .collect()
+}
+
 /// Filtered view over the base rows: everything for an empty query (no
 /// allocation at all) or the compact indices that match.
 enum LibraryView {
@@ -1870,7 +1884,11 @@ fn main() -> Result<(), slint::PlatformError> {
         });
         std::mem::forget(t);
     }
-    let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(scope_rows(&snapshot.borrow())));
+    // Full sidebar set is retained separately from the filtered view so a
+    // keystroke only swaps the Slint model; clearing restores it exactly.
+    let sidebar_rows = Rc::new(RefCell::new(scope_rows(&snapshot.borrow())));
+    let sidebar_query: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
+    let scope_model = Rc::new(slint::VecModel::<ScopeRow>::from(sidebar_rows.borrow().clone()));
     let playlist_model = Rc::new(slint::VecModel::<ScopeRow>::from(playlist_rows(&snapshot.borrow())));
     ui.set_scopes(scope_model.clone().into());
     ui.set_playlists(playlist_model.clone().into());
@@ -2255,6 +2273,16 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.set_hero_art_ids(Rc::new(slint::VecModel::from(hero)).into());
             refresh_visible(&ui, &snapshot.borrow(), scope.as_str(), &search.borrow(), sort.get(), &model_handle);
             prefetch_visible_artwork(&state, &model_handle);
+        });
+    }
+    // Sidebar filter: swap the Slint model, never rebuild ScopeRows per key.
+    {
+        let scope_model = scope_model.clone();
+        let sidebar_rows = sidebar_rows.clone();
+        let sidebar_query = sidebar_query.clone();
+        ui.on_filter_sidebar(move |query| {
+            *sidebar_query.borrow_mut() = query.to_string();
+            scope_model.set_vec(filtered_scope_rows(&sidebar_rows.borrow(), query.as_str()));
         });
     }
     // Search + sort.
@@ -3758,6 +3786,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let repeat_mode = repeat_mode.clone();
         let snapshot = snapshot.clone();
         let scope_model = scope_model.clone();
+        let sidebar_rows = sidebar_rows.clone();
+        let sidebar_query = sidebar_query.clone();
         let playlist_model = playlist_model.clone();
         let model_handle = model_handle.clone();
         let current_scope = current_scope.clone();
@@ -4086,7 +4116,10 @@ fn main() -> Result<(), slint::PlatformError> {
                         *metadata.borrow_mut() = metadata_of(library);
                         rebuild_rec_lookups(library);
                         *lookup.borrow_mut() = lookup_of(library);
-                        scope_model.set_vec(scope_rows(library));
+                        let rows = scope_rows(library);
+                        *sidebar_rows.borrow_mut() = rows.clone();
+                        let query = sidebar_query.borrow().clone();
+                        scope_model.set_vec(filtered_scope_rows(&rows, &query));
                         playlist_model.set_vec(playlist_rows(library));
                         let scope = current_scope.borrow().clone();
                         app::apply_scope_gradient(&ui, library, &scope);
@@ -4327,6 +4360,36 @@ mod tests {
 
     fn row(id: &str, title: &str) -> TrackRow {
         TrackRow { id: id.into(), title: title.into(), artist: "A".into(), album: "LP".into(), favorite: false, duration_label: "3:00".into(), added_label: "Jan 1, 2026".into() }
+    }
+
+    fn scope(id: &str, name: &str, count: i32) -> ScopeRow {
+        ScopeRow { id: id.into(), name: name.into(), count, art1: "a1".into(), art2: "a2".into(), art3: "".into(), art4: "".into() }
+    }
+
+    #[test]
+    fn sidebar_filter_matches_trimmed_case_insensitive_labels_and_restores_all() {
+        let rows = vec![
+            scope("all", "All Music", 10),
+            scope("favorites", "Favorites", 2),
+            scope("p1", "Late Night", 7),
+            scope("p2", "Focus", 3),
+        ];
+        let filtered = filtered_scope_rows(&rows, "  late ");
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].id.as_str(), "p1");
+        assert_eq!(filtered[0].name.as_str(), "Late Night");
+        assert_eq!(filtered[0].count, 7);
+        assert_eq!(filtered[0].art1.as_str(), "a1");
+        assert_eq!(filtered_scope_rows(&rows, "MUSIC").len(), 1);
+        assert_eq!(filtered_scope_rows(&rows, "zzz").len(), 0);
+        assert_eq!(filtered_scope_rows(&rows, "").len(), 4);
+        assert_eq!(filtered_scope_rows(&rows, "   ").len(), 4);
+        // Multiple matches keep the original order.
+        let matched = filtered_scope_rows(&rows, "o");
+        assert_eq!(
+            matched.iter().map(|entry| entry.id.as_str()).collect::<Vec<_>>(),
+            vec!["favorites", "p2"]
+        );
     }
 
     #[test]

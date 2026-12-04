@@ -1091,6 +1091,10 @@ export component MainWindow inherits Window {
     in-out property <string> name-input: "";
     in property <[ScopeRow]> playlists: [];
     in-out property <string> search-input: "";
+    // Sidebar playlist filter: the magnifier toggles an inline row; closing it
+    // clears the query and restores the full sidebar model.
+    in-out property <bool> sidebar-search-open: false;
+    in-out property <string> sidebar-filter: "";
     in-out property <string> route: "library";
     in-out property <string> music-root: "";
     in-out property <string> cookie-browser: "";
@@ -1164,6 +1168,7 @@ export component MainWindow inherits Window {
     callback preview-previous();
     callback preview-cancel();
     callback search(string);
+    callback filter-sidebar(string);
     callback apply-settings();
     callback close-settings();
     callback cycle-sort();
@@ -1171,6 +1176,20 @@ export component MainWindow inherits Window {
     callback cycle-repeat();
     callback toggle-current-favorite();
     callback accent-changed(bool);
+
+    // Opening the sidebar filter focuses its input (TextInput.focus()).
+    changed sidebar-search-open => {
+        if (root.sidebar-search-open) {
+            sidebar-filter-input.focus();
+        }
+    }
+
+    // Closing clears the query and restores the full sidebar model.
+    function close-sidebar-filter() {
+        root.sidebar-search-open = false;
+        root.sidebar-filter = "";
+        root.filter-sidebar("");
+    }
 
     Rectangle {
         width: 100%;
@@ -1330,6 +1349,9 @@ export component MainWindow inherits Window {
                     vertical-alignment: center;
                     TouchArea {
                         clicked => {
+                            if (root.sidebar-search-open) {
+                                root.close-sidebar-filter();
+                            }
                             root.dialog = "create";
                             root.dialog-title = "New playlist";
                             root.name-input = "";
@@ -1347,14 +1369,94 @@ export component MainWindow inherits Window {
                 Chip { label: "Playlists"; pressed: true; }
                 Chip { label: "Albums"; }
                 Rectangle { horizontal-stretch: 1; }
-                SearchMark { }
+                // Reference: the magnifier toggles the inline filter row.
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    background: transparent;
+                    accessible-role: button;
+                    accessible-label: root.sidebar-search-open ? "Close filter" : "Filter your library";
+                    TouchArea {
+                        clicked => {
+                            if (root.sidebar-search-open) {
+                                root.close-sidebar-filter();
+                            } else {
+                                root.sidebar-search-open = true;
+                            }
+                        }
+                    }
+                    SearchMark {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+            }
+
+            // Reference filter row (layout.css .luno-sidebar-filter): 34 px
+            // input, 14 px top/bottom, 16 px side inset, 1 px bottom rule.
+            Rectangle {
+                x: 0;
+                y: 101px;
+                width: parent.width;
+                height: 63px;
+                background: transparent;
+                visible: root.sidebar-search-open;
+                Rectangle {
+                    x: 16px;
+                    y: 14px;
+                    width: parent.width - 32px;
+                    height: 34px;
+                    border-radius: 17px;
+                    background: #232323;
+                    Text {
+                        x: 12px;
+                        y: 0;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        text: "Filter…";
+                        color: #b3b3b3;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        visible: root.sidebar-filter == "";
+                    }
+                    sidebar-filter-input := TextInput {
+                        x: 12px;
+                        y: 0;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        text <=> root.sidebar-filter;
+                        color: #ffffff;
+                        font-size: 13px;
+                        single-line: true;
+                        vertical-alignment: center;
+                        edited => { root.filter-sidebar(self.text); }
+                    }
+                }
+                Rectangle {
+                    x: 0;
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: #ffffff0f;
+                }
+            }
+            // Background clicks in the sidebar (not on a card) close and clear
+            // the filter, as in the reference's outside-pointer handler.
+            if root.sidebar-search-open : TouchArea {
+                x: 0;
+                y: 180px;
+                width: parent.width;
+                height: parent.height - 180px;
+                clicked => {
+                    root.close-sidebar-filter();
+                }
             }
 
             ListView {
                 x: 4px;
-                y: 117px;
+                y: root.sidebar-search-open ? 180px : 117px;
                 width: parent.width - 8px;
-                height: parent.height - 117px;
+                height: parent.height - (root.sidebar-search-open ? 180px : 117px);
                 vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                                 for scope in root.scopes : PlaylistCard {
                 title: scope.name;
@@ -1364,7 +1466,12 @@ export component MainWindow inherits Window {
                 art2: root.artwork-for(scope.art2);
                 art3: root.artwork-for(scope.art3);
                 art4: root.artwork-for(scope.art4);
-                picked => { root.select-scope(scope.id); }
+                picked => {
+                    root.select-scope(scope.id);
+                    if (root.sidebar-search-open) {
+                        root.close-sidebar-filter();
+                    }
+                }
                 menu-picked => {
                 if (scope.id != "all" && scope.id != "favorites") {
                 root.dialog = "delete";
