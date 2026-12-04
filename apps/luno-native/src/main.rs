@@ -913,6 +913,219 @@ fn prefetch_visible_artwork(
     }
 }
 
+/// One-pass projection of the library for the Home route. Built once per
+/// library generation and reused by every Home press, so pressing Home never
+/// maps or scans the whole library again.
+struct HomeProjection {
+    generation: u64,
+    summary: String,
+    subtitle: String,
+    favorite_rows: Vec<TrackRow>,
+    /// id -> index into the snapshot's tracks, for resolving recent ids.
+    track_index: HashMap<String, usize>,
+}
+
+impl HomeProjection {
+    fn build(snapshot: &LibrarySnapshot) -> Self {
+        const FAVORITE_CARDS: usize = 20;
+        let mut track_index = HashMap::with_capacity(snapshot.tracks.len());
+        let mut favorite_rows = Vec::with_capacity(FAVORITE_CARDS);
+        let mut favorites_count = 0usize;
+        for (index, track) in snapshot.tracks.iter().enumerate() {
+            track_index.insert(track.id.0.clone(), index);
+            if track.favorite {
+                favorites_count += 1;
+                if favorite_rows.len() < FAVORITE_CARDS {
+                    favorite_rows.push(track_row_from_track(track));
+                }
+            }
+        }
+        let total = snapshot.tracks.len();
+        Self {
+            generation: snapshot.generation.0,
+            summary: format!("{total} tracks · {} playlists · {favorites_count} favorites", snapshot.playlists.len()),
+            subtitle: format!("{total} songs in your library — your next favorite is waiting."),
+            favorite_rows,
+            track_index,
+        }
+    }
+
+    /// Recent ids resolved against the snapshot, in engine history order.
+    fn rows_for(&self, snapshot: &LibrarySnapshot, ids: &[String], limit: usize) -> Vec<TrackRow> {
+        ids.iter()
+            .take(limit)
+            .filter_map(|id| self.track_index.get(id).and_then(|index| snapshot.tracks.get(*index)))
+            .map(track_row_from_track)
+            .collect()
+    }
+}
+
+fn track_row_from_track(track: &luno_core::contracts::types::Track) -> TrackRow {
+    TrackRow {
+        id: track.id.0.as_str().into(),
+        title: track.title.as_str().into(),
+        artist: track.artist.as_deref().unwrap_or_default().into(),
+        album: track.album.as_deref().unwrap_or_default().into(),
+        favorite: track.favorite,
+        duration_label: app::format_duration(track.duration_ms).into(),
+        added_label: app::format_added(track.added_ms).into(),
+    }
+}
+
+/// Worker -> UI handoff for Home. `slint::Image` is not `Send`, so workers send
+/// decoded RGBA and the UI thread builds the texture.
+enum HomeEvent {
+    Art { generation: u64, id: String, image: artwork::DecodedImage },
+    ArtMissing { generation: u64, id: String },
+    Recent { generation: u64, ids: Option<Vec<String>> },
+}
+
+/// Per-library-generation Home cache. Artwork for cards that arrive late is
+/// patched into the already-shown models instead of rebuilding them.
+#[derive(Default)]
+struct HomeState {
+    projection: Option<Rc<HomeProjection>>,
+    recent_ids: Option<Vec<String>>,
+    recent_inflight: bool,
+    shown_generation: Option<u64>,
+    art_inflight: std::collections::HashSet<String>,
+}
+
+impl HomeState {
+    fn new(projection: HomeProjection) -> Self {
+        Self { projection: Some(Rc::new(projection)), ..Self::default() }
+    }
+
+    /// A new library generation invalidates everything derived from the old one.
+    fn reset(&mut self, projection: HomeProjection) {
+        self.projection = Some(Rc::new(projection));
+        self.recent_ids = None;
+        self.recent_inflight = false;
+        self.shown_generation = None;
+        self.art_inflight.clear();
+    }
+}
+
+/// Rows and cards a Home press swaps in synchronously, plus the ids whose
+/// artwork still needs a worker decode (their cards show placeholder art).
+struct HomeFrame {
+    favorites: Vec<TrackRow>,
+    favorite_cards: Vec<HomeCard>,
+    recent: Vec<TrackRow>,
+    recent_cards: Vec<HomeCard>,
+}
+
+fn home_cards(rows: &[TrackRow], textures: &mut artwork::ArtworkTextures, missing_art: &mut Vec<String>) -> Vec<HomeCard> {
+    rows.iter()
+        .map(|row| {
+            let art = match textures.get(&row.id) {
+                Some(image) => image,
+                None => {
+                    // A row can be in both the favorites and recent sections;
+                    // request its cover once.
+                    let id = row.id.to_string();
+                    if !missing_art.contains(&id) {
+                        missing_art.push(id);
+                    }
+                    slint::Image::default()
+                }
+            };
+            HomeCard { id: row.id.clone(), key: "".into(), title: row.title.clone(), subtitle: row.artist.clone(), art }
+        })
+        .collect()
+}
+
+/// The synchronous part of a Home press: text is precomputed per generation,
+/// cards reuse already-decoded textures and report the rest for worker decode.
+fn home_frame(
+    projection: &HomeProjection,
+    snapshot: &LibrarySnapshot,
+    recent_ids: &[String],
+    textures: &mut artwork::ArtworkTextures,
+    missing_art: &mut Vec<String>,
+) -> HomeFrame {
+    let favorites = projection.favorite_rows.clone();
+    let favorite_cards = home_cards(&favorites, textures, missing_art);
+    let recent = projection.rows_for(snapshot, recent_ids, 10);
+    let recent_cards = home_cards(&recent, textures, missing_art);
+    HomeFrame { favorites, favorite_cards, recent, recent_cards }
+}
+
+/// Decode the missing covers for one Home press on a worker thread, publishing
+/// each texture to the UI thread as soon as it lands.
+fn request_home_artwork(
+    state: &std::sync::Arc<luno_core::state::AppState>,
+    home: &Rc<RefCell<HomeState>>,
+    tx: &std::sync::mpsc::Sender<HomeEvent>,
+    generation: u64,
+    ids: Vec<String>,
+) {
+    let mut requested = Vec::new();
+    {
+        let mut home = home.borrow_mut();
+        for id in ids {
+            if home.art_inflight.insert(id.clone()) {
+                requested.push(id);
+            }
+        }
+    }
+    if requested.is_empty() {
+        return;
+    }
+    let state = state.clone();
+    let tx = tx.clone();
+    std::thread::spawn(move || {
+        for id in requested {
+            let decoded = state
+                .track_artwork_image(&id, luno_core::library::artwork::ROW_ARTWORK_DIM)
+                .and_then(|raw| artwork::decode_rgba(&raw.bytes));
+            let event = match decoded {
+                Some(image) => HomeEvent::Art { generation, id, image },
+                None => HomeEvent::ArtMissing { generation, id },
+            };
+            if tx.send(event).is_err() {
+                return;
+            }
+        }
+    });
+}
+
+/// Fetch recently-played ids once per library generation, off the UI thread.
+fn request_home_recent(
+    state: &std::sync::Arc<luno_core::state::AppState>,
+    tx: &std::sync::mpsc::Sender<HomeEvent>,
+    generation: u64,
+) {
+    let state = state.clone();
+    let tx = tx.clone();
+    std::thread::spawn(move || {
+        let ids: Option<Vec<String>> = state
+            .dispatch(CommandEnvelope {
+                version: CONTRACT_VERSION,
+                request_id: "native-home-recent".into(),
+                command: Command::GetRecent,
+            })
+            .map_err(|error| error.message.clone())
+            .and_then(|value| {
+                serde_json::from_value::<Vec<serde_json::Value>>(value)
+                    .map_err(|error| format!("bad recent payload: {error}"))
+                    .map(|entries| entries.iter().filter_map(|entry| entry.as_str().map(str::to_owned)).collect())
+            })
+            .ok();
+        let _ = tx.send(HomeEvent::Recent { generation, ids });
+    });
+}
+
+fn patch_home_card_art(model: &slint::VecModel<HomeCard>, id: &str, image: &slint::Image) {
+    for index in 0..model.row_count() {
+        let Some(mut card) = model.row_data(index) else { continue };
+        if card.id == id {
+            card.art = image.clone();
+            model.set_row_data(index, card);
+        }
+    }
+}
+
 /// Synthetic library for the search benchmark: a realistic artist/album spread
 /// (so accent folding, scopes and sorts see genuine data) at any track count.
 fn synthetic_library(tracks: usize) -> LibrarySnapshot {
@@ -954,13 +1167,13 @@ fn percentile(sorted: &[Duration], fraction: f64) -> Duration {
     sorted[index]
 }
 
-fn print_bench_row(label: &str, mut samples: Vec<Duration>) {
+fn print_bench_row(kind: &str, label: &str, mut samples: Vec<Duration>) {
     samples.sort();
     let min = samples.first().copied().unwrap_or_default();
     let median = percentile(&samples, 0.5);
     let p95 = percentile(&samples, 0.95);
     println!(
-        "search-bench: {label} min={:.1}us median={:.1}us p95={:.1}us",
+        "{kind}: {label} min={:.1}us median={:.1}us p95={:.1}us",
         min.as_secs_f64() * 1e6,
         median.as_secs_f64() * 1e6,
         p95.as_secs_f64() * 1e6,
@@ -986,12 +1199,97 @@ fn run_search_bench(tracks: usize) -> Result<(), slint::PlatformError> {
         }
         let observed = list.row_count();
         println!("search-bench: tracks={tracks} query={query:?} hits={observed} reference_hits={hits}");
-        print_bench_row(&format!("tracks={tracks} query={query:?}"), samples);
+        print_bench_row("search-bench", &format!("tracks={tracks} query={query:?}"), samples);
     }
     Ok(())
 }
 
+/// 256 px JPEG stand-in for a row cover: decoding it is the CPU cost the old
+/// synchronous Home press paid per card (the engine lookup is indistinguishable
+/// without a real library, and happens on the worker in both new paths).
+fn synthetic_cover() -> Vec<u8> {
+    let frame: image::RgbImage = image::ImageBuffer::from_fn(256, 256, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, 128]));
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80)
+        .encode_image(&frame)
+        .expect("fixture encodes");
+    out
+}
+
+/// Time a Home press on a synthetic library: the old synchronous handler, the
+/// new first frame, and the new full populate (first frame + worker decodes).
+fn run_home_bench(tracks: usize) -> Result<(), slint::PlatformError> {
+    let snapshot = synthetic_library(tracks);
+    let cover = synthetic_cover();
+    // Emulate engine history resolving inside the library.
+    let recent_ids: Vec<String> = snapshot.tracks.iter().take(10).map(|track| track.id.0.clone()).collect();
+
+    let started = std::time::Instant::now();
+    let projection = HomeProjection::build(&snapshot);
+    let projection_build = started.elapsed();
+    println!(
+        "home-bench: tracks={tracks} projection_build={:.1}us favorites={} recent={}",
+        projection_build.as_secs_f64() * 1e6,
+        projection.favorite_rows.len(),
+        recent_ids.len()
+    );
+
+    // Cold art cache: every card shows a placeholder until a worker lands.
+    let mut cold = Vec::with_capacity(20);
+    for _ in 0..20 {
+        let mut textures = artwork::ArtworkTextures::new(artwork::TEXTURE_BUDGET_BYTES);
+        let started = std::time::Instant::now();
+        let mut missing = Vec::new();
+        let frame = home_frame(&projection, &snapshot, &recent_ids, &mut textures, &mut missing);
+        let favorite_cards = Rc::new(slint::VecModel::from(frame.favorite_cards));
+        let recent_cards = Rc::new(slint::VecModel::from(frame.recent_cards));
+        std::hint::black_box((favorite_cards, recent_cards));
+        cold.push(started.elapsed());
+    }
+    print_bench_row("home-bench", &format!("tracks={tracks} first_frame_cold_art"), cold);
+
+    // Warm art cache: all covers already decoded, as on a repeat press.
+    let mut warm_textures = artwork::ArtworkTextures::new(artwork::TEXTURE_BUDGET_BYTES);
+    for row in &projection.favorite_rows {
+        warm_textures.insert_image(row.id.to_string(), artwork::decode(&cover).unwrap_or_default());
+    }
+    for row in projection.rows_for(&snapshot, &recent_ids, 10) {
+        warm_textures.insert_image(row.id.to_string(), artwork::decode(&cover).unwrap_or_default());
+    }
+    let mut warm = Vec::with_capacity(20);
+    for _ in 0..20 {
+        let started = std::time::Instant::now();
+        let mut missing = Vec::new();
+        let frame = home_frame(&projection, &snapshot, &recent_ids, &mut warm_textures, &mut missing);
+        let favorite_cards = Rc::new(slint::VecModel::from(frame.favorite_cards));
+        let recent_cards = Rc::new(slint::VecModel::from(frame.recent_cards));
+        std::hint::black_box((favorite_cards, recent_cards, missing.len()));
+        warm.push(started.elapsed());
+    }
+    print_bench_row("home-bench", &format!("tracks={tracks} repeat_press_warm_art"), warm);
+
+    // Full populate: first frame plus the worker decode of every placeholder.
+    let mut full = Vec::with_capacity(20);
+    for _ in 0..20 {
+        let mut textures = artwork::ArtworkTextures::new(artwork::TEXTURE_BUDGET_BYTES);
+        let started = std::time::Instant::now();
+        let mut missing = Vec::new();
+        let frame = home_frame(&projection, &snapshot, &recent_ids, &mut textures, &mut missing);
+        for _ in &missing {
+            std::hint::black_box(artwork::decode(&cover));
+        }
+        std::hint::black_box((frame.favorites.len(), frame.recent.len()));
+        full.push(started.elapsed());
+    }
+    print_bench_row("home-bench", &format!("tracks={tracks} full_populate_cold_art"), full);
+    Ok(())
+}
+
 fn main() -> Result<(), slint::PlatformError> {
+    if let Some(index) = std::env::args().position(|arg| arg == "--home-bench") {
+        let tracks = std::env::args().nth(index + 1).and_then(|value| value.parse().ok()).unwrap_or(4_300);
+        return run_home_bench(tracks);
+    }
     if let Some(index) = std::env::args().position(|arg| arg == "--search-bench") {
         let tracks = std::env::args().nth(index + 1).and_then(|value| value.parse().ok()).unwrap_or(4_300);
         return run_search_bench(tracks);
@@ -1579,6 +1877,80 @@ fn main() -> Result<(), slint::PlatformError> {
     let queue_ids: Rc<RefCell<Vec<TrackId>>> = Rc::new(RefCell::new(Vec::new()));
     let last_current: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
     let model_handle: Rc<RefCell<Option<Rc<LibraryList>>>> = Rc::new(RefCell::new(None));
+    // Home cache: one projection per library generation plus the models a press
+    // swaps in. Artwork is patched into these same models as worker decodes land.
+    let home_state = Rc::new(RefCell::new(HomeState::new(HomeProjection::build(&snapshot.borrow()))));
+    let home_favorites_model = Rc::new(slint::VecModel::<TrackRow>::from(Vec::new()));
+    let home_favorite_cards_model = Rc::new(slint::VecModel::<HomeCard>::from(Vec::new()));
+    let home_recent_model = Rc::new(slint::VecModel::<TrackRow>::from(Vec::new()));
+    let home_recent_cards_model = Rc::new(slint::VecModel::<HomeCard>::from(Vec::new()));
+    ui.set_home_favorites(home_favorites_model.clone().into());
+    ui.set_home_favorite_cards(home_favorite_cards_model.clone().into());
+    ui.set_home_recent(home_recent_model.clone().into());
+    ui.set_home_recent_cards(home_recent_cards_model.clone().into());
+    let (home_tx, home_rx) = std::sync::mpsc::channel::<HomeEvent>();
+    // Drain worker results on the UI thread: insert textures into the shared
+    // cache, patch the card that needed them, and apply recent ids.
+    {
+        let state = state.clone();
+        let ui_weak = ui.as_weak();
+        let snapshot = snapshot.clone();
+        let home = home_state.clone();
+        let artwork_textures = artwork_textures.clone();
+        let home_favorite_cards_model = home_favorite_cards_model.clone();
+        let home_recent_cards_model = home_recent_cards_model.clone();
+        let home_recent_model = home_recent_model.clone();
+        let tx = home_tx.clone();
+        let home_timer = slint::Timer::default();
+        home_timer.start(slint::TimerMode::Repeated, Duration::from_millis(16), move || {
+            if ui_weak.upgrade().is_none() {
+                return;
+            }
+            while let Ok(event) = home_rx.try_recv() {
+                match event {
+                    HomeEvent::Art { generation, id, image } => {
+                        if home.borrow().projection.as_ref().map(|projection| projection.generation) != Some(generation) {
+                            continue;
+                        }
+                        let image = artwork::into_image(image);
+                        artwork_textures.borrow_mut().insert_image(id.clone(), image.clone());
+                        patch_home_card_art(&home_favorite_cards_model, &id, &image);
+                        patch_home_card_art(&home_recent_cards_model, &id, &image);
+                        home.borrow_mut().art_inflight.remove(&id);
+                    }
+                    HomeEvent::ArtMissing { generation, id } => {
+                        if home.borrow().projection.as_ref().map(|projection| projection.generation) != Some(generation) {
+                            continue;
+                        }
+                        home.borrow_mut().art_inflight.remove(&id);
+                    }
+                    HomeEvent::Recent { generation, ids } => {
+                        // Ignore a result from a generation that has since been
+                        // replaced; the new generation has its own request.
+                        if home.borrow().projection.as_ref().map(|projection| projection.generation) != Some(generation) {
+                            continue;
+                        }
+                        {
+                            let mut home = home.borrow_mut();
+                            home.recent_inflight = false;
+                            home.recent_ids = ids.clone();
+                        }
+                        let Some(ids) = ids else { continue };
+                        let Some(projection) = home.borrow().projection.clone() else { continue };
+                        let snapshot = snapshot.borrow();
+                        let mut missing = Vec::new();
+                        let rows = projection.rows_for(&snapshot, &ids, 10);
+                        let cards = home_cards(&rows, &mut artwork_textures.borrow_mut(), &mut missing);
+                        home_recent_model.set_vec(rows);
+                        home_recent_cards_model.set_vec(cards);
+                        drop(snapshot);
+                        request_home_artwork(&state, &home, &tx, generation, missing);
+                    }
+                }
+            }
+        });
+        std::mem::forget(home_timer);
+    }
     let recommendations: std::sync::Arc<std::sync::Mutex<Vec<app::Recommendation>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let current_track: Rc<RefCell<Option<TrackId>>> = Rc::new(RefCell::new(None));
@@ -2405,56 +2777,65 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // Home summary: counts, recently played and favorites from the snapshot.
+    // Home: counts, recently played and favorites. Everything that depends on
+    // the library is cached per generation; a press only swaps precomputed
+    // rows/cards and asks workers for art that is not decoded yet.
     {
         let state = state.clone();
         let snapshot = snapshot.clone();
         let artwork_textures = artwork_textures.clone();
+        let home = home_state.clone();
+        let home_favorites_model = home_favorites_model.clone();
+        let home_favorite_cards_model = home_favorite_cards_model.clone();
+        let home_recent_model = home_recent_model.clone();
+        let home_recent_cards_model = home_recent_cards_model.clone();
+        let home_tx = home_tx.clone();
         let ui_weak = ui.as_weak();
         ui.on_refresh_home(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
-            let rows = library_rows_by_id(&snapshot.borrow());
-            let favorites: Vec<TrackRow> = rows.values().filter(|row| row.favorite).take(20).cloned().collect();
-            let summary = format!(
-                "{} tracks · {} playlists · {} favorites",
-                rows.len(),
-                snapshot.borrow().playlists.len(),
-                rows.values().filter(|row| row.favorite).count()
-            );
-            let to_cards = |rows: &[TrackRow]| -> Vec<HomeCard> {
-                rows.iter()
-                    .map(|row| HomeCard {
-                        id: row.id.clone(),
-                        key: "".into(),
-                        title: row.title.clone(),
-                        subtitle: row.artist.clone(),
-                        art: artwork_textures.borrow_mut().for_track(&state, row.id.as_str()),
-                    })
-                    .collect()
+            let generation = snapshot.borrow().generation.0;
+            let projection = {
+                let mut home = home.borrow_mut();
+                if home.projection.as_ref().map(|projection| projection.generation) != Some(generation) {
+                    home.reset(HomeProjection::build(&snapshot.borrow()));
+                }
+                home.projection.clone().expect("projection built above")
             };
-            ui.set_home_summary(summary.as_str().into());
+            ui.set_home_summary(projection.summary.as_str().into());
             ui.set_home_greeting(app::home_greeting().into());
-            ui.set_home_subtitle(
-                format!("{} songs in your library — your next favorite is waiting.", rows.len()).into(),
-            );
-            let favorite_cards = to_cards(&favorites);
-            ui.set_home_favorites(Rc::new(slint::VecModel::from(favorites)).into());
-            ui.set_home_favorite_cards(Rc::new(slint::VecModel::from(favorite_cards)).into());
-            let outcome: Result<Vec<String>, String> = state.dispatch(CommandEnvelope {
-                version: CONTRACT_VERSION,
-                request_id: "native-home-recent".into(),
-                command: Command::GetRecent,
-            }).map_err(|error| error.message.clone())
-              .and_then(|value| {
-                  serde_json::from_value::<Vec<serde_json::Value>>(value)
-                      .map_err(|error| format!("bad recent payload: {error}"))
-                      .map(|entries| entries.iter().filter_map(|entry| entry.as_str().map(str::to_owned)).collect())
-              });
-            if let Ok(ids) = outcome {
-                let rows: Vec<TrackRow> = ids.iter().take(10).filter_map(|id| rows.get(id).cloned()).collect();
-                let recent_cards = to_cards(&rows);
-                ui.set_home_recent(Rc::new(slint::VecModel::from(rows)).into());
-                ui.set_home_recent_cards(Rc::new(slint::VecModel::from(recent_cards)).into());
+            ui.set_home_subtitle(projection.subtitle.as_str().into());
+
+            let already_shown = home.borrow().shown_generation == Some(generation);
+            let cached_recent = home.borrow().recent_ids.clone();
+            if !already_shown {
+                let recent_ids = cached_recent.clone().unwrap_or_default();
+                let mut missing_art = Vec::new();
+                let frame = {
+                    let mut textures = artwork_textures.borrow_mut();
+                    home_frame(&projection, &snapshot.borrow(), &recent_ids, &mut textures, &mut missing_art)
+                };
+                home_favorites_model.set_vec(frame.favorites);
+                home_favorite_cards_model.set_vec(frame.favorite_cards);
+                home_recent_model.set_vec(frame.recent);
+                home_recent_cards_model.set_vec(frame.recent_cards);
+                home.borrow_mut().shown_generation = Some(generation);
+                request_home_artwork(&state, &home, &home_tx, generation, missing_art);
+            }
+            // Recent ids are fetched once per generation; only a failed fetch is
+            // retried on the next press.
+            if cached_recent.is_none() {
+                let request = {
+                    let mut home = home.borrow_mut();
+                    if home.recent_inflight {
+                        false
+                    } else {
+                        home.recent_inflight = true;
+                        true
+                    }
+                };
+                if request {
+                    request_home_recent(&state, &home_tx, generation);
+                }
             }
         });
     }
@@ -3381,6 +3762,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let current_scope = current_scope.clone();
         let search = search.clone();
         let sort = sort.clone();
+        let home = home_state.clone();
         let popular_textures = artwork_textures.clone();
         let weak = ui.as_weak();
         // Home models are only populated by the refresh callback, which is
@@ -3711,6 +4093,12 @@ fn main() -> Result<(), slint::PlatformError> {
                             .collect();
                         ui.set_hero_art_ids(Rc::new(slint::VecModel::from(hero)).into());
                         refresh_visible(&ui, library, &scope, &search.borrow(), sort.get(), &model_handle);
+                        // New generation: rebuild the Home projection once and,
+                        // if Home is on screen, repaint it from the fresh data.
+                        home.borrow_mut().reset(HomeProjection::build(library));
+                        if ui.get_route() == "home" {
+                            ui.invoke_refresh_home();
+                        }
                         // Warm the bounded artwork byte cache off the UI thread so
                         // the first scroll through a fresh library does not decode
                         // covers synchronously per row.
@@ -4431,5 +4819,93 @@ mod tests {
         assert!(!list_ids(&list).iter().any(|row_id| row_id == &id));
         list.set_query("");
         assert_eq!(list.row_count(), snapshot.tracks.len(), "empty query restores the whole library");
+    }
+
+    #[test]
+    fn home_projection_summarises_and_resolves_recent_ids() {
+        let snapshot = synthetic_library(64);
+        let projection = HomeProjection::build(&snapshot);
+        let favorites_count = snapshot.tracks.iter().filter(|track| track.favorite).count();
+        assert_eq!(
+            projection.summary,
+            format!("64 tracks · 1 playlists · {favorites_count} favorites")
+        );
+        assert_eq!(projection.subtitle, "64 songs in your library — your next favorite is waiting.");
+        assert!(projection.favorite_rows.len() <= 20);
+        assert!(projection.favorite_rows.iter().all(|row| row.favorite));
+        // Favorites are the first 20 in library order, not hash order.
+        let expected: Vec<String> = snapshot
+            .tracks
+            .iter()
+            .filter(|track| track.favorite)
+            .take(20)
+            .map(|track| track.id.0.clone())
+            .collect();
+        assert_eq!(projection.favorite_rows.iter().map(|row| row.id.to_string()).collect::<Vec<_>>(), expected);
+
+        let recent: Vec<String> = snapshot.tracks.iter().take(10).map(|track| track.id.0.clone()).collect();
+        let rows = projection.rows_for(&snapshot, &recent, 10);
+        assert_eq!(rows.len(), 10);
+        assert_eq!(rows[0].id.to_string(), recent[0]);
+        // Unknown ids are dropped and the limit still applies.
+        let mut mixed = vec!["gone".to_string()];
+        mixed.extend(recent.iter().cloned());
+        let rows = projection.rows_for(&snapshot, &mixed, 4);
+        assert_eq!(rows.len(), 3, "one unknown id is skipped, the limit still applies");
+        assert_eq!(rows[0].id.to_string(), recent[0]);
+    }
+
+    #[test]
+    fn home_frame_only_requests_undecoded_artwork() {
+        let snapshot = synthetic_library(64);
+        let projection = HomeProjection::build(&snapshot);
+        let recent: Vec<String> = snapshot.tracks.iter().take(10).map(|track| track.id.0.clone()).collect();
+        let mut textures = artwork::ArtworkTextures::new(artwork::TEXTURE_BUDGET_BYTES);
+        let cached = projection.favorite_rows[0].id.to_string();
+        let image = slint::Image::from_rgba8(slint::SharedPixelBuffer::new(2, 2));
+        textures.insert_image(cached.clone(), image);
+
+        let mut missing = Vec::new();
+        let frame = home_frame(&projection, &snapshot, &recent, &mut textures, &mut missing);
+        assert_eq!(frame.favorites.len(), projection.favorite_rows.len());
+        assert_eq!(frame.favorite_cards.len(), projection.favorite_rows.len());
+        assert_eq!(frame.recent_cards.len(), 10);
+        assert_eq!(frame.recent.len(), 10, "recent rows stay aligned with their cards");
+        // The cached texture is reused for every card with that id.
+        for card in frame.favorite_cards.iter().chain(frame.recent_cards.iter()) {
+            if card.id == cached {
+                assert_eq!((card.art.size().width, card.art.size().height), (2, 2));
+            }
+        }
+        // Every distinct card id except the cached one is queued for decode,
+        // exactly once even when it appears in both sections.
+        let mut distinct: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for card in frame.favorite_cards.iter().chain(frame.recent_cards.iter()) {
+            distinct.insert(card.id.to_string());
+        }
+        distinct.remove(&cached);
+        assert_eq!(missing.len(), distinct.len());
+        for id in &distinct {
+            assert!(missing.contains(id), "{id} should need artwork");
+        }
+        assert!(!missing.contains(&cached));
+    }
+
+    #[test]
+    fn new_library_generation_invalidates_the_home_cache() {
+        let snapshot = synthetic_library(8);
+        let mut home = HomeState::new(HomeProjection::build(&snapshot));
+        home.recent_ids = Some(vec!["track-000000".into()]);
+        home.recent_inflight = true;
+        home.shown_generation = Some(1);
+        home.art_inflight.insert("track-000001".into());
+        let mut newer = snapshot.clone();
+        newer.generation = luno_core::contracts::types::Generation(2);
+        home.reset(HomeProjection::build(&newer));
+        assert_eq!(home.projection.as_ref().map(|projection| projection.generation), Some(2));
+        assert!(home.recent_ids.is_none(), "recent ids are per generation");
+        assert!(!home.recent_inflight);
+        assert!(home.shown_generation.is_none(), "the next press repopulates the models");
+        assert!(home.art_inflight.is_empty());
     }
 }

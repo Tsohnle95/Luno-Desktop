@@ -12,12 +12,28 @@ use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 /// at 256²; the list only paints a screenful, so this is generous.
 pub const TEXTURE_BUDGET_BYTES: usize = 32 * 1024 * 1024;
 
-pub fn decode(bytes: &[u8]) -> Option<Image> {
+/// Decoded RGBA pixels, `Send` so a worker thread can hand them to the UI
+/// thread (a `slint::Image` itself is not `Send`).
+pub struct DecodedImage {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+pub fn decode_rgba(bytes: &[u8]) -> Option<DecodedImage> {
     let decoded = image::load_from_memory(bytes).ok()?;
     let rgba = decoded.to_rgba8();
-    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(rgba.width(), rgba.height());
-    buffer.make_mut_bytes().copy_from_slice(rgba.as_raw());
-    Some(Image::from_rgba8(buffer))
+    Some(DecodedImage { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw() })
+}
+
+pub fn into_image(decoded: DecodedImage) -> Image {
+    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(decoded.width, decoded.height);
+    buffer.make_mut_bytes().copy_from_slice(&decoded.rgba);
+    Image::from_rgba8(buffer)
+}
+
+pub fn decode(bytes: &[u8]) -> Option<Image> {
+    decode_rgba(bytes).map(into_image)
 }
 
 #[derive(Default)]
@@ -50,14 +66,26 @@ impl ArtworkTextures {
         }
     }
 
+    /// Already-decoded texture for a track, touching its LRU position.
+    pub fn get(&mut self, track_id: &str) -> Option<Image> {
+        let (_, image) = self.entries.get(track_id)?;
+        let image = image.clone();
+        self.order.retain(|entry| entry != track_id);
+        self.order.push_back(track_id.to_string());
+        Some(image)
+    }
+
+    /// Adopt a texture decoded elsewhere (worker thread) without decoding
+    /// again. Keeps the same byte budget and eviction policy.
+    pub fn insert_image(&mut self, track_id: String, image: Image) {
+        self.insert(track_id, image);
+    }
+
     /// Texture for a track, decoding on first sight. Missing art (or a
     /// non-macOS build without the extractor) yields an empty image.
     #[cfg(target_os = "macos")]
     pub fn for_track(&mut self, state: &AppState, track_id: &str) -> Image {
-        if let Some((_, image)) = self.entries.get(track_id) {
-            let image = image.clone();
-            self.order.retain(|entry| entry != track_id);
-            self.order.push_back(track_id.to_string());
+        if let Some(image) = self.get(track_id) {
             return image;
         }
         let Some(raw) = state.track_artwork_image(track_id, luno_core::library::artwork::ROW_ARTWORK_DIM) else {
@@ -65,7 +93,7 @@ impl ArtworkTextures {
         };
         let Some(image) = decode(&raw.bytes) else { return Image::default() };
         self.decodes += 1;
-        self.insert(track_id.to_string(), image.clone());
+        self.insert_image(track_id.to_string(), image.clone());
         image
     }
 
