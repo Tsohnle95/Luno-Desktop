@@ -2327,48 +2327,70 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             spacing: 12px;
 
-                            // Left: artwork + track copy
-                            HorizontalLayout {
+                            // Left: artwork + track copy. The reference wraps this
+                            // block in a button; the touch area spans art and copy.
+                            Rectangle {
                                 width: 300px;
-                                spacing: 12px;
+                                height: 48px;
+                                background: transparent;
+                                // 6px negative inset reads as a hover pill without
+                                // moving the 48px block the transport row aligns to.
                                 Rectangle {
-                                    width: 48px;
-                                    height: 48px;
-                                    border-radius: 4px;
-                                    background: #282828;
-                                    Image {
-                                        source: root.artwork-for(root.current-track-id);
+                                    x: -6px;
+                                    y: -6px;
+                                    width: parent.width + 12px;
+                                    height: parent.height + 12px;
+                                    border-radius: 6px;
+                                    background: track-hover.has-hover && root.current-track-id != "" ? #1a1a1a : transparent;
+                                }
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    Rectangle {
                                         width: 48px;
                                         height: 48px;
-                                        image-fit: cover;
+                                        border-radius: 4px;
+                                        background: #282828;
+                                        Image {
+                                            source: root.artwork-for(root.current-track-id);
+                                            width: 48px;
+                                            height: 48px;
+                                            image-fit: cover;
+                                        }
+                                        // Reference idle state: music-note placeholder.
+                                        Path {
+                                            visible: root.now-playing == "—" || root.now-playing == "";
+                                            x: 17px;
+                                            y: 14px;
+                                            width: 14px;
+                                            height: 20px;
+                                            commands: "M 12 2 L 12 14 A 4 4 0 1 1 8 10 L 8 4 L 2 6 L 2 2 Z";
+                                            fill: #535353;
+                                        }
                                     }
-                                    // Reference idle state: music-note placeholder.
-                                    Path {
-                                        visible: root.now-playing == "—" || root.now-playing == "";
-                                        x: 17px;
-                                        y: 14px;
-                                        width: 14px;
-                                        height: 20px;
-                                        commands: "M 12 2 L 12 14 A 4 4 0 1 1 8 10 L 8 4 L 2 6 L 2 2 Z";
-                                        fill: #535353;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 2px;
+                                        Text {
+                                            text: (root.now-playing == "—" || root.now-playing == "") ? "Nothing playing" : root.now-playing;
+                                            color: #ffffff;
+                                            font-size: 14px;
+                                            font-weight: 600;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: root.now-playing-artist;
+                                            color: #b3b3b3;
+                                            font-size: 12px;
+                                            overflow: elide;
+                                            visible: root.now-playing != "—" && root.now-playing != "";
+                                        }
                                     }
                                 }
-                                VerticalLayout {
-                                    alignment: center;
-                                    spacing: 2px;
-                                    Text {
-                                        text: (root.now-playing == "—" || root.now-playing == "") ? "Nothing playing" : root.now-playing;
-                                        color: #ffffff;
-                                        font-size: 14px;
-                                        font-weight: 600;
-                                        overflow: elide;
-                                    }
-                                    Text {
-                                        text: root.now-playing-artist;
-                                        color: #b3b3b3;
-                                        font-size: 12px;
-                                        overflow: elide;
-                                        visible: root.now-playing != "—" && root.now-playing != "";
+                                track-hover := TouchArea {
+                                    clicked => {
+                                        if (root.current-track-id != "") {
+                                            root.open-song(root.current-track-id);
+                                        }
                                     }
                                 }
                             }
