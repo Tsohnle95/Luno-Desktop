@@ -316,7 +316,7 @@ component QueueEntry inherits Rectangle {
         clicked => { root.picked(); }
     }
     HorizontalLayout {
-        x: parent.width - 64px;
+        x: parent.width - 74px;
         y: 0;
         width: 64px;
         height: parent.height;
@@ -338,17 +338,19 @@ component QueueEntry inherits Rectangle {
             ta-down := TouchArea { clicked => { root.move-down(); } }
         }
     }
+    // Reference row: 6px vertical padding, 16px inline padding, 40px artwork
+    // and a 12px gap before the copy.
     Rectangle {
-        x: 4px;
+        x: 16px;
         y: 6px;
-        width: 44px;
-        height: 44px;
+        width: 40px;
+        height: 40px;
         border-radius: 3px;
         background: #282828;
-        Image { source: root.art; width: 44px; height: 44px; image-fit: cover; }
+        Image { source: root.art; width: 40px; height: 40px; image-fit: cover; }
     }
     VerticalLayout {
-        padding-left: 54px;
+        padding-left: 68px;
         padding-right: 12px;
         alignment: center;
         spacing: 1px;
@@ -2843,30 +2845,56 @@ export component MainWindow inherits Window {
         clip: true;
         background: #121212;
         VerticalLayout {
-            padding-left: 11px;
-            padding-right: 16px;
-            padding-top: 19px;
-            padding-bottom: 14px;
-            spacing: 2px;
-            HorizontalLayout {
-                padding-left: 6px;
-                spacing: 22px;
-                Text {
-                    text: "Queue";
-                    color: #ffffff;
-                    font-size: 15px;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                }
-                Text {
-                    text: "Recently played";
-                    color: #b3b3b3;
-                    font-size: 15px;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                }
-                Rectangle { horizontal-stretch: 1; }
+            spacing: 0px;
+            // Head: 14px above the tabs and 8px below, on the reference's
+            // 16px side inset. Each tab is its own 6px/10px padding box; the
+            // active tab's 2px underline is its bottom border, so it follows
+            // the active label's width instead of a fixed separate row.
+            Rectangle {
+                height: 58px;
                 Rectangle {
+                    x: 16px;
+                    y: 14px;
+                    width: queue-tab-label.preferred-width + 4px;
+                    height: 36px;
+                    background: transparent;
+                    queue-tab-label := Text {
+                        x: 2px;
+                        y: 6px;
+                        width: self.preferred-width;
+                        height: 20px;
+                        text: "Queue";
+                        color: #ffffff;
+                        font-size: 15px;
+                        font-weight: 700;
+                    }
+                    Rectangle {
+                        y: parent.height - 2px;
+                        height: 2px;
+                        width: parent.width;
+                        background: AccentColors.base;
+                    }
+                }
+                Rectangle {
+                    x: 16px + queue-tab-label.preferred-width + 4px + 18px;
+                    y: 14px;
+                    width: recent-tab-label.preferred-width + 4px;
+                    height: 36px;
+                    background: transparent;
+                    recent-tab-label := Text {
+                        x: 2px;
+                        y: 6px;
+                        width: self.preferred-width;
+                        height: 20px;
+                        text: "Recently played";
+                        color: #b3b3b3;
+                        font-size: 15px;
+                        font-weight: 600;
+                    }
+                }
+                Rectangle {
+                    x: parent.width - 36px;
+                    y: 21px;
                     width: 20px;
                     height: 20px;
                     background: transparent;
@@ -2880,78 +2908,108 @@ export component MainWindow inherits Window {
                     TouchArea { clicked => { root.queue-visible = false; } }
                 }
             }
-            Rectangle {
-                height: 2px;
-                width: 52px;
-                background: AccentColors.base;
-                x: 0px;
+            // "Now playing" section: 10px above / 5px below its 19px line.
+            if root.queue-rows.length > 0 || root.queue-current.id != "" : Rectangle {
+                height: 34px;
+                Text {
+                    x: 16px;
+                    y: 10px;
+                    width: parent.width - 32px;
+                    height: 19px;
+                    text: "Now playing";
+                    color: #ffffff;
+                    font-size: 14px;
+                    font-weight: 700;
+                }
             }
-            Text { text: "Now playing"; color: #ffffff; font-size: 14px; font-weight: 700; visible: root.queue-rows.length > 0 || root.queue-current.id != ""; }
-            if root.queue-rows.length == 0 && root.queue-current.id == "" : Text {
-                text: "Queue is empty";
-                color: #ffffff;
-                font-size: 14px;
-                font-weight: 700;
+            if root.queue-rows.length == 0 && root.queue-current.id == "" : Rectangle {
+                height: 56px;
+                Text {
+                    x: 16px;
+                    y: 12px;
+                    width: parent.width - 32px;
+                    height: 19px;
+                    text: "Queue is empty";
+                    color: #ffffff;
+                    font-size: 14px;
+                    font-weight: 700;
+                }
+                Text {
+                    x: 16px;
+                    y: 33px;
+                    width: parent.width - 32px;
+                    height: 16px;
+                    text: "Play a song to build the queue.";
+                    color: #b3b3b3;
+                    font-size: 12px;
+                }
             }
-            if root.queue-rows.length == 0 && root.queue-current.id == "" : Text {
-                text: "Play a song to build the queue.";
-                color: #b3b3b3;
-                font-size: 12px;
-                font-weight: 400;
-                wrap: word-wrap;
-            }
+            // Now-playing card: 8px above, 14px below, 16px side inset.
             if root.queue-current.id != "" : Rectangle {
-                height: 80px;
-                HorizontalLayout {
-                    padding-left: 4px;
-                    padding-right: 4px;
-                    spacing: 14px;
-                    alignment: start;
-                    Rectangle {
-                        width: 60px;
-                        height: 60px;
-                        border-radius: 4px;
-                        clip: true;
-                        background: #282828;
-                        Image {
-                            source: root.artwork-for(root.queue-current.id);
-                            width: 60px;
-                            height: 60px;
-                            image-fit: cover;
-                        }
+                height: 78px;
+                Rectangle {
+                    x: 16px;
+                    y: 8px;
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 4px;
+                    clip: true;
+                    background: #282828;
+                    Image {
+                        source: root.artwork-for(root.queue-current.id);
+                        width: 56px;
+                        height: 56px;
+                        image-fit: cover;
                     }
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 2px;
-                        Text {
-                            text: root.queue-current.title;
-                            color: AccentColors.base;
-                            font-size: 15px;
-                            font-weight: 600;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: root.queue-current.artist;
-                            color: #b3b3b3;
-                            font-size: 12px;
-                            overflow: elide;
-                        }
+                }
+                VerticalLayout {
+                    x: 16px + 56px + 14px;
+                    y: 8px;
+                    width: parent.width - (16px + 56px + 14px) - 16px;
+                    height: 56px;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: root.queue-current.title;
+                        color: AccentColors.base;
+                        font-size: 15px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.queue-current.artist;
+                        color: #b3b3b3;
+                        font-size: 12px;
+                        overflow: elide;
                     }
                 }
             }
-            Text {
-                text: root.queue-source == "" ? "" : "Next from: " + root.queue-source;
-                color: #ffffff;
-                font-size: 15px;
-                font-weight: 700;
-                visible: root.queue-source != "";
+            // "Next from" section: 12px above and 6px below the heading/song
+            // count block, which stay 2px apart.
+            if root.queue-source != "" : Rectangle {
+                height: 56.5px;
+                Text {
+                    x: 16px;
+                    y: 11px;
+                    width: parent.width - 32px;
+                    height: 18px;
+                    text: "Next from: " + root.queue-source;
+                    color: #ffffff;
+                    font-size: 15px;
+                    font-weight: 700;
+                }
+                Text {
+                    x: 16px;
+                    y: 31px;
+                    width: parent.width - 32px;
+                    height: 16px;
+                    text: "\{root.queue-rows.length} songs";
+                    color: #b3b3b3;
+                    font-size: 12px;
+                }
             }
-            Text {
-                text: "\{root.queue-rows.length} songs";
-                color: #b3b3b3;
-                font-size: 12px;
-                visible: root.queue-source != "";
-            }
+            // Rows keep the 56px rhythm and span the panel so their highlight
+            // reaches the edges, as in the reference.
             ListView {
                 for entry[i] in root.queue-rows : QueueEntry {
                     title: entry.title;
@@ -2963,6 +3021,7 @@ export component MainWindow inherits Window {
                     move-down => { root.move-queue(i, i + 1); }
                 }
             }
+            Rectangle { height: 12px; }
         }
     }
 
