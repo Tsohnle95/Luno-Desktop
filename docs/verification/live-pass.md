@@ -46,7 +46,7 @@ Tick each line; note anything unexpected with the screen and what you did.
 - [ ] Pausing and resuming does not glitch or double-start the track.
 
 **Discovery**
-- [ ] Discover loads recommendations for the playing track (Last.fm key present).
+- [ ] Discover loads recommendations for the playing track without an API key.
 - [ ] Play on a recommendation starts a preview; Prev/Next/Stop behave.
 - [ ] Start Discover turns on Discover mode; Play selects a recommendation; Next advances through recommendations, not the library.
 - [ ] Save on a recommendation queues a download into the chosen playlist and the file appears in the library.

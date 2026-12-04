@@ -45,9 +45,8 @@ docs), release packaging (`docs/release/desktop.md`).
 - `src-tauri/src/main.rs` — Tauri command wiring (`backend_command`,
   `downloader_search`, `settings_load`, `transfer_preview`,
   `migration_status`, `track_artwork`, `missing_artwork_tracks`,
-  `search_artwork_candidates`, `apply_artwork_candidate`, `track_duration`,
-  discovery-key commands), `spawn_blocking` dispatch, pending-event drain,
-  `luno-video://` scheme.
+  `search_artwork_candidates`, `apply_artwork_candidate`, `track_duration`),
+  `spawn_blocking` dispatch, pending-event drain, `luno-video://` scheme.
 - `crates/luno-core/src/transfer/` — `codec.rs`, `planner.rs`,
   `provider_index.rs`: export/import of the v1 manifest.
 - Playback uses `play_from_playlist` to carry explicit playlist origin,

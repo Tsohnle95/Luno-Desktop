@@ -133,7 +133,7 @@ fn apply_route(ui: &MainWindow, route: &str) {
     match route {
         "discover" => {
             ui.set_route("discover".into());
-            ui.set_discover_status("Last.fm recommendations".into());
+            ui.set_discover_status("ListenBrainz recommendations".into());
             ui.set_preview_status("Previewing Kong · 2/4 ready".into());
             ui.set_recommendations(ModelRc::from(Rc::new(VecModel::from(vec![
                 RecRow { key: "a-k".into(), title: "Kong".into(), artist: "Bonobo".into(), score: "90%".into() },

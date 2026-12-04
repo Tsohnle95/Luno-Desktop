@@ -442,11 +442,6 @@ fn bootstrap_with(music_root: Option<PathBuf>, require_root: bool) -> Result<Arc
         // staging from paying the multi-second CLI startup per request.
         luno_core::process::ytdlp_worker::configure(luno_core::process::ytdlp_worker::YtdlpWorker::discover(Some(&dir)));
     }
-    if let Some(dir) = app_data_dir() {
-        if let Some(key) = load_discovery_key(&dir) {
-            state.set_discovery_key(Some(key));
-        }
-    }
     if let Some(home) = std::env::var_os("HOME") {
         let envelope = CommandEnvelope {
             version: CONTRACT_VERSION,
@@ -783,13 +778,6 @@ pub fn url_download_filename(url: &str, index: usize) -> String {
     } else {
         name
     }
-}
-
-/// The Last.fm key the Tauri shell stores beside the app's data.
-pub fn load_discovery_key(dir: &std::path::Path) -> Option<String> {
-    let key = std::fs::read_to_string(dir.join("lastfm-key")).ok()?;
-    let key = key.trim().to_string();
-    (!key.is_empty()).then_some(key)
 }
 
 /// Canonical preview/save key for a recommendation, matching
@@ -1443,19 +1431,6 @@ https://example.test/v,Second Song,\"Artist, Two\",LP\n";
         assert_eq!(preview_key("Artist", "Song"), "Artist-Song");
         assert_eq!(preview_key("  Björk ", "Jóga"), "Bj_rk-J_ga");
         assert_eq!(preview_key("AC/DC", "T.N.T."), "AC_DC-T_N_T_");
-    }
-
-    #[test]
-    fn discovery_key_is_trimmed_and_empty_is_none() {
-        let dir = std::env::temp_dir().join(format!("luno-native-key-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(load_discovery_key(&dir), None);
-        std::fs::write(dir.join("lastfm-key"), b"  abc123  \n").unwrap();
-        assert_eq!(load_discovery_key(&dir).as_deref(), Some("abc123"));
-        std::fs::write(dir.join("lastfm-key"), b"   ").unwrap();
-        assert_eq!(load_discovery_key(&dir), None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

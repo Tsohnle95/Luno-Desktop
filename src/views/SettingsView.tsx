@@ -1,21 +1,16 @@
-import { useState, type ChangeEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ACCENT_COLORS, setAccentColor, useAccentColor } from "../state/appearance";
 
 /** Destinations reachable from the settings rail. */
 export type SettingsNavLink = "home" | "downloader" | "artwork" | "sync_review";
 
 export interface SettingsViewProps {
-  lastfmKey?: string;
-  keychainStatus?: "available" | "missing" | "error" | "loading";
-  /** Persists the Last.fm API key (stored privately in Luno's app data). */
-  onSaveLastfmKey?: (key: string) => void;
   musicRoot?: string;
   libraryRootPath?: string;
   onLibraryRootSubmit?: (path: string) => void;
   autoDiscovery?: boolean;
   loading?: boolean;
   error?: string | null;
-  onLastfmKeyChange?: (value: string) => void;
   onChooseMusicRoot?: () => void;
   onAutoDiscoveryChange?: (value: boolean) => void;
   transferManifest?: string;
@@ -48,34 +43,19 @@ const buttonsDisabledStyle = (disabled: boolean) => ({ ...buttonStyle, opacity: 
  * of the shell navigates here.
  */
 export function SettingsView({
-  lastfmKey = "", keychainStatus = "available", musicRoot = "Not configured", autoDiscovery = false,
-  loading = false, error = null, onLastfmKeyChange, onSaveLastfmKey,
+  musicRoot = "Not configured", autoDiscovery = false,
+  loading = false, error = null,
   libraryRootPath, onLibraryRootSubmit, onChooseMusicRoot, onAutoDiscoveryChange,
   transferManifest = "", transferDestination = "", transferResult = "", onTransferManifestChange, onTransferDestinationChange, onTransferPreview, onTransferApply, onTransferExport,
   onNavigate, screen = null, activeScreen = null, onScreenClosed,
 }: SettingsViewProps) {
   const [category, setCategory] = useState<Category>("Library");
   const accent = useAccentColor();
-  const [key, setKey] = useState(lastfmKey);
-  const [keyError, setKeyError] = useState<string | null>(null);
-  const [keySaved, setKeySaved] = useState(false);
   const [rootInput, setRootInput] = useState(libraryRootPath ?? "");
   const [rootError, setRootError] = useState<string | null>(null);
   const updateRoot = (value: string) => {
     setRootInput(value);
     setRootError(value.trim().length > 0 && !value.trim().startsWith("/") ? "Enter an absolute folder path." : null);
-  };
-  const updateKey = (event: ChangeEvent<HTMLInputElement>) => {
-    const value = event.target.value;
-    setKey(value);
-    setKeyError(value.trim() && value.trim().length < 8 ? "Enter a valid Last.fm API key." : null);
-    onLastfmKeyChange?.(value);
-  };
-  const submitKey = () => {
-    if (!key.trim() || keyError) return;
-    onSaveLastfmKey?.(key.trim());
-    setKeySaved(true);
-    setKey("");
   };
   const section = (title: string, children: ReactNode) => <section aria-labelledby={`settings-${title}`} style={{ marginBottom: 34 }}>
     <h2 id={`settings-${title}`} style={{ fontSize: 16, margin: "0 0 14px", borderBottom: "1px solid var(--luno-border)", paddingBottom: 10 }}>{title}</h2>{children}
@@ -96,11 +76,7 @@ export function SettingsView({
     </>),
     Library: section("Storage & Library", onLibraryRootSubmit ? <div><label htmlFor="music-root">Music folder</label><div style={{ display: "flex", gap: 10, marginTop: 8 }}><input id="music-root" autoCorrect="off" spellCheck={false} value={rootInput} onChange={(e) => updateRoot(e.target.value)} placeholder="/Users/you/Music" aria-describedby="music-root-error" style={{ ...inputStyle, flex: 1 }} /><button type="button" disabled={rootInput.trim().length === 0 || rootError !== null} onClick={() => onLibraryRootSubmit(rootInput)} style={buttonsDisabledStyle(rootInput.trim().length === 0 || rootError !== null)}>Set folder</button></div>{rootError && <p id="music-root-error" role="alert" style={{ color: "var(--luno-red)", margin: "6px 0" }}>{rootError}</p>}<p style={{ color: "var(--luno-text-2)" }}>Enter an absolute folder path; Luno scans it as your music library and downloads land inside it.</p></div> : <div><label htmlFor="music-root">Music folder</label><div style={{ display: "flex", gap: 10, marginTop: 8 }}><input id="music-root" autoCorrect="off" spellCheck={false} readOnly value={musicRoot} style={{ ...inputStyle, flex: 1 }} /><button type="button" onClick={onChooseMusicRoot} style={buttonStyle}>Change</button></div><p style={{ color: "var(--luno-text-2)" }}>Library scanning and downloads use this folder.</p></div>),
     Discovery: section("Discovery & Personalization", <>
-      <div style={{ background: "var(--luno-bg)", padding: 18, borderRadius: 8, marginBottom: 18 }}><strong>Connect to Last.fm</strong><p style={{ color: "var(--luno-text-2)", lineHeight: 1.5, marginBottom: 0 }}>Create an API key at Last.fm, then enter it below. The key is stored privately in Luno's app data.</p></div>
-      <label htmlFor="lastfm-key">Last.fm API key</label><div style={{ display: "flex", gap: 10, marginTop: 8 }}><input id="lastfm-key" type="password" autoComplete="off" autoCorrect="off" spellCheck={false} value={key} onChange={updateKey} aria-describedby="lastfm-status lastfm-error" style={{ ...inputStyle, flex: 1 }} /><button type="button" disabled={!onSaveLastfmKey || !key.trim() || keyError !== null} onClick={submitKey} style={buttonsDisabledStyle(!key.trim() || keyError !== null)}>Save key</button></div>
-      {keyError && <p id="lastfm-error" role="alert" style={{ color: "var(--luno-red)", margin: "6px 0" }}>{keyError}</p>}
-      {keySaved && keychainStatus === "available" && <p role="status" style={{ color: "var(--luno-accent)", margin: "6px 0 0" }}>API key saved — discovery is live.</p>}
-      <p id="lastfm-status" role="status" style={{ color: keychainStatus === "error" ? "var(--luno-red)" : "var(--luno-text-2)", marginTop: 8 }}>{keychainStatus === "loading" ? "Checking Keychain..." : keychainStatus === "available" ? "An API key is configured; recommendations and Discover mode are enabled." : keychainStatus === "missing" ? "No API key configured yet — paste your Last.fm key above." : "Keychain unavailable. Your key was not saved."}</p>
+      <div style={{ background: "var(--luno-bg)", padding: 18, borderRadius: 8, marginBottom: 18 }}><strong>Powered by ListenBrainz</strong><p style={{ color: "var(--luno-text-2)", lineHeight: 1.5, marginBottom: 0 }}>Recommendations come from ListenBrainz's public Labs data. No account, API key, or Luno server is required.</p></div>
       <label style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 20 }}><input type="checkbox" checked={autoDiscovery} onChange={(e) => onAutoDiscoveryChange?.(e.target.checked)} /> Automatic recommendations</label>
     </>),
     Transfer: section("Library Transfer", <>

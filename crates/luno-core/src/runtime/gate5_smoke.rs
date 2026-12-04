@@ -25,14 +25,17 @@ pub struct Gate5SmokeResult {
     pub unobserved: Vec<&'static str>,
 }
 
-fn fixture_server(body: serde_json::Value) -> Result<String, String> {
+fn fixture_server(bodies: Vec<serde_json::Value>) -> Result<String, String> {
     let listener =
         TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("loopback fixture bind: {e}"))?;
     let address = listener
         .local_addr()
         .map_err(|e| format!("loopback fixture address: {e}"))?;
     thread::spawn(move || {
-        if let Ok((mut stream, _)) = listener.accept() {
+        for body in bodies {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
             let mut request = [0; 4096];
             let _ = stream.read(&mut request);
             if let Ok(body) = serde_json::to_string(&body) {
@@ -110,11 +113,18 @@ pub fn run(
     fs::create_dir_all(&preview_root).map_err(|e| e.to_string())?;
     fs::create_dir_all(&video_root).map_err(|e| e.to_string())?;
 
-    let discovery_url = fixture_server(
-        json!({"similartracks":{"track":[{"name":"fixture-track","artist":{"name":"fixture-artist"},"match":0.9,"image":[{"size":"mega","#text":"http://img.test/fixture.jpg"}]}]}}),
-    )?;
-    let mut discovery =
-        DiscoveryService::with_base_url(Some("synthetic-key".into()), discovery_url);
+    let seed = "8a49dba0-253a-4535-b87f-78bb035336ce";
+    let release = "6e512ec0-1316-4abb-b6b6-07dbd8b005ed";
+    let discovery_url = fixture_server(vec![
+        json!([{"recording_mbid": seed, "artist_credit_name": "fixture-artist", "recording_name": "seed"}]),
+        json!([
+            {"recording_mbid": seed, "reference_mbid": seed},
+            {"recording_mbid": "f3bba4cd-8018-468b-902e-bc8f029593e5", "reference_mbid": seed,
+             "recording_name": "fixture-track", "artist_credit_name": "fixture-artist",
+             "caa_id": 1220306, "caa_release_mbid": release, "score": 0.9}
+        ]),
+    ])?;
+    let mut discovery = DiscoveryService::with_base_url(discovery_url);
     let items = match discovery.get_similar("fixture-artist", "seed", 5, &[]) {
         DiscoveryResult::Success(items) => items,
         other => return Err(format!("discovery fixture failed: {other:?}")),
@@ -125,7 +135,7 @@ pub fn run(
         .is_some();
 
     let artwork_url =
-        fixture_server(json!({"data":[{"album":{"cover_xl":"http://img.test/cover.jpg"}}]}))?;
+        fixture_server(vec![json!({"data":[{"album":{"cover_xl":"http://img.test/cover.jpg"}}]})])?;
     let mut artwork_service = ArtworkService::with_base_url(artwork_url);
     let _ = artwork_service.find_artwork("fixture-artist", "fixture-track");
     let design = render_design(design_index("fixture-artist", "fixture-track"), 96).index;

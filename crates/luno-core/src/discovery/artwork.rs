@@ -8,7 +8,7 @@ use super::service::Recommendation;
 pub const DESIGN_COUNT: u32 = 75;
 pub const MAX_CACHE: usize = 128;
 
-/// Bounded cover lookup used when Last.fm has no usable image.
+/// Bounded cover lookup used when a discovery provider has no usable image.
 /// Definitive misses are cached; transport/provider failures remain retryable.
 pub struct ArtworkService {
     base_url: String,

@@ -1095,7 +1095,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
 
-        // Optional live check of the Discover path (Last.fm key + network).
+        // Optional live check of the Discover path (public network).
         if std::env::args().any(|arg| arg == "--discover") {
             let args: Vec<String> = std::env::args().collect();
             let value_of = |flag: &str| args.iter().position(|arg| arg == flag).and_then(|index| args.get(index + 1).cloned());
@@ -1170,7 +1170,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 command: Command::PlayWithContext { track_id: first, context: ids },
             });
             ui.set_queue_source("All Music".into());
-            // Populate Made-for-you for hands-free captures (needs a Last.fm key).
+            // Populate Made-for-you for hands-free captures.
             if let Some(track) = library.tracks.iter().find(|track| track.id == discovery_id) {
                 let artist = track.artist.clone().unwrap_or_default();
                 let title = track.title.clone();
@@ -3035,7 +3035,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 ui.set_discover_status("Track metadata is unavailable".into());
                 return;
             };
-            ui.set_discover_status("Searching Last.fm…".into());
+            ui.set_discover_status("Searching ListenBrainz…".into());
             let state = state.clone();
             let recommendations = recommendations.clone();
             let ui_weak = ui.as_weak();

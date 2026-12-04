@@ -5,7 +5,7 @@ import { previewKey } from "../shared/contracts";
 export function DiscoverView({ seed, artistMissingTitle = null, recommendations, session, saved, playlists, loading, error, onRefresh, onTap, onNext, onPrevious, onCancel, onSave }: {
   seed: { artist: string; title: string } | null;
   /** Set when a track is playing but its file carries no artist metadata, so
-   * the Last.fm seed (which requires an artist) cannot be built. Renders an
+   * the ListenBrainz seed (which requires an artist) cannot be built. Renders an
    * honest reason instead of "select or play a track" while one is playing. */
   artistMissingTitle?: string | null;
   recommendations: Recommendation[];

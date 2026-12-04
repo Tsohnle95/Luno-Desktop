@@ -31,6 +31,16 @@ describe("Settings library root", () => {
   });
 });
 
+describe("Settings discovery provider", () => {
+  it("describes the keyless ListenBrainz provider instead of asking for a Last.fm key", () => {
+    const html = renderToStaticMarkup(<SettingsView />);
+    expect(html).toContain("Powered by ListenBrainz");
+    expect(html).toContain("No account, API key, or Luno server is required.");
+    expect(html).not.toContain("Last.fm API key");
+    expect(html).not.toContain("Connect to Last.fm");
+  });
+});
+
 describe("Settings navigation rail", () => {
   it("keeps the settings rail focused on settings and review destinations", () => {
     const html = renderToStaticMarkup(<SettingsView />);

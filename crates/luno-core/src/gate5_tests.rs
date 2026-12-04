@@ -73,77 +73,67 @@ fn recommendation(artist: &str, title: &str) -> Recommendation {
 }
 
 #[test]
-fn ref_discovery_fake_provider_covers_fallback_filter_cache_and_states() {
-    let mut missing = DiscoveryService::with_base_url(None, "http://127.0.0.1:1/");
-    assert!(matches!(
-        missing.get_similar("artist-a", "track-a", 5, &[]),
-        DiscoveryResult::Error(DiscoveryError::MissingApiKey)
-    ));
-    let mut empty = DiscoveryService::with_base_url(Some("key".into()), "http://127.0.0.1:1/");
+fn ref_discovery_fake_provider_covers_lookup_filter_cache_and_empty_states() {
+    let mut empty = DiscoveryService::with_base_url("http://127.0.0.1:1/");
     assert_eq!(
         empty.get_similar("", "", 5, &[]),
         DiscoveryResult::Success(vec![])
     );
 
+    let seed = "8a49dba0-253a-4535-b87f-78bb035336ce";
+    let release = "6e512ec0-1316-4abb-b6b6-07dbd8b005ed";
     let direct = fake_server(
         vec![
-            json!({"similartracks": {"track": [
-                {"name":"direct-a","artist":{"name":"artist-direct"},"match":0.9,"image":[{"size":"small","#text":"http://img.test/small.jpg"},{"size":"mega","#text":"http://img.test/mega.jpg"}]},
-                {"name":"direct-b","artist":{"name":"artist-direct"},"match":0.8}
-            ]}}),
-            json!({"similartracks": {"track": [
-                {"name":"limit-five","artist":{"name":"artist-direct"},"match":0.7}
-            ]}}),
-            json!({"similartracks": {"track": []}}),
-            json!({"toptracks": {"track": []}}),
+            json!([{"recording_mbid": seed, "artist_credit_name": "artist-direct", "recording_name": "seed"}]),
+            json!([
+                {"recording_mbid": "f3bba4cd-8018-468b-902e-bc8f029593e5", "reference_mbid": seed,
+                 "recording_name": "direct-a", "artist_credit_name": "artist-direct-a",
+                 "caa_id": 1220306, "caa_release_mbid": release, "score": 0.9},
+                {"recording_mbid": "0e6871fc-d16f-4cc8-86fc-c8d368f906d4", "reference_mbid": seed,
+                 "recording_name": "direct-b", "artist_credit_name": "artist-direct-b",
+                 "caa_id": null, "caa_release_mbid": null, "score": 0.8}
+            ]),
         ],
         200,
     );
-    let mut direct_service = DiscoveryService::with_base_url(Some("fixture-key".into()), direct);
+    let mut direct_service = DiscoveryService::with_base_url(direct);
+    let result = direct_service.get_similar("artist-direct", "seed", 3, &[]);
     assert!(matches!(
-        direct_service.get_similar("artist-direct", "seed", 3, &[]),
+        result,
         DiscoveryResult::Success(items)
             if items.len() == 2
-                && items[0].artwork_url.as_deref() == Some("https://img.test/mega.jpg")
+                && items[0].artist == "artist-direct-a"
+                && items[0].match_score == 1.0
+                && items[0].artwork_url.as_deref() == Some("https://coverartarchive.org/release/6e512ec0-1316-4abb-b6b6-07dbd8b005ed/1220306-250")
     ));
-    assert!(matches!(
-        direct_service.get_similar("artist-direct", "seed", 5, &[]),
-        DiscoveryResult::Success(items)
-            if items.len() == 1 && items[0].title == "limit-five"
-    ));
-    assert_eq!(
-        direct_service.get_similar("artist-direct", "empty", 5, &[]),
-        DiscoveryResult::Success(vec![])
-    );
 
-    let base = fake_server(
+    let filtered = DiscoveryService::with_base_url(fake_server(
         vec![
-            json!({"similartracks": {"track": []}}),
-            json!({"toptracks": {"track": [
-                {"name":"track-b","artist":{"name":"artist-b"},"match":0.7},
-                {"name":"track-b","artist":{"name":"artist-b"},"match":0.6},
-                {"name":"track-a","artist":{"name":"artist-a"},"match":0.5}
-            ]}}),
+            json!([{"recording_mbid": seed, "artist_credit_name": "artist-a", "recording_name": "track-a"}]),
+            json!([
+                {"recording_mbid": "f3bba4cd-8018-468b-902e-bc8f029593e5", "reference_mbid": seed,
+                 "recording_name": "track-b", "artist_credit_name": "artist-b", "score": 0.7},
+                {"recording_mbid": "0e6871fc-d16f-4cc8-86fc-c8d368f906d4", "reference_mbid": seed,
+                 "recording_name": "track-b", "artist_credit_name": "artist-b", "score": 0.6},
+                {"recording_mbid": "6c9d54f1-ea8a-4f6a-a1b9-6f8f2f1b0c3d", "reference_mbid": seed,
+                 "recording_name": "track-a", "artist_credit_name": "artist-a", "score": 0.5}
+            ]),
         ],
         200,
-    );
-    let mut service = DiscoveryService::with_base_url(Some("fixture-key".into()), base);
+    ));
+    let mut service = filtered;
     let result = service.get_similar(
         "artist-a",
         "track-a",
         5,
         &[recommendation("artist-a", "track-a")],
     );
-    assert!(
-        matches!(result, DiscoveryResult::Success(items) if items.len() == 1 && items[0].artist == "artist-b" && items[0].match_score == 0.8)
-    );
+    assert!(matches!(result, DiscoveryResult::Success(items) if items.len() == 1 && items[0].artist == "artist-b"));
     let cached = service.get_similar("artist-a", "track-a", 5, &[]);
-    assert!(
-        matches!(cached, DiscoveryResult::Success(items) if items.len() == 2 && items.iter().any(|item| item.artist == "artist-a") && items.iter().all(|item| item.match_score == 0.8))
-    );
+    assert!(matches!(cached, DiscoveryResult::Success(items) if items.len() == 1 && items[0].title == "track-b"));
 
-    let error_url = fake_server(vec![json!({"error": 6, "message": "invalid key"})], 500);
-    let mut error = DiscoveryService::with_base_url(Some("bad".into()), error_url);
+    let error_url = fake_server(vec![json!({"error": "invalid request"})], 500);
+    let mut error = DiscoveryService::with_base_url(error_url);
     assert!(matches!(
         error.get_similar("artist-a", "track-a", 5, &[]),
         DiscoveryResult::Error(DiscoveryError::Request(_))

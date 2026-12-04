@@ -187,9 +187,6 @@ transfer manifests (`docs/modules/contracts.md`).
 - `com.ty.luno` identity, support/config paths, migration markers,
   favorites, settings, and queue semantics are stable. Deliberate
   compatibility changes need their own migration design + tests.
-- Last.fm key: 0600 file under app data; macOS Keychain is read at most
-  once per install (silent, no-prompt) purely to seed that file. Startup
-  never raises a Keychain dialog.
 
 ## Core flows
 

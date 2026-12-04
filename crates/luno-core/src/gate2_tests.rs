@@ -683,16 +683,15 @@ fn command(request_id: &str, command: Command) -> CommandEnvelope {
 }
 
 #[test]
-fn discover_without_key_returns_unavailable_error() {
+fn discover_without_a_key_uses_the_public_provider_and_accepts_an_empty_seed() {
     let state = AppState::new(2);
-    let result = state.dispatch(command(
-        "discover-no-key",
-        Command::Discover { artist: "Artist".into(), title: "Track".into(), limit: 5 },
-    ));
-    let error = result.expect_err("discovery without a key must fail truthfully");
-    assert_eq!(error.code, crate::contracts::types::ErrorCode::Unavailable);
-    assert!(error.message.contains("Last.fm"), "message: {}", error.message);
-    assert!(!error.retryable);
+    let result = state
+        .dispatch(command(
+            "discover-empty-seed",
+            Command::Discover { artist: " ".into(), title: " ".into(), limit: 5 },
+        ))
+        .expect("an empty seed is a valid empty result");
+    assert_eq!(result, serde_json::json!([]));
 }
 
 #[test]

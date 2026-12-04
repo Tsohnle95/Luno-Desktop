@@ -3506,7 +3506,6 @@ pub struct AppState {
     video_cancel: Arc<Mutex<Arc<AtomicBool>>>,
     video_helper: Arc<Mutex<Option<PathBuf>>>,
     video_ffmpeg_dir: Arc<Mutex<Option<PathBuf>>>,
-    discovery_configured: Arc<AtomicBool>,
     provider_metadata: Arc<Mutex<BTreeMap<PathBuf, TrackMetadata>>>,
     track_paths: Arc<Mutex<BTreeMap<TrackId, PathBuf>>>,
     artwork: Arc<TrackArtwork>,
@@ -3833,7 +3832,7 @@ impl AppState {
                 tracks: Vec::new(),
                 playlists: Vec::new(),
             })),
-            discovery: Arc::new(Mutex::new(DiscoveryService::new(None))),
+            discovery: Arc::new(Mutex::new(DiscoveryService::new())),
             preview_store: Arc::new(Mutex::new(preview_store)),
             preview_session: Arc::new(Mutex::new(None)),
             preview_seeds: Arc::new(Mutex::new(Vec::new())),
@@ -3884,7 +3883,6 @@ impl AppState {
             video_cancel: Arc::new(Mutex::new(Arc::new(AtomicBool::new(false)))),
             video_helper: Arc::new(Mutex::new(None)),
             video_ffmpeg_dir: Arc::new(Mutex::new(None)),
-            discovery_configured: Arc::new(AtomicBool::new(false)),
             provider_metadata: Arc::new(Mutex::new(BTreeMap::new())),
             track_paths: track_paths.clone(),
             artwork: Arc::new(TrackArtwork::new(artwork_resolver)),
@@ -4109,16 +4107,6 @@ impl AppState {
             let _ = path;
             None
         }
-    }
-
-    pub fn set_discovery_key(&self, key: Option<String>) {
-        self.discovery_configured.store(key.is_some(), Ordering::Release);
-        self.discovery.lock().unwrap_or_else(|e| e.into_inner()).set_api_key(key);
-    }
-
-    /// Whether a Last.fm API key is configured (drives honest settings UI).
-    pub fn has_discovery_key(&self) -> bool {
-        self.discovery_configured.load(Ordering::Acquire)
     }
 
     /// Installs the app-lifetime video store + helper binaries. Called once
@@ -7460,8 +7448,8 @@ impl AppState {
         // independent controls use a lifecycle read guard instead of queuing
         // behind that work; shutdown takes its writer before closing output.
         // Transport and queue controls own their playback/queue locks and must
-        // never wait for slow background work. A Last.fm Discover call used to
-        // hold the serial admission for 0.2-3.2 s while the recommendation
+        // never wait for slow background work. A ListenBrainz Discover call used to
+        // hold the serial admission for a few seconds while the recommendation
         // fetch ran, so every Next clicked in that window queued behind the
         // network request (measured ~1 s per click in the real UI). Discover
         // itself is a read-only provider call serialized by its own service
@@ -7643,16 +7631,14 @@ impl AppState {
                     DiscoveryResult::Success(items) => serde_json::to_value(items).map_err(|error| {
                         ContractError::invalid(format!("discovery serialization: {error}"))
                     }),
-                    DiscoveryResult::Error(DiscoveryError::MissingApiKey) => Err(ContractError {
-                        code: ErrorCode::Unavailable,
-                        message: "discovery is unavailable until a Last.fm API key is configured".into(),
-                        retryable: false,
-                    }),
-                    DiscoveryResult::Error(DiscoveryError::Request(message)) => Err(ContractError {
-                        code: ErrorCode::Internal,
-                        message,
-                        retryable: true,
-                    }),
+                    DiscoveryResult::Error(DiscoveryError::Request(message)) => {
+                        eprintln!("[luno-discovery] {message}");
+                        Err(ContractError {
+                            code: ErrorCode::Unavailable,
+                            message: "Could not load recommendations. Try again later.".into(),
+                            retryable: true,
+                        })
+                    }
                 }
             }
             Command::PreviewTap { key, seeds } => self.preview_tap(&seeds, &key),

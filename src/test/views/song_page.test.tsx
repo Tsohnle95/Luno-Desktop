@@ -165,7 +165,7 @@ describe("Discovery mode toggle", () => {
 describe("Artistless seed honesty", () => {
   // Regression: files without "Artist - Title" metadata (e.g. "[ spaceboy ]",
   // which has no separator and no ID3 artist tag) publish `artist: None`, so
-  // the Last.fm seed — which requires an artist — is null. Every downstream
+  // the ListenBrainz seed — which requires an artist — is null. Every downstream
   // surface used to degrade silently or misleadingly ("Play a song to see
   // recommendations" while one was playing; a dead disabled toggle), which
   // read as "discovery is completely broken".

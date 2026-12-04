@@ -188,7 +188,7 @@ What it does not own: library snapshots and track identity
 - Transport and queue commands (Play variants, Next/Previous, queue edits,
   shuffle/repeat, seek, pause/resume, volume) and the read-only provider
   `Discover` call take the **lifecycle read guard**, never the serial admission
-  mutex. A Last.fm recommendation fetch holds a network call for 0.2-3.2 s; when
+  mutex. A ListenBrainz recommendation lookup holds a network call for a few seconds; when
   transport queued behind that serial admission, every Next in All Music waited
   ~1 s for the recommendation request to finish. Discover is serialized by its
   own service lock instead.

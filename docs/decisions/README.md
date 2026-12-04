@@ -10,6 +10,9 @@ in the architecture overview.
 
 ## Existing Decisions
 
+- Discovery uses the public ListenBrainz Labs dataset
+  (`listenbrainz-discovery.md`): a keyless track-to-track lookup with local
+  filtering, cached empty/positive results, and advertised rate-limit cooldowns.
 - Production downloads produce M4A/AAC, not MP3
   (`download-format-m4a.md`): the reviewed FFmpeg build has no MP3
   encoder, so the bundled helper requests `--audio-format m4a` and

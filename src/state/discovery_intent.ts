@@ -1,8 +1,4 @@
-export function requestDiscoveryIntent(missingCredentials: boolean, actions: { setRequested: (value: boolean) => void; reportError: (message: string) => void }): void {
-  if (missingCredentials) {
-    actions.reportError("Add a Last.fm API key in Settings to enable discovery mode.");
-    return;
-  }
+export function requestDiscoveryIntent(actions: { setRequested: (value: boolean) => void }): void {
   // Intent survives empty or pending results. Shell admits a projection only
   // when the audible physical seed has recommendations, preserving normal Next.
   actions.setRequested(true);

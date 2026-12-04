@@ -22,7 +22,7 @@ against a stub yt-dlp.
 
 - Download jobs: search, staging, validation, atomic promotion, retry,
   sync, CSV ingestion, URL queueing.
-- Discovery (Last.fm) and recommendation artwork.
+- Discovery (ListenBrainz Labs) and recommendation artwork.
 - Preview sessions: tap/next/previous/cancel, temporary assets isolated
   from the library until explicit save.
 - Managed binaries (FFmpeg/ffprobe/yt-dlp, plus the optional persistent
@@ -112,8 +112,8 @@ count and a 60-second lookup budget so initial-page results cannot cap paginatio
 ## State ownership
 
 - `AppState` owns download jobs, the process registry, the task registry,
-  discovery key presence, preview sessions, and preview/video toolchain
-  paths. Preview assets live in a temporary store outside the music
+  the discovery client and its cache, preview sessions, and preview/video
+  toolchain paths. Preview assets live in a temporary store outside the music
   library.
 
 ## Invariants
@@ -221,14 +221,26 @@ count and a 60-second lookup budget so initial-page results cannot cap paginatio
   samples, and unknown totals remain indeterminate; transfer values stay
   monotonic and below 100. Only atomic publication reports 100 and makes an
   item playable.
-- Last.fm placeholder URLs are treated as missing artwork. After filtering
-  library entries, discovery resolves missing covers through the bounded Deezer
-  artwork cache while preserving usable Last.fm covers. Up to four scoped
+- Discovery uses ListenBrainz Labs (`acr-lookup` then `similar-recordings`)
+  with no API key, account, or Luno server. The seed title drops
+  source-upload labels such as “Official Music Video” but keeps version text
+  such as “(Live)”; only a unique normalized recording match proceeds to the
+  similarity lookup, and the seed/reference recording is never returned.
+  A valid empty result (unmatched, ambiguous, or no neighbors) is success,
+  not an outage. Successful results cache for seven days, empty results for
+  30 minutes, and a positive result up to 30 days old survives a provider or
+  rate-limit failure. Labs requests are paced at one per second and a
+  429/503/`X-RateLimit-Remaining: 0` response enters the advertised cooldown.
+  Results are filtered locally against the library and seed, then limited.
+  Cover Art Archive artwork from the similarity row is preserved; missing
+  covers resolve through the bounded Deezer artwork cache. Up to four scoped
   workers share a six-second lookup budget with two-second HTTP timeouts;
   successful covers and definitive misses are cached, while transient provider
   failures remain retryable. Rows and every playback projection use the same
   deterministic generated Luno artwork when no usable cover is resolved; the generated palette set excludes the retired neutral gray
-  and white cross/star treatment.
+  and white cross/star treatment. Hosted Labs access is unversioned and is not
+  covered by an unlimited-use agreement; confirm expectations with MetaBrainz
+  before a broad release.
 - Serialized preview audio and bounded quick-video preparation start together
   for the same five recommendation items. They publish independently, while
   the audible track's quick and final-quality video retains admission priority
@@ -348,6 +360,7 @@ durable download (artwork + tags + loudness embedded by the helper)
 
 ## Related canonical docs
 
+- `docs/decisions/listenbrainz-discovery.md` — keyless discovery provider.
 - `docs/decisions/download-format-m4a.md` — why production output is M4A.
 - `docs/release/desktop.md` — pinning, provisioning, bundle verification.
 - `docs/modules/library.md` — scan/rescan and promotion targets.

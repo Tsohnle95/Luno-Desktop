@@ -96,7 +96,7 @@ async fn backend_command(
         })
     })?;
     // Dispatch MUST leave the main thread: commands may block on network
-    // (Last.fm discovery) or process spawns (yt-dlp search), and a sync
+    // (ListenBrainz discovery) or process spawns (yt-dlp search), and a sync
     // command would freeze the whole window for their duration.
     let app_state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -294,34 +294,6 @@ async fn track_duration(
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-fn discovery_key_status(state: tauri::State<'_, AppState>) -> Result<Value, String> {
-    Ok(serde_json::json!({ "configured": state.has_discovery_key() }))
-}
-
-/// Stores or clears the Last.fm API key in the app-data key file (0600).
-/// Never touches the macOS Keychain — that item is legacy read-only seed
-/// material and must not generate prompts.
-#[tauri::command]
-fn save_discovery_key(app: tauri::AppHandle, state: tauri::State<'_, AppState>, key: String) -> Result<Value, String> {
-    let trimmed = key.trim().to_string();
-    if trimmed.is_empty() {
-        if let Some(path) = discovery_key_path(&app) {
-            match fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(format!("could not clear discovery key: {error}")),
-            }
-        }
-        state.set_discovery_key(None);
-    } else {
-        let path = discovery_key_path(&app).ok_or_else(|| "app data directory is unavailable".to_string())?;
-        write_key_file(&path, trimmed.as_bytes()).map_err(|error| format!("could not store discovery key: {error}"))?;
-        state.set_discovery_key(Some(trimmed));
-    }
-    Ok(serde_json::json!({ "configured": state.has_discovery_key() }))
-}
-
 #[cfg(target_os = "macos")]
 fn migration_failed(app: &tauri::AppHandle, reason: String) -> Result<(), String> {
     *app.state::<AppState>()
@@ -442,52 +414,6 @@ fn dirs_fallback_home() -> Result<PathBuf, String> {
         .ok_or_else(|| "HOME is not available".into())
 }
 
-fn discovery_key_path(app: &tauri::AppHandle) -> Option<PathBuf> {
-    app.path().app_data_dir().ok().map(|root| root.join("lastfm-key"))
-}
-
-/// Write the discovery key with owner-only permissions (0600).
-fn write_key_file(path: &PathBuf, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    #[cfg(unix)]
-    fn apply_mode(options: &mut std::fs::OpenOptions) {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    #[cfg(not(unix))]
-    fn apply_mode(_options: &mut std::fs::OpenOptions) {}
-    let mut options = std::fs::OpenOptions::new();
-    apply_mode(&mut options);
-    let mut file = options.write(true).create(true).truncate(true).open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
-}
-
-/// The Last.fm API key lives in a 0600 file under app data. The macOS Keychain
-/// is consulted AT MOST ONCE per install — silently, via kSecUseAuthenticationUI
-/// =Deny, which structurally cannot raise a prompt — purely to seed that file.
-/// Startup therefore never triggers a Keychain dialog again.
-fn load_discovery_key(app: &tauri::AppHandle) -> Option<String> {
-    let path = discovery_key_path(app)?;
-    if let Ok(existing) = fs::read_to_string(&path) {
-        let trimmed = existing.trim();
-        if !trimmed.is_empty() {
-            return Some(trimmed.to_string());
-        }
-    }
-    let key = MacOsKeychain::new().try_read_lastfm_key_silent()?;
-    let key = String::from_utf8_lossy(&key).trim().to_string();
-    if key.is_empty() {
-        return None;
-    }
-    if let Err(error) = write_key_file(&path, key.as_bytes()) {
-        eprintln!("[luno-discovery] could not persist lastfm-key file: {error}");
-    } else {
-        eprintln!("[luno-discovery] seeded lastfm-key file from keychain (one-time)");
-    }
-    Some(key)
-}
-
 #[cfg(target_os = "macos")]
 fn configure_overlay_scrollbars() {
     use objc2::{class, msg_send, msg_send_id, rc::Retained, runtime::AnyObject};
@@ -551,9 +477,9 @@ fn main() {
             },
         );
     #[cfg(debug_assertions)]
-    let builder = builder.invoke_handler(tauri::generate_handler![backend_command, downloader_search, settings_load, transfer_preview, migration_status, track_artwork, missing_artwork_tracks, search_artwork_candidates, search_youtube_artwork_candidates, apply_artwork_candidate, track_duration, discovery_key_status, save_discovery_key, gate5_smoke, probe_report]);
+    let builder = builder.invoke_handler(tauri::generate_handler![backend_command, downloader_search, settings_load, transfer_preview, migration_status, track_artwork, missing_artwork_tracks, search_artwork_candidates, search_youtube_artwork_candidates, apply_artwork_candidate, track_duration, gate5_smoke, probe_report]);
     #[cfg(not(debug_assertions))]
-    let builder = builder.invoke_handler(tauri::generate_handler![backend_command, downloader_search, settings_load, transfer_preview, migration_status, track_artwork, missing_artwork_tracks, search_artwork_candidates, search_youtube_artwork_candidates, apply_artwork_candidate, track_duration, discovery_key_status, save_discovery_key, probe_report]);
+    let builder = builder.invoke_handler(tauri::generate_handler![backend_command, downloader_search, settings_load, transfer_preview, migration_status, track_artwork, missing_artwork_tracks, search_artwork_candidates, search_youtube_artwork_candidates, apply_artwork_candidate, track_duration, probe_report]);
     builder
         .setup(|app| {
             let handle = app.handle().clone();
@@ -602,8 +528,6 @@ fn main() {
             startup_migration(app.handle()).map_err(std::io::Error::other)?;
             app.state::<AppState>()
                 .set_bundle_helper(resolve_bundle_helper(app.handle()));
-            let discovery_key = load_discovery_key(app.handle());
-            app.state::<AppState>().set_discovery_key(discovery_key);
             let preview_helper = resolve_bundle_helper(app.handle());
             let managed_bin = preview_helper
                 .as_ref()
