@@ -223,19 +223,35 @@ component TrackEntry inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
-    Text {
+    // Artist link: `Text.preferred-width` is the intrinsic single-line width and
+    // stays unelided even when `overflow: elide` caps the painted run, so the hit
+    // area can be clamped to the glyphs instead of the whole subtitle column.
+    artist-label := Text {
         x: 100px;
         y: 30px;
         width: parent.width - (parent.width > 560px ? 420px : 240px);
         height: 16px;
         text: root.track.artist;
-        color: #b3b3b3;
+        color: artist-hit.has-hover ? #ffffff : #b3b3b3;
         font-size: 12px;
         vertical-alignment: center;
         overflow: elide;
-        TouchArea {
-            clicked => { root.open-artist(); }
-        }
+    }
+    // 1px rule under the glyph box (baseline ~41px in this 56px row).
+    Rectangle {
+        x: artist-label.x;
+        y: 45px;
+        width: artist-hit.width;
+        height: 1px;
+        background: #ffffff;
+        visible: artist-hit.has-hover;
+    }
+    artist-hit := TouchArea {
+        x: artist-label.x;
+        y: artist-label.y;
+        width: min(artist-label.preferred-width, artist-label.width);
+        height: artist-label.height;
+        clicked => { root.open-artist(); }
     }
     // Row separator, like the React table.
     Rectangle {
