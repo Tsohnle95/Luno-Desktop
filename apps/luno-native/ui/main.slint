@@ -1676,11 +1676,14 @@ export component MainWindow inherits Window {
                             height: 36px;
                             border-radius: 18px;
                             background: shuffle-touch.has-hover ? #00000033 : transparent;
+                            accessible-role: button;
+                            accessible-label: root.shuffle-on ? "Disable shuffle" : "Enable shuffle";
                             shuffle-touch := TouchArea { clicked => { root.toggle-shuffle(); } }
                             WebIcon {
                                 kind: "shuffle";
                                 size: 16px;
-                                tint: #ffffff;
+                                // Idle white, hover brightens, on = accent (engine truth).
+                                tint: root.shuffle-on ? AccentColors.base : (shuffle-touch.has-hover ? AccentColors.hover : #ffffff);
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
                             }

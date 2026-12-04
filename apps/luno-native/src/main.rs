@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-use luno_core::contracts::events::{Command, CommandEnvelope, Event};
+use luno_core::contracts::events::{Command, CommandEnvelope, Event, RepeatMode};
 use slint::Model;
 use luno_core::contracts::types::{JobId, LibrarySnapshot, PlaybackStatus, PlaylistId, PreviewSeed, SearchResult, SettingsInput, TrackId, CONTRACT_VERSION};
 
@@ -48,6 +48,20 @@ fn track_row(row: &app::RowData) -> TrackRow {
 
 fn track_row_search_key(row: &TrackRow) -> String {
     app::normalize_filter_text(&format!("{} {} {}", row.title.as_str(), row.artist.as_str(), row.album.as_str()))
+}
+
+/// Footer repeat indicator: any non-Off mode lights the icon.
+fn repeat_ui_flag(mode: RepeatMode) -> bool {
+    !matches!(mode, RepeatMode::Off)
+}
+
+/// Next repeat mode on click: Off -> All -> One -> Off.
+fn next_repeat(current: RepeatMode) -> RepeatMode {
+    match current {
+        RepeatMode::Off => RepeatMode::All,
+        RepeatMode::All => RepeatMode::One,
+        RepeatMode::One => RepeatMode::Off,
+    }
 }
 
 /// Filtered view over the base rows: everything for an empty query (no
@@ -3083,36 +3097,22 @@ fn main() -> Result<(), slint::PlatformError> {
             app::transport(&state, Command::Seek { position_ms: target });
         });
     }
-    // Player bar: shuffle / repeat / favorite. The engine publishes no shuffle
-    // or repeat state, so the shell mirrors what it last sent.
-    let shuffle_on = Rc::new(Cell::new(false));
-    let repeat_mode = Rc::new(Cell::new(0u8));
+    // Player bar: shuffle / repeat / favorite. The engine publishes both flags
+    // on every PlaybackSnapshot; the shell only dispatches and mirrors the
+    // snapshot it receives, so the UI cannot drift from playback policy.
+    // Last engine-reported repeat mode, used solely to pick the next mode.
+    let repeat_mode = Rc::new(Cell::new(RepeatMode::Off));
     {
         let state = state.clone();
-        let shuffle_on = shuffle_on.clone();
-        let ui_weak = ui.as_weak();
         ui.on_toggle_shuffle(move || {
-            let Some(ui) = ui_weak.upgrade() else { return };
-            let next = !shuffle_on.get();
-            shuffle_on.set(next);
-            ui.set_shuffle_on(next);
             app::transport(&state, Command::ToggleShuffle);
         });
     }
     {
         let state = state.clone();
         let repeat_mode = repeat_mode.clone();
-        let ui_weak = ui.as_weak();
         ui.on_cycle_repeat(move || {
-            let Some(ui) = ui_weak.upgrade() else { return };
-            let next = (repeat_mode.get() + 1) % 3;
-            repeat_mode.set(next);
-            let repeat = match next {
-                1 => luno_core::contracts::events::RepeatMode::All,
-                2 => luno_core::contracts::events::RepeatMode::One,
-                _ => luno_core::contracts::events::RepeatMode::Off,
-            };
-            ui.set_repeat_on(next != 0);
+            let repeat = next_repeat(repeat_mode.get());
             app::transport(&state, Command::SetRepeat { repeat });
         });
     }
@@ -3755,6 +3755,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let error_entries = error_entries.clone();
         let media_state: Rc<RefCell<Option<(String, bool, u64)>>> = Rc::new(RefCell::new(None));
         let duration_ms = duration_ms.clone();
+        let repeat_mode = repeat_mode.clone();
         let snapshot = snapshot.clone();
         let scope_model = scope_model.clone();
         let playlist_model = playlist_model.clone();
@@ -3776,6 +3777,9 @@ fn main() -> Result<(), slint::PlatformError> {
             for envelope in state.pending_events() {
                 match &envelope.event {
                     Event::PlaybackSnapshot { snapshot: playback } => {
+                        ui.set_shuffle_on(playback.shuffle);
+                        ui.set_repeat_on(repeat_ui_flag(playback.repeat));
+                        repeat_mode.set(playback.repeat);
                         if video_enabled.get() {
                             last_audible_ms.set(playback.position_ms);
                             let playing = matches!(playback.status, PlaybackStatus::Playing);
@@ -4323,6 +4327,21 @@ mod tests {
 
     fn row(id: &str, title: &str) -> TrackRow {
         TrackRow { id: id.into(), title: title.into(), artist: "A".into(), album: "LP".into(), favorite: false, duration_label: "3:00".into(), added_label: "Jan 1, 2026".into() }
+    }
+
+    #[test]
+    fn repeat_cycle_walks_off_all_one_and_the_indicator_follows() {
+        let mut mode = RepeatMode::Off;
+        assert!(!repeat_ui_flag(mode));
+        mode = next_repeat(mode);
+        assert_eq!(mode, RepeatMode::All);
+        assert!(repeat_ui_flag(mode));
+        mode = next_repeat(mode);
+        assert_eq!(mode, RepeatMode::One);
+        assert!(repeat_ui_flag(mode));
+        mode = next_repeat(mode);
+        assert_eq!(mode, RepeatMode::Off);
+        assert!(!repeat_ui_flag(mode));
     }
 
     #[test]
