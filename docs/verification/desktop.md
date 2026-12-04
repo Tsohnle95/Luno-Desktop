@@ -87,9 +87,12 @@ restores the previous bundle. The bundle verifier checks the managed binary
 manifest, third-party notices, executable bits, checksums, architectures,
 versions, and behavior with the developer PATH unavailable.
 
-`./build-test.command` is the local end-to-end harness (Rust tests,
+`./build-test.command` is the legacy Tauri end-to-end harness (Rust tests,
 typecheck, frontend tests, production build, app launch, best-effort DMG)
-for a macOS GUI session. `./dev.command` launches development.
+for a macOS GUI session. `./dev.command` launches the legacy Tauri
+development app. For the native Rust/Slint shell, use
+`./dev-native.command` for a debug launch or `scripts/package-native-app.sh`
+for a release-mode development bundle.
 
 For daily use without a terminal window, `npm run launch` starts the same
 development server detached (PID and logs live under the system temp

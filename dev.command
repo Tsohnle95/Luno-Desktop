@@ -1,9 +1,7 @@
 #!/bin/bash
-# Luno — development mode (Tauri dev server).
-# Double-click to open a terminal that starts Vite's dev server, compiles a
-# debug build, and launches the app. Frontend edits hot-reload instantly via
-# Vite HMR; Rust edits trigger an automatic incremental debug rebuild.
-# Use this for day-to-day testing instead of a full `npx tauri build`.
+# Luno — legacy Tauri development mode.
+# Double-click to start Vite, compile a debug build, and launch the React/Tauri
+# app. For the native Rust/Slint app, use dev-native.command instead.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -26,6 +24,7 @@ if [ ! -x "$PWD/node_modules/.bin/tauri" ]; then
   exit 1
 fi
 
-print_step "Luno development mode (frontend hot-reload + debug app)"
+print_step "Legacy Tauri development mode (frontend hot-reload + debug app)"
+echo "For the native Rust/Slint app, use ./dev-native.command instead."
 print_ok "Close this terminal (or press Ctrl+C) to stop the dev server and app."
 exec npm run tauri dev

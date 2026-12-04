@@ -50,8 +50,10 @@ Python/Android brain is preserved at
 ├── release-input/               # reviewed local binary input for provisioning
 ├── scripts/                     # provisioning and bundle verification
 ├── docs/                        # active architecture, decisions, product, release, verification
-├── build-test.command           # local Rust/frontend/bundle harness
-├── dev.command                  # local development launcher
+├── BUILD.md                     # native-first build and run guide
+├── build-test.command           # legacy Tauri Rust/frontend/bundle harness
+├── dev-native.command           # native Rust/Slint development launcher
+├── dev.command                  # legacy Tauri development launcher
 ├── package.json                 # Node scripts and desktop package metadata
 ├── AGENTS.md                    # Desktop-specific agent constraints
 └── project_brain.md             # this document

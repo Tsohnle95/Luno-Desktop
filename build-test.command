@@ -4,6 +4,8 @@
 # frontend typecheck + tests, then builds the production bundle and
 # launches the packaged app.
 set -euo pipefail
+# Legacy Tauri harness. For the native Rust/Slint app, use
+# ./dev-native.command or ./scripts/package-native-app.sh instead.
 
 cd "$(dirname "$0")"
 

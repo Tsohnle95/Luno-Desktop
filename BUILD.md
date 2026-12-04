@@ -1,143 +1,153 @@
-# Building Luno Desktop
+# Building Luno
 
-Practical commands for a test build and a production macOS bundle. Run every
-command from the repository root. Canonical details live in
-[`docs/verification/desktop.md`](docs/verification/desktop.md) and
-[`docs/release/desktop.md`](docs/release/desktop.md).
+Luno has two shells over the same Rust engine in `crates/luno-core`:
+
+- **Native Rust app** — `apps/luno-native`, the Slint shell. This is the app
+  under active development and the default target for this guide.
+- **Legacy React/Tauri app** — `src/` + `src-tauri/`. Still shipped while the
+  native shell finishes cutover; commands are at the bottom.
+
+Run all commands from the repository root.
 
 ## Requirements
 
 - macOS 13 or newer.
-- Node 26 or newer (the floor in `.node-version`); CI releases use that major.
 - Rust stable (`rust-toolchain.toml`).
 - Xcode Command Line Tools (`xcode-select --install`).
-- `jq` and `file` for managed-binary provisioning and bundle verification.
+- Node 26 or newer (`.node-version`) only for the legacy Tauri shell and its
+  frontend gates.
+- `jq` and `file` only for managed-binary provisioning and bundle verification.
 - `cargo` on `PATH`. If a double-clicked terminal cannot find it, run
-  `export PATH="$HOME/.cargo/bin:$PATH"` or use `dev.command`, which sets the
-  repository's expected paths.
-- Production only: the reviewed `ffmpeg`, `ffprobe`, `yt-dlp`, and
-  `luno-ytdlp-worker.zip` inputs in `release-input/bin/`. These are release
-  inputs, not committed downloads; obtain them from the release owner. Never
-  download unreviewed media binaries during a build.
+  `export PATH="$HOME/.cargo/bin:$PATH"` or use the `.command` launcher.
 
-Install JavaScript dependencies once (and after `package-lock.json` changes):
+## Native Rust app — see your changes
 
-```bash
-npm ci
-```
-
-## Test build — fast iteration
-
-Double-click `dev.command`, or run:
-
-```bash
-npm run tauri -- dev
-```
-
-This starts Vite, compiles a debug Rust build, and launches the React/Tauri
-app. Frontend edits hot-reload. Close the terminal or press `Ctrl+C` to stop.
-
-For the native Slint shell (migration target):
+Double-click `dev-native.command`, or run:
 
 ```bash
 cargo run --manifest-path apps/luno-native/Cargo.toml
 ```
 
-The native shell reads media binaries from `src-tauri/resources/bin/` when it
-is not packaged. To exercise downloads, previews, or video from source, run the
-production provisioning step below first.
+This compiles a debug build of `luno-native` and launches the native Slint
+window. It reads the same `com.ty.luno` settings and library as the app, so your
+normal library and playlists appear. Close the window and rerun the command
+after Rust or `.slint` edits; Cargo rebuilds incrementally.
 
-### Test the packaged app without signing
+If the app launches but media features stall, the managed media binaries are
+missing from `src-tauri/resources/bin/`; see
+[Managed media binaries](#managed-media-binaries). The UI itself does not need
+them.
+
+### Build a launchable native app bundle
 
 ```bash
-npm run build
-npx tauri build --bundles app
-open "src-tauri/target/release/bundle/macos/Luno Desktop.app"
+./scripts/package-native-app.sh
+open "dist-native/Luno Native.app"
 ```
 
-This uses the release profile but does not create a DMG. If the reviewed media
-binaries are not provisioned, the app still starts but downloads, previews, and
-video fail closed; bundle verification will also fail.
-
-### Run the automated gates
+This builds the native shell and download helper in release mode, assembles an
+ad-hoc-signed development `.app` with the distinct identifier
+`com.ty.luno.native`, and runs its headless self-check. Use
+`--allow-missing-binaries` for a UI-only bundle:
 
 ```bash
-npm run verify
+./scripts/package-native-app.sh --allow-missing-binaries
+```
+
+This is a development bundle, not the final `com.ty.luno` release. The native
+release handover (signing, notarization, updater, identifier) is still the
+Phase 6 cutover described in
+[`docs/decisions/native-shell-cutover.md`](docs/decisions/native-shell-cutover.md).
+
+### Native release binary only
+
+```bash
+cargo build --release --manifest-path apps/luno-native/Cargo.toml
+```
+
+The binary lands at `apps/luno-native/target/release/luno-native`. Run it
+directly for a quick release-profile check, or package it with the script above
+to get a Finder-launchable `.app`.
+
+### Headless native checks
+
+```bash
+# Engine + shell tests
 cargo test --manifest-path crates/luno-core/Cargo.toml
 cargo test --manifest-path apps/luno-native/Cargo.toml
-cargo test --manifest-path crates/luno-download-helper/Cargo.toml
-cargo test --manifest-path src-tauri/Cargo.toml
+
+# Engine link, scan, artwork, no window
+cargo run --manifest-path apps/luno-native/Cargo.toml -- --self-check
+
+# Render the native UI to a PNG with synthetic data
+./scripts/render-native-ui.sh /tmp/luno-native-ui.png
+
+# Capture the running native window (macOS)
+./scripts/capture-native-window.sh /tmp/luno-native-window.png
 ```
 
-`build-test.command` is the double-click version: it runs the Rust/frontend
-tests, builds the app and DMG, and launches the packaged app.
+## Managed media binaries
 
-## Production build — app + DMG
+Downloads, previews, and video need the reviewed binaries in
+`src-tauri/resources/bin/`. Native development reads that directory directly;
+packaged native and Tauri apps bundle it.
 
-1. Provision the reviewed media binaries into the bundle resource layout.
+```bash
+LUNO_BINARY_SOURCE_DIR=release-input/bin \
+  ./scripts/provision-desktop-binaries.sh
+```
 
-   ```bash
-   LUNO_BINARY_SOURCE_DIR=release-input/bin \
-     ./scripts/provision-desktop-binaries.sh
-   ```
+The reviewed `ffmpeg`, `ffprobe`, `yt-dlp`, and `luno-ytdlp-worker.zip` inputs
+come from `release-input/bin/`; they are release inputs, not committed
+downloads. Obtain them from the release owner and never download unreviewed
+media binaries during a build. Provisioning verifies checksum, version, and
+architecture against `release/desktop-binaries.json`.
 
-   This verifies every checksum, version, and architecture against
-   `release/desktop-binaries.json` before copying anything. Rerun it whenever a
-   pinned binary changes (or after a clean checkout where
-   `src-tauri/resources/bin/` is empty).
+## Legacy React/Tauri app
 
-2. Build the frontend, app bundle, and DMG.
+Only needed when working on the old shell or producing the current published
+release. The native app does not use these commands.
 
-   ```bash
-   npx tauri build --bundles app,dmg
-   ```
+### Test build
 
-   `npm run build` alone only produces the web assets in `dist/`; it does not
-   produce a desktop app.
+```bash
+npm ci
+npm run tauri -- dev
+```
 
-3. Verify the bundle.
+This starts Vite and launches the React/Tauri app with frontend hot-reload.
 
-   ```bash
-   ./scripts/verify-desktop-bundle.sh \
-     "src-tauri/target/release/bundle/macos/Luno Desktop.app"
-   ```
+### Current release build (Tauri)
 
-   The verifier fails closed on missing/tampered binaries, wrong versions or
-   architectures, missing notices, or a missing bundle icon.
+```bash
+npm ci
+LUNO_BINARY_SOURCE_DIR=release-input/bin ./scripts/provision-desktop-binaries.sh
+npx tauri build --bundles app,dmg
+./scripts/verify-desktop-bundle.sh \
+  "src-tauri/target/release/bundle/macos/Luno Desktop.app"
+```
 
-4. Signing and notarization are separate from a local build. Without Apple
-   credentials the bundle is unsigned. For a signed local/CI build:
-
-   ```bash
-   APPLE_SIGNING_IDENTITY="Developer ID Application: …" \
-   APPLE_ID="…" APPLE_PASSWORD="…" APPLE_TEAM_ID="…" \
-     npx tauri build --bundles app,dmg
-   ```
-
-   Official releases use the CI secrets owned by the release owner; signature
-   and notarization acceptance can only be confirmed on macOS CI.
-
-### Outputs
+Outputs:
 
 | Output | Path |
 |---|---|
 | Web assets | `dist/` |
-| App binary | `src-tauri/target/release/luno-desktop` |
-| App bundle | `src-tauri/target/release/bundle/macos/Luno Desktop.app` |
+| Tauri app binary | `src-tauri/target/release/luno-desktop` |
+| Tauri app bundle | `src-tauri/target/release/bundle/macos/Luno Desktop.app` |
 | DMG | `src-tauri/target/release/bundle/dmg/*.dmg` |
 
-The current public preview is Apple Silicon (arm64) and macOS 13+. Build on the
-architecture you intend to ship.
+Signing and notarization require Apple credentials (`APPLE_SIGNING_IDENTITY`,
+`APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`) and are normally handled by CI.
+A local build without them is unsigned.
 
-## Native development bundle
-
-The Slint shell can be assembled into a separate development app:
+### Legacy frontend/engine gates
 
 ```bash
-./scripts/package-native-app.sh
+npm run verify
+cargo test --manifest-path crates/luno-download-helper/Cargo.toml
+cargo test --manifest-path src-tauri/Cargo.toml
+npm run build
 ```
 
-This produces `dist-native/Luno Native.app` with the distinct identifier
-`com.ty.luno.native`, ad-hoc signed. It is a development artifact, not a
-release. Use `--allow-missing-binaries` for a UI-only build; media features then
-degrade instead of failing the packaging step.
+Return to the native app for day-to-day UI and playback changes; the Tauri
+shell is retained only until the cutover release.

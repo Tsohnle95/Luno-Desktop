@@ -36,20 +36,24 @@ For Android, see [Luno Mobile](https://github.com/Tsohnle95/Luno-Mobile).
 
 ## Development
 
-Requires Node 26 or newer, Rust stable, and the macOS Xcode Command Line Tools.
-See [BUILD.md](BUILD.md) for step-by-step test and production build commands,
-the [setup and verification guide](docs/verification/desktop.md) for
-toolchain details, and the [release guide](docs/release/desktop.md) for
-managed media binaries required by production bundles.
+The native Rust/Slint app in `apps/luno-native` is the active development
+target. Double-click `dev-native.command`, or run:
+
+```bash
+cargo run --manifest-path apps/luno-native/Cargo.toml
+```
+
+The legacy React/Tauri shell is still shipped until the native cutover. To
+work on it:
 
 ```bash
 npm ci
-npm run tauri -- dev                       # shipped React/Tauri shell
-cargo run --manifest-path apps/luno-native/Cargo.toml   # native Slint shell
+npm run tauri -- dev
 ```
 
-`npm run dev` starts the frontend alone; use the Tauri command above for
-the desktop runtime and native playback.
+See [BUILD.md](BUILD.md) for native app bundles, tests, managed media
+binaries, and the current Tauri release build. Toolchain details are in the
+[setup and verification guide](docs/verification/desktop.md).
 
 ## Verification
 

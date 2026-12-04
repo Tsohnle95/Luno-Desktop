@@ -23,7 +23,7 @@ Two constraints shape the cutover:
 1. **Coexistence identity.** Development/beta bundles of the native shell use
    `com.ty.luno.native` (`scripts/package-native-app.sh`). The native shell
    still reads and writes the `com.ty.luno` data directory, so settings,
-   favorites, the Discovery key, caches and the library carry over without
+   favorites, discovery caches, and the library carry over without
    migration.
 2. **Parity and budget gate.** The identifier handover happens only after the
    A1–A9 parity items pass on the release build and the P0.4/P0.7 memory
